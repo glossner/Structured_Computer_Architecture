@@ -15,7 +15,7 @@ And thus, the most important negative result in the history of mathematics under
 **Second Edition Toolchain Updates & Architectural Repositories:**
 - **Chisel & Scala Versions**: Hardware designs and verification testbenches have been upgraded to **Chisel 7.15.0** and **Scala 2.13.18** (compiled with CIRCT firtool 1.158.0 and verified using `EphemeralSimulator`).
 - **Computer Zoo**: Reference and integration with the BreadBoard Computer Zoo repository: [https://github.com/glossner/BBzoo](https://github.com/glossner/BBzoo)
-- **KryptoNyte**: Reference and integration with the KryptoNyte RISC-V processor family repository: [https://github.com/Ypologist/KryptoNyte](https://github.com/Ypologist/KryptoNyte) (including the ZeroNyte, PipeNyte, TetraNyte, and OctoNyte processor cores and ASIC flow).
+- **KryptoNyte**: Chapter 19's RISC-V teaching cores are pinned to [textbook-rv32i-v1.0.0](https://github.com/Ypologist/KryptoNyte/releases/tag/textbook-rv32i-v1.0.0). This repository keeps byte-for-byte copies at the original listing paths so the book builds offline and in Overleaf. Change these cores upstream first; verify the local release snapshot with `python3 RTL/Chisel/scripts/check_kryptonyte_snapshot.py`. Use `--upstream /path/to/KryptoNyte` to also compare against a local clone of the tagged release.
 
 ---
 # Preface to the First Edition
