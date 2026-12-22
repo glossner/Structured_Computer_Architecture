@@ -65,6 +65,7 @@ All RISC-V base instructions are exactly 32 bits in width and are aligned on 4-b
 \begin{figure}[htbp]
 \centering
 \small
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{|c|c|c|c|c|c|c|}
 \hline
 \textbf{Format} & \textbf{Bits 31:25} & \textbf{Bits 24:20} & \textbf{Bits 19:15} & \textbf{Bits 14:12} & \textbf{Bits 11:7} & \textbf{Bits 6:0} \\
@@ -76,7 +77,8 @@ All RISC-V base instructions are exactly 32 bits in width and are aligned on 4-b
 \textbf{U-type} & \multicolumn{4}{c|}{\texttt{imm[31:12]} (20)} & \texttt{rd} (5) & \texttt{opcode} (7) \\
 \textbf{J-type} & \multicolumn{4}{c|}{\texttt{imm[20|10:1|11|19:12]} (20)} & \texttt{rd} (5) & \texttt{opcode} (7) \\
 \hline
-\end{tabular}
+\end{tabular}%
+}
 \caption{The six fundamental RISC-V instruction formats.}\label{fig:riscv_formats}
 \end{figure}
 
@@ -172,9 +174,12 @@ A single-cycle fetch-execute processor executes each instruction within a single
 \subsubsection{Chisel Hardware Implementation}
 \index{Chisel!RiscvFetchExecute implementation}
 
-The Chapter 19 teaching cores use KryptoNyte textbook RISC-V release 1.0.0
+The scalar listings in this chapter use KryptoNyte textbook RISC-V release 1.0.0
 (\url{https://github.com/Ypologist/KryptoNyte/releases/tag/textbook-rv32i-v1.0.0}).
 The book repository includes a pinned copy so these listings can be built offline.
+The issue-width and scheduling experiments in
+Section~\ref{riscvSuperscalarFrontier} use separately versioned extensions.
+Table~\ref{tab:issue_sources} identifies those designs.
 
 
 Listing \ref{lst:chisel_riscv_core_ch18} presents the complete Chisel implementation of the single-cycle processor core.
@@ -189,17 +194,29 @@ Listing \ref{lst:chisel_riscv_core_ch18} presents the complete Chisel implementa
 
 A challenge in processor engineering is guaranteeing that a hardware implementation strictly conforms to the formal instruction set specification. While ad-hoc assembly tests can verify basic functionality, they rarely test corner cases such as arithmetic overflow boundary conditions, sign extension edge cases, misaligned immediate offsets, and bit-level side effects.
 
-To establish correctness, all processor implementations in this chapter are verified against the official RISC-V Architectural Conformance Suite (\texttt{riscv-arch-test}) developed by RISC-V International \cite{riscv-arch-test}.
+We can test a particular implementation against a specific set of
+programs from the RISC-V architectural tests
+(\texttt{riscv-arch-test}) \cite{riscv-arch-test}. The scalar listings
+and the later issue-width experiment use different harnesses.
+A passing set of tests gives evidence about those cases. It does not
+prove that every instruction sequence is correct.
 
 \subsection{Verification Methodology: Pure Chisel/Scala Simulation}
 \index{EphemeralSimulator!architectural testbench}
 
-While we can generate Verilog and compile a C++ simulator using external tools (such as Verilator), we choose to use Chisel's built-in simulator (\texttt{EphemeralSimulator}) 
-\footnote{For the prior approach, see the KryptoNyte processor environment. \url{https://github.com/Ypologist/KryptoNyte}}.
-Our Ephemeral simulator approach achieves cycle-accurate software simulation entirely within the \texttt{sbt} test framework without requiring external synthesis or toolchain dependencies:
+The scalar testbench invokes \texttt{EphemeralSimulator} from
+\texttt{sbt}. Its simulation backend executes the generated hardware
+model. The Scala testbench supplies memory and checks the result.
+The later simulations use the KryptoNyte processor environment%
+\footnote{\url{https://github.com/Ypologist/KryptoNyte}}.
 \begin{itemize}
-    \item \textbf{4MB Emulated Memory System}: A simulation memory buffer is initialized at base address \texttt{0x80000000} (the canonical RISC-V boot vector).
-    \item \textbf{Mailbox Completion Protocol}: The testbench continuously executes instructions and monitors data memory writes. When the processor writes to the memory-mapped mailbox register \texttt{tohost} (\texttt{0x80004000}), the test completes. A write value of \texttt{0x1} signifies success, whereas any other non-zero value indicates a failure code.
+    \item \textbf{Memory.} A 4\,MiB buffer starts at
+    \texttt{0x80000000}, the reset address chosen for these tests.
+    \item \textbf{Completion.} The test metadata gives the address of
+    \texttt{tohost}. The archived architecture tests use
+    \texttt{0x80004000}. A nonzero store ends the test and a value of
+    one indicates success. Benchmark images use their own addresses
+    and expected values.
     \item \textbf{Golden Reference Signature Comparison}: Upon test completion, memory contents between linker symbols \texttt{begin\_signature} and \texttt{end\_signature} are extracted word-by-word into a test signature. This signature is compared against the golden reference signature produced by \textit{Spike}, the official RISC-V reference golden model \cite{riscv-spike}\footnote{\url{https://github.com/riscv-software-src/riscv-isa-sim}}.
 \end{itemize}
 
@@ -210,14 +227,18 @@ Listing \ref{lst:chisel_conformance_spec} illustrates a partial listing of the C
 \subsection{Conformance Results}
 \index{conformance testing!results summary}\index{conformance testing!RV32I verification}
 
-All processor core configurations developed throughout Chapter 19 pass 100\% of the official architectural conformance tests with bit-exact signature matches against the official Spike reference golden model \cite{riscv-spike} across all test suites (spanning 38 suites for pure \texttt{RV32I} cores and 42 suites when the \texttt{Zmmul} extension is enabled). Table \ref{tab:conformance_results} details the complete suite of verified architectural test cases by instruction category. Detailed cycle-by-cycle execution metrics and comparative analysis for each core microarchitecture are presented in their respective results sections throughout this chapter, culminating in a grand verification summary in Section \ref{riscvSummary}.
+Table~\ref{tab:conformance_results} lists the 42 programs in the
+book's scalar test manifest. The four multiply tests apply only when
+Zmmul is enabled. The five RV32I designs evaluated later have a
+separate 40-program comparison against Spike, described in
+Section~\ref{sec:reorder_nyte}.
 
 \begin{table}[htbp]
 \centering
 \small
 \begin{tabularx}{\textwidth}{|l|X|}
 \hline
-\textbf{Category} & \textbf{Architectural Test Suites (All Pass)} \\
+\textbf{Category} & \textbf{Programs in the scalar manifest} \\
 \hline
 \textbf{Arithmetic (R-type)} & \texttt{add-01}, \texttt{sub-01}, \texttt{sll-01}, \texttt{slt-01}, \texttt{sltu-01}, \texttt{xor-01}, \texttt{srl-01}, \texttt{sra-01}, \texttt{or-01}, \texttt{and-01} \\
 \hline
@@ -237,10 +258,10 @@ All processor core configurations developed throughout Chapter 19 pass 100\% of 
 \hline
 \textbf{Zmmul Multiplication}& \texttt{mul-01}, \texttt{mulh-01}, \texttt{mulhsu-01}, \texttt{mulhu-01} \\
 \hline
-\multicolumn{2}{|l|}{\textbf{Total / Summary}: 42 official test suites (38 RV32I + 4 Zmmul) --- 100\% signature match across all cores} \\
+\textbf{Total} & 38 base cases and four Zmmul cases \\
 \hline
 \end{tabularx}
-\caption{Official RISC-V architectural conformance verification test suites.}\label{tab:conformance_results}
+\caption{Architectural test images bundled with the scalar listings.}\label{tab:conformance_results}
 \end{table}
 
 
@@ -277,7 +298,7 @@ While architectural conformance suites verify functional correctness, they are n
     \end{equation}
     
     \item \textbf{Embench-IoT}:
-    Developed by the Free and Open Source Silicon (FOSSi) Foundation in collaboration with David Patterson \cite{embench2020}, Embench is a modern, open-source benchmark suite consisting of 19 real-world embedded programs (e.g., AES encryption, Huffman decoding, Minver, QR-code, Wic) designed specifically to provide a reproducible, non-proprietary evaluation standard for microcontroller-class RISC-V cores.
+    Developed by the Free and Open Source Silicon (FOSSi) Foundation in collaboration with David Patterson \cite{embench2020}, Embench is a modern, open-source benchmark suite consisting of 19 real-world embedded programs (e.g., AES encryption, Huffman coding, matrix inversion, QR codes and sorting) designed specifically to provide a reproducible, non-proprietary evaluation standard for microcontroller-class RISC-V cores.
 \end{enumerate}
 
 Table \ref{tab:benchmark_taxonomy} summarizes the taxonomy of embedded benchmark standards used in this text.
@@ -300,4 +321,8 @@ Table \ref{tab:benchmark_taxonomy} summarizes the taxonomy of embedded benchmark
 \caption{Taxonomy of embedded computer architecture benchmarks.}\label{tab:benchmark_taxonomy}
 \end{table}
 
-Throughout this chapter, rather than presenting benchmark data in isolation, results are reported in a core-by-core manner as each processor microarchitecture is developed: from the single-cycle baseline, through the unforwarded pipeline, balanced adder stages, data bypassing, pipelined multiplication, branch prediction, and compiler optimization flags.
+The short bare-metal runs in this chapter compare microarchitectures.
+They include startup and validation. Their simulated cycles are useful
+for comparing implementations of the same binary. Times and rates
+computed from proposed clock periods are estimates. These runs provide
+no official Dhrystone, CoreMark or Embench score.
