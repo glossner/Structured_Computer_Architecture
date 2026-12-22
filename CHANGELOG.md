@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## Chapter 19 experiment revision 1.0.0 - 2026-12-22
+
+### Changed
+- [Chapter 19](Latex/CHAPTER19.md) now compares one through four in-order
+  issue slots and the single-lane ReorderNyte design on 22 RV32I images.
+  Worked schedules, a measured trace and exercises connect dependencies,
+  retirement and clock period to throughput.
+- Reproduced the original CoreMark and Dhrystone profiles. Replaced the
+  unverified Embench cache figures with a new 19-program Embench-IoT 1.0
+  build. Corrected the archived four-stream metric to cycles per event.
+- Separated direct RTL measurements from cache replay and pre-layout
+  estimates. The scalar snapshot remains at `textbook-rv32i-v1.0.0`.
+  The experiment record identifies pending extensions by exact commit.
+
+---
+
 ## [Unreleased] - 2026-09-27
 
 ### Changed

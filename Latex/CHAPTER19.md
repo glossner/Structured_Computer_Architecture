@@ -1,0 +1,187 @@
+# Chapter 19 experiment record v1.0.0
+
+This revision records the RV32I measurements behind the cache, issue-width
+and scheduling sections. It leaves the teaching snapshot unchanged.
+The source of each result matters when repeating the experiments.
+
+## Sources
+
+| Experiment | KryptoNyte revision | Status at this revision |
+|---|---|---|
+| Scalar listings and Gshare | [3aca3dba971572c258c23e713932f518796d2468](https://github.com/Ypologist/KryptoNyte/tree/3aca3dba971572c258c23e713932f518796d2468/textbook/rv32i) | Pinned `textbook-rv32i-v1.0.0` |
+| Original two-slot core | [a56b76e20887a9803390ea3cddc3fa820b0a95a7](https://github.com/Ypologist/KryptoNyte/tree/a56b76e20887a9803390ea3cddc3fa820b0a95a7/rtl/DuoIssueNyte/rv32i) | Released `duoissuenyte-rv32i-v1.0.0` |
+| Four in-order widths and cache replay | [f744d26efe45b7bc8c0bc763674a387890eea704](https://github.com/Ypologist/KryptoNyte/tree/f744d26efe45b7bc8c0bc763674a387890eea704) | Pending [PR #56](https://github.com/Ypologist/KryptoNyte/pull/56) |
+| ReorderNyte and combined repeat | [4899a920d0303e5a6ae09b2787bf0e43403c1b37](https://github.com/Ypologist/KryptoNyte/tree/4899a920d0303e5a6ae09b2787bf0e43403c1b37) | Pending [PR #57](https://github.com/Ypologist/KryptoNyte/pull/57), based on #56 |
+
+Use the combined revision for **all five designs**. The original two-slot
+release predates the common benchmark memory option. The pending commits
+are reproducibility references. They are separate from the version
+selected by [the book's lock file](../RTL/Chisel/kryptonyte-rv32i.lock.json).
+A later snapshot update requires review of an exact release.
+
+## Check the scalar baseline
+
+From the book repository root, with the Chisel build prerequisites installed,
+run the existing snapshot check and the three RV32I benchmark cases.
+
+```sh
+python3 RTL/Chisel/scripts/check_kryptonyte_snapshot.py
+export BOOK="$PWD/RTL/Chisel"
+(cd "$BOOK" && sbt 'testOnly scabook.riscv.RiscvBenchmarkSpec -- -z "pure RV32I" -z Dhrystone -z CoreMark')
+```
+
+These are the reproduced cycle counts from
+[`RiscvBenchmarkSpec.scala`](../RTL/Chisel/src/test/scala/scabook/riscv/RiscvBenchmarkSpec.scala).
+The three images are in [the benchmark resources](../RTL/Chisel/src/test/resources/benchmark).
+The testbench's time estimates and the carry-select examples in the book
+use different clock assumptions. Compare the cycles first.
+
+| Image | Single cycle | No forwarding | Bypass | BTFN | Gshare | Result |
+|---|---:|---:|---:|---:|---:|---:|
+| Dhrystone 2.1, 20 runs | 13,826 | 24,311 | 19,958 | 15,878 | 15,806 | 1 |
+| EEMBC CoreMark 1.0, one iteration | 874,891 | 1,643,060 | 1,160,199 | 981,463 | 957,453 | 1 |
+| FIR and dot product together | 6,511 | 12,575 | 8,774 | 6,942 | 6,828 | 1,809 |
+
+The Dhrystone and CoreMark flat images matched both the archived
+`-O1` binaries and fresh builds byte for byte. The 356-byte combined DSP
+image was checked by SHA-256. Its source build was unavailable. The
+hardware Zmmul image is a separate experiment. All multiplication in
+the comparison below runs in software.
+
+## Reproduce the combined run
+
+Use a separate checkout at the combined KryptoNyte commit above.
+Follow the [RV32I test prerequisites](https://github.com/Ypologist/KryptoNyte/blob/4899a920d0303e5a6ae09b2787bf0e43403c1b37/rtl/DuoIssueNyte/rv32i/README.md)
+and the [study build instructions](https://github.com/Ypologist/KryptoNyte/blob/4899a920d0303e5a6ae09b2787bf0e43403c1b37/rtl/DuoIssueNyte/rv32i/STUDY.md).
+Keep `BOOK` from the previous step and set the following absolute paths.
+
+| Variable | Required input |
+|---|---|
+| `ORIGINAL` | Original benchmark archive with `bench.ld`, `binaries`, `coremark` and `dhrystone`. Source rebuilds require this external archive. |
+| `EMBENCH` | Clean [Embench-IoT 1.0 tree at 0466a18e4f6b47e19598d7c6ba72916d54b68f65](https://github.com/embench/embench-iot/tree/0466a18e4f6b47e19598d7c6ba72916d54b68f65) |
+| `PICOLIBC` | Picolibc 1.8.10 with headers and `lib/rv32i/ilp32` |
+| `LIBERTY` | [Nangate45 typical library](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/7c931f87e6721e37d180ea049f6812710115e21e/flow/platforms/nangate45/lib/NangateOpenCellLibrary_typical.lib) used for the in-order mapping |
+
+The [build script](https://github.com/Ypologist/KryptoNyte/blob/4899a920d0303e5a6ae09b2787bf0e43403c1b37/tests/sim/issue_study/build.py)
+checks Clang, LLD and llvm-objcopy 21.1.8. Use the RV32I libgcc from
+GCC 14.2.0. The common build flags are
+
+```text
+--target=riscv32 -march=rv32i -mabi=ilp32 -ffreestanding -fno-builtin
+-nostdlib -fuse-ld=lld -Wno-macro-redefined -T bench.ld -O1
+```
+
+Embench uses the 19 programs' own validation and repeat counts with
+`CPU_MHZ=1` and `WARMUP_HEAT=1`. This is a fresh build. The historical
+archive has no corresponding Embench inputs. No benchmark sources are
+included with this revision.
+
+Run from the KryptoNyte root with its toolchain on `PATH`.
+
+```sh
+tests/sim/check_issue.sh
+tests/sim/check_reorder.sh
+python3 tests/sim/issue_study/build.py
+python3 tests/sim/issue_study/measure.py
+python3 tests/sim/issue_study/reorder.py
+python3 tests/sim/issue_study/gshare.py
+tests/sim/issue_study/map.sh
+python3 tests/sim/issue_study/report.py
+```
+
+* The architectural gate uses strict alignment, Verilator 5.032, the
+  old-framework architectural suite at `9bceaf5c`, RISCOF 1.25.3,
+  plugins at `940f5de6` and Spike at `7b0bced8`. It compares signatures
+  and retirements for 38 integer cases, `fence-01` and
+  `misalign1-jalr-01` on each design. ReorderNyte also ran all 40 with
+  delayed responses. The [ReorderNyte instructions](https://github.com/Ypologist/KryptoNyte/blob/4899a920d0303e5a6ae09b2787bf0e43403c1b37/rtl/ReorderNyte/rv32i/README.md)
+  identify the two trace files for the worked example.
+* The benchmark gate uses `spike --isa=rv32i_zicclsm` to model the
+  scratchpad's unaligned transfers. It excludes the Spike boot ROM.
+  Every DUT uses the same 4 MiB direct memory, one data transfer per
+  cycle and the first nonzero result store as the stopping condition.
+  The mailbox is at `0x80001000` for the DSP image and `0x80040000`
+  otherwise. Across five designs and 22 images, all 110 runs matched
+  Spike counts and results. The complete RTL retirement stream digests
+  agreed across designs for each image. Repeating all 110 runs reproduced
+  the counters and digests. No official scores or certification follow.
+* In the ignored `tests/sim/build/study` directory, `measurements.json`
+  and `reorder.json` give cycle and retirement counts. `widths.csv`
+  adds the in-order mapping estimates from Yosys 0.52 and OpenSTA 2.0.17.
+  For each design take the geometric mean of the 22 ratios
+  `retired / cycles`. Do not divide the totals to reproduce that mean.
+  The combined FIR and dot product is one image. ReorderNyte was not
+  mapped. No post-layout timing data were collected.
+
+## Recover the cache tables
+
+The separate `gshare.json` holds measured direct cycles and replayed
+miss counts. Add `100 * (imiss + dmiss)` cycles for L1 alone, or
+`10 * (imiss + dmiss) + 100 * l64` with L2. Substitute `l128` or
+`l256` for the other capacities. Divide by retirements before taking
+the geometric mean of just the 19 Embench programs.
+
+The original instruction-only, data-only and symmetric tables also use
+the archive's `sim/sim_cache_runner.cpp` and `sim/cache_model.h`. After
+the Gshare step, the following rebuilds that runner in a separate object
+directory and writes the two profiles under the study directory.
+
+```sh
+study="$PWD/tests/sim/build/study"
+(
+  cd "$study/book/synth/rv32i_pipelined_gshare" || exit 1
+  verilator --cc --exe --build -j 4 -O3 -CFLAGS "-O3 -I$ORIGINAL/sim" \
+    --Mdir obj_archive --top-module RiscvPipelined -f filelist.f \
+    "$ORIGINAL/sim/sim_cache_runner.cpp" -o "$study/book/sim_archive"
+)
+for image in dhrystone coremark
+do
+  "$study/book/sim_archive" "$BOOK/src/test/resources/benchmark/$image.bin" \
+    0x80040000 2000000 > "$study/$image-archive.json"
+done
+```
+
+Both profiles matched every field of the corresponding `_O1` records
+in `cache_profiling_results.json` except the binary location. For the
+symmetric table add both miss penalties to the single direct baseline.
+The four-stream plots use the separate archived
+`mt_cache_profiling_results.json` with `-O3` and offsets of 0, 317, 783
+and 1,429 fetch events. The historical runner increments its count once
+per replayed event, so those results describe cycles per event.
+The four-stream data were checked against the archived records. They
+were not regenerated in the five-core run.
+
+## Checksums
+
+These SHA-256 digests identify the exact flat inputs and the local
+machine-readable results. A change in JSON serialization can change a
+file digest without changing any measurement.
+
+| Input or result | SHA-256 |
+|---|---|
+| `dhrystone.bin` | `064c38a4746f9211e37425c78f24fd01464df5f02a34956c9eb043c3942280d3` |
+| `coremark.bin` | `2a55c57c1fdc20219f274cf79a39f0fe858445defff2d3e8bc5d39ec7e5cd89b` |
+| `rv32i_bench.bin` | `3d11ce607173367ab161ef3cd77eedecf33e65dca1fd8790adffb96a2172d467` |
+| `aha-mont64.bin` | `a2ee34e4f43f6fcaf1b27c8c9f444459eb775c9b54f9510e4d5fe2d049cb8c8f` |
+| `crc32.bin` | `43738008a16016fd2ea541efb70c2e4fde61306af30b38b8beae0101a2e316e1` |
+| `cubic.bin` | `2cdbd6f77733526a92a9b4d5c3a0479ceecdec70b9adf1863e4bf4b10219f5a8` |
+| `edn.bin` | `9a1b8c343a7b52ee10c19ffc3d7fbfe2e9980413a3aaa880af377fefab8d459b` |
+| `huffbench.bin` | `dfdb530c5a19293d0e3ba64ee67adea30c59ad2d20174b2f21227beff72f11f0` |
+| `matmult-int.bin` | `96fba6f9dd87a78388345ba105ee538dd2486ea9d944496ddc485dbb0a070269` |
+| `minver.bin` | `7e38b8f3097c3911da6a65e520d166b60bcafc455d7368c0a087eb09f6977b91` |
+| `nbody.bin` | `a56e99b030f41d390078d5a77ad5439e8feab4c957df69286675124cf6f5f650` |
+| `nettle-aes.bin` | `b84d70145f4cef1177b4fddc79a9716a03fad97ea018f120c29f6e46c6ce967c` |
+| `nettle-sha256.bin` | `782c4ef091d012d55cc024c1a36bd0b410ba474d431ded3cec45e00b0bb62995` |
+| `nsichneu.bin` | `958ed33d15a174643236878ffbf7c29a6c83126b4e9073bcc8e38a0b2421c13d` |
+| `picojpeg.bin` | `ffbc678cb78555ede4fa62b5020071671c5e714d5b0d7fed208c3fea0d1d9438` |
+| `qrduino.bin` | `5fbcbdbec47d95d4f12424c3e621a4a589cb8317bedd2152ee02dd4405097c4e` |
+| `sglib-combined.bin` | `f690f51598ef0964daad195ea42dd118fdcc64e04d3b37b2f1fad4fdf1cc2d09` |
+| `slre.bin` | `1bdf3b24e8bd67e27904ee9b72fd7556d270a1e5c83364587b47cf811601b69c` |
+| `st.bin` | `b88a3fb19a27db3db702920f9767b9ba2191dde2b5983c11f323781e7a5120ad` |
+| `statemate.bin` | `79d5b4652f45ea72c575324bdf67e06e3ff499561afda26fe4250a95ca031782` |
+| `ud.bin` | `f1031a017b670d8a8ec10b7c1917eb06c1543511644af00a6cd46106ea4ac41f` |
+| `wikisort.bin` | `eef388efce89b27913b7fae483f67de8d084a06f0065a4b0867573665d01ff01` |
+| `manifest.json` | `ec4b8f13f113c8173a42a4afa558bb4dd6915b3fa2ef60179cbcaf2e7b6ba583` |
+| `measurements.json` | `c683be0ec8e29f1105bbee267a5074134fb309ab9d6edccb1b4570e84613f533` |
+| `reorder.json` | `88e3b149f3d333e7a5c6809f0242a4132acecdf581cfb1c61923348748941e45` |
+| `gshare.json` | `605f4f8510cd5f50ce81b9aa247bbc2eb035fbc4f16f0c05f20f0b3198fd85f3` |
