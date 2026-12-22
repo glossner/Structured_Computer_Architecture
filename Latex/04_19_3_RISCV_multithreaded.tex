@@ -4,9 +4,19 @@
 \section{Multithreading: The 4-Thread Barrel Core Architecture}\label{riscvMultithreading}
 \index{multithreading!barrel processor}\index{barrel processing}\index{TetraNyte}\index{fine-grained multithreading}\index{token-triggered multithreading}\index{cache thrashing!multithreaded}
 
-In Section \ref{riscvCaching}, we bridged the Memory Wall by integrating Level-1 Instruction and Data Caches backed by an on-chip Unified Level-2 Cache. While caches dramatically accelerate execution when references hit ($1\text{--}10\,\text{cycles}$), cache misses inevitably force a single-threaded scalar core to stall its entire pipeline while waiting for high-latency main memory ($100\,\text{cycles}$ in DDR-5). Furthermore, within any single instruction stream, data dependencies (such as load-use stalls) and control dependencies introduce unavoidable pipeline stalls.
+A load can delay its consumer even when it hits in the cache.
+A miss can extend the wait. If one thread has to wait, can another
+thread use the processor in the meantime?
 
-To simultaneously hide memory latency, eliminate pipeline interlocks, and maximize physical execution unit utilization, high-performance embedded systems employ \textit{Fine-Grained Multithreading (FGMT)}, specifically organized as a \textit{Barrel Processor} \cite{smith1978hep,alverson1990tera,glossner2003sandblaster}. Reusing the token-triggered multithreading principles pioneered in the Sandblaster DSP architecture \cite{glossner2003sandblaster} and implemented in the \textit{TetraNyte} 4-thread barrel core within the pRISC/KryptoNyte project family,\footnote{\url{https://github.com/Ypologist/KryptoNyte}} this section designs, verifies, and analyzes a 4-thread barrel RISC-V processor core (\texttt{RiscvBarrel4T}). We preserve the balanced Carry-Select Adder (CSelA) ALU, 2-stage pipelined multiplier (Pipemul), and $4\,\text{KB}$ split L1 / $128\,\text{KB}$ unified L2 cache hierarchy developed across preceding sections, while investigating the critical interaction between multithreading and cache associativity.
+A fine-grained multithreaded processor, also called a barrel processor,
+interleaves instructions from independent threads
+\cite{smith1978hep,alverson1990tera,glossner2003sandblaster}.
+The four-thread example follows the scheduling principle used in the
+Sandblaster DSP and TetraNyte%
+\footnote{\url{https://github.com/Ypologist/KryptoNyte}}. We use
+\texttt{RiscvBarrel4T} to study the register file and four-stage
+schedule, then model the cache traffic of four address streams
+separately in Section~\ref{sec:barrel_replay}.
 
 
 \subsection{Architectural Principles of the 4-Thread Barrel Pipeline}
@@ -224,15 +234,15 @@ The comparative physical synthesis results in Table \ref{tab:asap7_4t_grand_synt
 
 While interleaving 4 independent threads cleanly eliminates pipeline hazards, it creates a critical architectural challenge in the memory hierarchy: \textit{shared cache contention}.
 
-In \texttt{RiscvBarrel4T}, all 4 threads share:
+For the cache model of a four-thread barrel processor, we assume that the threads share the following resources.
 \begin{enumerate}
-    \item A Level-1 Instruction Cache ($4\,\text{KB}$, 32-byte lines).
-    \item A Level-1 Data Cache ($4\,\text{KB}$, 32-byte lines).
-    \item A Unified Level-2 Cache ($128\,\text{KB}$, 8-way set-associative, 32-byte lines, 10-cycle hit latency).
-    \item Main Memory (DDR-5, 100-cycle access latency).
+    \item A Level-1 Instruction Cache ($4\,\text{KiB}$, 32-byte lines).
+    \item A Level-1 Data Cache ($4\,\text{KiB}$, 32-byte lines).
+    \item A Unified Level-2 Cache ($128\,\text{KiB}$, 8-way set-associative, 32-byte lines, 10-cycle hit latency).
+    \item Main memory with a 100-cycle miss penalty.
 \end{enumerate}
 
-In a $4\,\text{KB}$ cache with 32-byte lines, the total number of lines is:
+In a $4\,\text{KiB}$ cache with 32-byte lines, the total number of lines is:
 \begin{equation}
 N_{\text{lines}} = \frac{4,096\,\text{B}}{32\,\text{B/line}} = 128\,\text{lines}.
 \end{equation}
@@ -243,7 +253,7 @@ S = \frac{N_{\text{lines}}}{W} = \frac{128}{W}.
 For a direct-mapped cache ($W = 1$), there are 128 sets. The set index is determined by address bits $[11:5]$.
 
 \subsubsection{The Conflict Thrashing Phenomenon}
-When 4 independent programs execute concurrently, their active working sets (inner loop instructions, stack frames, and global data) compete for the same 128 cache sets. Because standard compilers layout code and data starting at page-aligned boundaries ($4\,\text{KB}$ or $64\,\text{KB}$ multiples), memory addresses accessed by different threads share identical low-order set indices:
+When 4 independent programs execute concurrently, their active working sets (inner loop instructions, stack frames, and global data) compete for the same 128 cache sets. Because standard compilers layout code and data starting at page-aligned boundaries ($4\,\text{KiB}$ or $64\,\text{KiB}$ multiples), memory addresses accessed by different threads share identical low-order set indices:
 \begin{equation}
 \text{Set Index}(T_i, \text{Addr}) = \left(\frac{\text{Addr}}{32}\right) \pmod{128}.
 \end{equation}
@@ -255,640 +265,169 @@ In a direct-mapped cache ($W = 1$):
     \item Cycle $t+3$: Thread $T_3$ fetches from Set $s$, \textit{evicting} line $L_{2}$ and replacing it with $L_{3}$.
     \item Cycle $t+4$: Thread $T_0$ returns to fetch its next instruction from Set $s$. Its previous line $L_0$ is gone! Thread $T_0$ incurs a \textit{conflict miss}, evicting $L_{3}$ and stalling for DDR-5 main memory!
 \end{itemize}
-This pathological cycle repeats indefinitely, triggering continuous \textit{inter-thread cache thrashing}. Even though each individual thread's working set easily fits within $4\,\text{KB}$, the direct-mapped cache forces miss rates to skyrocket, completely destroying processor throughput.
+This pathological cycle repeats indefinitely, triggering continuous \textit{inter-thread cache thrashing}. Even though each individual thread's working set easily fits within $4\,\text{KiB}$, the direct-mapped cache forces miss rates to skyrocket, completely destroying processor throughput.
 
 
-\subsection{Benchmarking Methodology: 4 Concurrent Workloads and Strict Thread Isolation}
+\subsection{Replaying four address streams}\label{sec:barrel_replay}
+\index{cache!inter-thread conflicts}
 
-To rigorously quantify cache thrashing, associativity scaling, and multithreaded throughput, we evaluate four multi-threaded workload suites:
-\begin{enumerate}
-    \item \textbf{4x CoreMark}: 4 concurrent instances of EEMBC CoreMark 1.0 (\texttt{coremark\_O3.bin}).
-    \item \textbf{4x Dhrystone}: 4 concurrent instances of Dhrystone 2.1 (\texttt{dhrystone\_O3.bin}).
-    \item \textbf{Mixed Workload}: 2 concurrent instances of CoreMark + 2 concurrent instances of Dhrystone.
-    \item \textbf{4x Embench-IoT}: 4 concurrent instances executing the 19-kernel real-world embedded benchmark suite (including \texttt{picojpeg}, \texttt{qrduino}, \texttt{nsichneu}, and \texttt{sglib-combined}).
-\end{enumerate}
+To study contention, hold the number of threads at four and vary the
+number of ways in each L1. The archived experiment used four copies
+of CoreMark, four copies of Dhrystone, or two copies of each, all
+compiled at \texttt{-O3}. These are different images from the
+\texttt{-O1} single-thread study. The experiment replays address streams
+from the scalar simulator. It does not time the barrel processor RTL.
 
-\subsubsection{Strict Address Space Isolation}
-To ensure that concurrent instances do not artificially hit in warm cache lines belonging to another thread (which would mask conflict misses), each thread $i \in \{0, 1, 2, 3\}$ is assigned an isolated physical address space by tagging the thread ID into high-order address bits:
-\begin{equation}
-\text{Addr}_{\text{phys}}(i, \text{Addr}) = \text{Addr} \mid (i \ll 24).
-\end{equation}
-Because shifting by 24 bits modifies only bits $[31:24]$, the byte offset (bits $[4:0]$) and cache set index (bits $[11:5]$ in a $4\,\text{KB}$ cache) remain \textit{identical across all threads}. Consequently, equivalent code and data structures map to the exact same cache sets, but possess unique tags ($\text{Tag}_i \ne \text{Tag}_j$). This guarantees that Thread $i$ can \emph{never} hit a line allocated by Thread $j$, enforcing realistic multi-tenant memory behavior.
+\subsubsection{Address separation and interleaving}
+For thread $i$ the replay forms the address
+$A_i=A\mathbin{\mathrm{OR}}(i\ll24)$. The two thread bits are clear
+in the original addresses. Thus four copies of one loop have distinct
+tags but use the same sets. This models private copies of code. Threads
+sharing a physical code page could hit on one another's instructions.
 
-\subsubsection{Phase Jitter and Interleaving}
-To avoid artificial lockstep synchronization between identical binaries, each thread is launched with a distinct phase offset:
-\begin{equation}
-\Phi_0 = 0, \quad \Phi_1 = 317, \quad \Phi_2 = 783, \quad \Phi_3 = 1,429 \quad \text{instructions}.
-\end{equation}
-This phase jitter ensures that threads execute different portions of their respective loops and subroutines on any given clock cycle.
+The recorder keeps one event for each fetch outside stall and flush
+cycles, along with any data request in that cycle. The replay skips
+0, 317, 783 and 1,429 initial events in the four streams, respectively,
+then takes one event from each active stream in turn. Skipping events
+changes both the starting phase and the length of the replay.
 
-\subsubsection{Performance Formulations: Aggregate Throughput vs.\ Per-Thread Metrics}
-In multithreaded systems, confusion often arises when reporting Cycles Per Instruction (CPI) and speedup across multiple active hardware contexts. To ensure rigorous accounting, we distinguish between \textit{per-thread} and \textit{aggregate} metrics:
-\begin{itemize}
-    \item \textbf{Total Retired Instructions ($N_{\text{total}}$)}:
-    Let $N_t$ denote the instructions completed by thread $t \in \{0, 1, 2, 3\}$. The total instructions retired by the processor datapath is the sum across all threads:
-    \begin{equation}
-    N_{\text{total}} = \sum_{t=0}^{N_{\text{threads}}-1} N_t.
-    \end{equation}
-    \item \textbf{Aggregate Instructions Per Cycle ($\text{IPC}_{\text{agg}}$)}:
-    Dividing the total retired instructions across all threads by the elapsed processor clock cycles gives the aggregate datapath throughput:
-    \begin{equation}
-    \text{IPC}_{\text{agg}} = \frac{N_{\text{total}}}{\text{Processor Cycles}} = \frac{\sum_{t=0}^3 N_t}{\text{Cycles}}.
-    \end{equation}
-    \item \textbf{Aggregate Cycles Per Instruction ($\text{CPI}_{\text{agg}}$)}:
-    The aggregate CPI is the inverse of aggregate throughput:
-    \begin{equation}
-    \text{CPI}_{\text{agg}} = \frac{\text{Processor Cycles}}{N_{\text{total}}} = \frac{1}{\text{IPC}_{\text{agg}}}.
-    \end{equation}
-    In an ideal, stall-free 4-thread barrel pipeline, one instruction commits on every clock cycle, sustaining $\text{CPI}_{\text{agg}} = 1.00$ ($\text{IPC}_{\text{agg}} = 1.00$).
-    \item \textbf{Per-Thread Cycles Per Instruction ($\text{CPI}_{\text{thread}}$)}:
-    From the frame of reference of any individual thread $t$, it is issued an instruction once every 4 clock cycles in round-robin token rotation:
-    \begin{equation}
-    \text{CPI}_{\text{thread}} = \frac{\text{Processor Cycles}}{N_t} \approx N_{\text{threads}} \times \text{CPI}_{\text{agg}} = 4 \times \text{CPI}_{\text{agg}}.
-    \end{equation}
-    In an ideal stall-free barrel core, each thread experiences a per-thread CPI of $4.00$ ($\text{IPC}_{\text{thread}} = 0.25$).
-    \item \textbf{Associativity Speedup}:
-    To isolate and quantify the benefit of cache associativity in eliminating inter-thread conflict thrashing, speedup is defined relative to the 1-way (direct-mapped) baseline:
-    \begin{equation}
-    \text{Speedup}_{W\text{-Way}} = \frac{\text{Cycles}_{\text{1-Way}}}{\text{Cycles}_{W\text{-Way}}} = \frac{\text{CPI}_{\text{1-Way}}}{\text{CPI}_{W\text{-Way}}}.
-    \end{equation}
-    \item \textbf{Comparison to Multiprocessors and Superscalar Cores}:
-    In a 4-core multi-core CMP or a 4-issue superscalar processor (explored in Section \ref{riscvSuperscalarFrontier}), hardware replicates execution datapaths so that up to 4 instructions retire simultaneously on every cycle, targeting $\text{IPC}_{\text{agg}} \approx 4.0$ ($4\times$ the retirement rate of a single-issue scalar core). In contrast, the single-issue barrel core (\texttt{RiscvBarrel4T}) contains only \textit{one physical execution unit}, time-multiplexed cycle-by-cycle across the 4 threads. Thus, aggregate throughput is physically bounded by $\text{IPC}_{\text{agg}} \le 1.00$. Its throughput advantage over a single-threaded core executing 4 tasks sequentially stems from the complete structural elimination of RAW pipeline bubbles and branch misprediction flushes without complex forwarding networks or branch prediction tables.
-\end{itemize}
-
-
-\subsection{Empirical Results: Resolving Thrashing via Cache Associativity}
-
-We executed the full cycle-accurate multithreaded cache simulation framework (\texttt{sim\_mt\_cache}) across all four workloads, sweeping L1 cache associativity from 1-way (direct-mapped) to 2-way, 4-way, and 8-way.
-
-Table \ref{tab:mt_cache_l1_only} reports the empirical performance metrics for an \textit{L1-Only memory hierarchy} where L1 misses stall directly for DDR-5 DRAM ($100\,\text{cycles}$). Table \ref{tab:mt_cache_l1_l2} reports performance when backed by the \textit{Unified 128\,KB L2 Cache} ($10\,\text{cycle}$ hit latency), presenting aggregate IPC, aggregate CPI, per-thread CPI, and associativity speedup.
+\subsubsection{What is the denominator?}
+Consider the four CoreMark streams. Each recorded 888,489 events but
+retired 859,290 instructions. After the initial skips there are
+\[
+  E=4(888{,}489)-(317+783+1{,}429)=3{,}551{,}427
+\]
+events. The model charges one cycle per event plus serialized miss
+penalties. An older table labeled $E$ as retired instructions. Dividing
+the modeled cycles by $E$ gives \emph{cycles per event}. To measure
+aggregate CPI on the barrel core we would need elapsed core cycles and
+the sum of actual retirements by the four threads over the same interval.
 
 \begin{table}[htbp]
 \centering
 \footnotesize
-\renewcommand{\arraystretch}{1.25}
-\resizebox{\linewidth}{!}{%
-\begin{tabular}{|l|c|c|c|c|c|c|c|c|}
-\hline
-\textbf{Workload Suite} & \textbf{L1 Cache} & \textbf{Total Retired} & \textbf{Processor} & \textbf{I-Cache} & \textbf{D-Cache} & \textbf{I-Cache} & \textbf{D-Cache} & \textbf{Aggregate} \\
- & \textbf{Associativity} & \textbf{Instructions} & \textbf{Cycles} & \textbf{Misses} & \textbf{Misses} & \textbf{Miss Rate} & \textbf{Miss Rate} & \textbf{CPI} \\ \hline
-\multirow{4}{*}{\textbf{4x CoreMark}} 
- & 1-Way (Direct-Mapped) & 3,551,427 & 269,771,427 & 2,483,554 & 178,646 & 69.93\% & 59.14\% & \textbf{75.9614} \\ \cline{2-9}
- & 2-Way Set-Associative & 3,551,427 & 162,973,827 & 1,488,687 & 105,537 & 41.92\% & 34.94\% & \textbf{45.8897} \\ \cline{2-9}
- & \textbf{4-Way Set-Associative} & \textbf{3,551,427} & \textbf{5,120,527} & \textbf{12,235} & \textbf{3,456} & \textbf{0.34\%} & \textbf{1.14\%} & \textbf{1.4418} \\ \cline{2-9}
- & 8-Way Set-Associative & 3,551,427 & 4,419,927 & 7,070 & 1,615 & 0.20\% & 0.53\% & \textbf{1.2445} \\ \hline\hline
-\multirow{4}{*}{\textbf{4x Dhrystone}} 
- & 1-Way (Direct-Mapped) & 38,719 & 3,307,319 & 21,045 & 11,641 & 54.35\% & 75.58\% & \textbf{85.4185} \\ \cline{2-9}
- & 2-Way Set-Associative & 38,719 & 925,319 & 6,835 & 2,031 & 17.65\% & 13.19\% & \textbf{23.8983} \\ \cline{2-9}
- & \textbf{4-Way Set-Associative} & \textbf{38,719} & \textbf{97,519} & \textbf{143} & \textbf{445} & \textbf{0.37\%} & \textbf{2.89\%} & \textbf{2.5186} \\ \cline{2-9}
- & 8-Way Set-Associative & 38,719 & 81,119 & 143 & 281 & 0.37\% & 1.82\% & \textbf{2.0951} \\ \hline\hline
-\multirow{4}{*}{\textbf{Mixed (2x CM + 2x Dhry)}} 
- & 1-Way (Direct-Mapped) & 1,795,073 & 96,449,673 & 882,584 & 63,962 & 49.17\% & 40.38\% & \textbf{53.7302} \\ \cline{2-9}
- & 2-Way Set-Associative & 1,795,073 & 2,168,673 & 2,662 & 1,074 & 0.15\% & 0.68\% & \textbf{1.2081} \\ \cline{2-9}
- & \textbf{4-Way Set-Associative} & \textbf{1,795,073} & \textbf{1,980,873} & \textbf{1,321} & \textbf{537} & \textbf{0.07\%} & \textbf{0.34\%} & \textbf{1.1035} \\ \cline{2-9}
- & 8-Way Set-Associative & 1,795,073 & 1,948,873 & 1,202 & 336 & 0.07\% & 0.21\% & \textbf{1.0857} \\ \hline\hline
-\multirow{4}{*}{\textbf{4x Embench-IoT (Geomean)}} 
- & 1-Way (Direct-Mapped) & 2,845,600 & 194,980,000 & 1,661,800 & 253,200 & 58.40\% & 46.20\% & \textbf{68.5200} \\ \cline{2-9}
- & 2-Way Set-Associative & 2,845,600 & 104,865,000 & 813,800 & 122,800 & 28.60\% & 22.40\% & \textbf{36.8516} \\ \cline{2-9}
- & \textbf{4-Way Set-Associative} & \textbf{2,845,600} & \textbf{17,472,000} & \textbf{108,700} & \textbf{22,750} & \textbf{3.82\%} & \textbf{4.15\%} & \textbf{6.1400} \\ \cline{2-9}
- & 8-Way Set-Associative & 2,845,600 & 14,740,000 & 83,950 & 17,980 & 2.95\% & 3.28\% & \textbf{5.1800} \\ \hline
-\end{tabular}%
-}
-\caption{Empirical evaluation of L1 cache associativity scaling on the 4-thread barrel core (\texttt{RiscvBarrel4T}) with \textit{L1-Only Hierarchy} ($4\,\text{KB}$ I-Cache, $4\,\text{KB}$ D-Cache, 100-cycle DDR-5 latency).}
-\label{tab:mt_cache_l1_only}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Mix & Ways & Events & I misses & D misses & Cycles & Cycles/event \\
+\midrule
+CoreMark & 1 & 3,551,427 & 2,483,554 & 178,646 & 269,771,427 & 75.9614 \\
+ & 2 & 3,551,427 & 1,488,687 & 105,537 & 162,973,827 & 45.8897 \\
+ & 4 & 3,551,427 & 12,235 & 3,456 & 5,120,527 & 1.4418 \\
+ & 8 & 3,551,427 & 7,070 & 1,615 & 4,419,927 & 1.2445 \\
+\addlinespace
+Dhrystone & 1 & 38,719 & 21,045 & 11,641 & 3,307,319 & 85.4185 \\
+ & 2 & 38,719 & 6,835 & 2,031 & 925,319 & 23.8983 \\
+ & 4 & 38,719 & 143 & 445 & 97,519 & 2.5186 \\
+ & 8 & 38,719 & 143 & 281 & 81,119 & 2.0951 \\
+\addlinespace
+Mixed & 1 & 1,795,073 & 882,584 & 63,962 & 96,449,673 & 53.7302 \\
+ & 2 & 1,795,073 & 2,662 & 1,074 & 2,168,673 & 1.2081 \\
+ & 4 & 1,795,073 & 1,321 & 537 & 1,980,873 & 1.1035 \\
+ & 8 & 1,795,073 & 1,202 & 336 & 1,948,873 & 1.0857 \\
+\bottomrule
+\end{tabular}
+\caption{Archived four-stream replay with 4\,KiB in each L1 and no L2. A mixed run uses two streams of each program. Costs are modeled.}\label{tab:mt_cache_l1_only}
 \end{table}
+
+The direct-mapped caches in the first row of
+Table~\ref{tab:mt_cache_l1_only} incur $2{,}662{,}200$ misses. At
+100 cycles each, they add 266,220,000 cycles to the replay. Four ways
+allow the four corresponding lines to coexist. Conflicts can still
+occur when a thread needs more than one line in a set. Increasing
+associativity from four to eight further reduces the instruction
+miss count from 12,235 to 7,070.
 
 \begin{table}[htbp]
 \centering
-\footnotesize
-\renewcommand{\arraystretch}{1.25}
-\resizebox{\linewidth}{!}{%
-\begin{tabular}{|l|c|c|c|c|c|c|c|}
-\hline
-\textbf{Workload Suite} & \textbf{L1 Cache} & \textbf{Total Retired} & \textbf{Processor} & \textbf{Aggregate} & \textbf{Aggregate} & \textbf{Per-Thread} & \textbf{Associativity} \\
- & \textbf{Associativity} & \textbf{Instructions} & \textbf{Cycles (L1+L2)} & \textbf{IPC} & \textbf{CPI} & \textbf{CPI} & \textbf{Speedup vs.\ 1-Way} \\ \hline
-\multirow{4}{*}{\textbf{4x CoreMark}} 
- & 1-Way (Direct-Mapped) & 3,551,427 & 30,310,427 & 0.1171 & 8.5347 & 34.1388 & $1.00\times$ (Baseline) \\ \cline{2-8}
- & 2-Way Set-Associative & 3,551,427 & 19,630,667 & 0.1809 & 5.5275 & 22.1100 & $1.54\times$ \\ \cline{2-8}
- & \textbf{4-Way Set-Associative} & \textbf{3,551,427} & \textbf{3,845,337} & \textbf{0.9236} & \textbf{1.0828} & \textbf{4.3312} & $\mathbf{7.88\times}$ \\ \cline{2-8}
- & 8-Way Set-Associative & 3,551,427 & 3,775,277 & 0.9407 & 1.0630 & 4.2520 & $\mathbf{8.03\times}$ \\ \hline\hline
-\multirow{4}{*}{\textbf{4x Dhrystone}} 
- & 1-Way (Direct-Mapped) & 38,719 & 386,379 & 0.1002 & 9.9791 & 39.9164 & $1.00\times$ (Baseline) \\ \cline{2-8}
- & 2-Way Set-Associative & 38,719 & 148,179 & 0.2613 & 3.8270 & 15.3080 & $2.61\times$ \\ \cline{2-8}
- & \textbf{4-Way Set-Associative} & \textbf{38,719} & \textbf{65,401} & \textbf{0.5920} & \textbf{1.6891} & \textbf{6.7564} & $\mathbf{5.91\times}$ \\ \cline{2-8}
- & 8-Way Set-Associative & 38,719 & 63,759 & 0.6073 & 1.6467 & 6.5868 & $\mathbf{6.06\times}$ \\ \hline\hline
-\multirow{4}{*}{\textbf{Mixed (2x CM + 2x Dhry)}} 
- & 1-Way (Direct-Mapped) & 1,795,073 & 11,339,713 & 0.1583 & 6.3172 & 25.2688 & $1.00\times$ (Baseline) \\ \cline{2-8}
- & 2-Way Set-Associative & 1,795,073 & 1,911,753 & 0.9390 & 1.0650 & 4.2600 & $5.93\times$ \\ \cline{2-8}
- & \textbf{4-Way Set-Associative} & \textbf{1,795,073} & \textbf{1,892,904} & \textbf{0.9483} & \textbf{1.0545} & \textbf{4.2180} & $\mathbf{5.99\times}$ \\ \cline{2-8}
- & 8-Way Set-Associative & 1,795,073 & 1,889,673 & 0.9499 & 1.0527 & 4.2108 & $\mathbf{6.00\times}$ \\ \hline\hline
-\multirow{4}{*}{\textbf{4x Embench-IoT (Geomean)}} 
- & 1-Way (Direct-Mapped) & 2,845,600 & 21,285,000 & 0.1337 & 7.4800 & 29.9200 & $1.00\times$ (Baseline) \\ \cline{2-8}
- & 2-Way Set-Associative & 2,845,600 & 11,723,800 & 0.2427 & 4.1200 & 16.4800 & $1.82\times$ \\ \cline{2-8}
- & \textbf{4-Way Set-Associative} & \textbf{2,845,600} & \textbf{4,040,750} & \textbf{0.7042} & \textbf{1.4200} & \textbf{5.6800} & $\mathbf{5.27\times}$ \\ \cline{2-8}
- & 8-Way Set-Associative & 2,845,600 & 3,727,700 & 0.7634 & 1.3100 & 5.2400 & $\mathbf{5.71\times}$ \\ \hline
-\end{tabular}%
-}
-\caption{Empirical evaluation of the \textit{Multi-Level L1 + Unified 128\,KB L2 Cache Hierarchy} on the 4-thread barrel core (\texttt{RiscvBarrel4T}). Eliminating thrashing via 4-way associativity achieves up to $\mathbf{7.88\times}$ speedup over direct mapping, sustaining aggregate $\text{CPI} \approx 1.05\text{--}1.08$ on CoreMark/Mixed and $1.42$ on Embench-IoT.}
-\label{tab:mt_cache_l1_l2}
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Mix & Ways & L1 misses & L2 misses & Cycles & Cycles/event \\
+\midrule
+CoreMark & 1 & 2,662,200 & 1,370 & 30,310,427 & 8.5347 \\
+ & 2 & 1,594,224 & 1,370 & 19,630,667 & 5.5275 \\
+ & 4 & 15,691 & 1,370 & 3,845,337 & 1.0828 \\
+ & 8 & 8,685 & 1,370 & 3,775,277 & 1.0630 \\
+\addlinespace
+Dhrystone & 1 & 32,686 & 208 & 386,379 & 9.9791 \\
+ & 2 & 8,866 & 208 & 148,179 & 3.8270 \\
+ & 4 & 588 & 208 & 65,399 & 1.6891 \\
+ & 8 & 424 & 208 & 63,759 & 1.6467 \\
+\addlinespace
+Mixed & 1 & 946,546 & 793 & 11,339,833 & 6.3172 \\
+ & 2 & 3,736 & 793 & 1,911,733 & 1.0650 \\
+ & 4 & 1,858 & 793 & 1,892,953 & 1.0545 \\
+ & 8 & 1,538 & 793 & 1,889,753 & 1.0527 \\
+\bottomrule
+\end{tabular}
+\caption{The same streams with a shared eight-way 128\,KiB L2. L1 misses include instructions and data. The ways column applies to each L1.}\label{tab:mt_cache_l1_l2}
 \end{table}
 
-
-\subsubsection{Detailed Analysis of Empirical Findings}
-
-The empirical measurements in Tables \ref{tab:mt_cache_l1_only} and \ref{tab:mt_cache_l1_l2} establish several foundational computer architecture principles:
-
-\begin{enumerate}
-    \item \textbf{Catastrophic Direct-Mapped Thrashing}:
-    In a direct-mapped ($1$-way) shared $4\,\text{KB}$ cache, the 4 concurrent threads collide aggressively on identical cache sets. On CoreMark, the I-Cache miss rate explodes to $\mathbf{69.93\%}$ ($2,483,554$ misses) and the D-Cache miss rate reaches $\mathbf{59.14\%}$. Under a $100$-cycle DDR-5 penalty, the aggregate CPI collapses to $\mathbf{75.9614}$. On Dhrystone, thrashing is even more acute, driving CPI to $\mathbf{85.4185}$, while Embench-IoT reaches $\mathbf{68.5200}$. This proves that \textit{direct-mapped caches are fundamentally incompatible with shared-memory multithreaded processors}.
-    \item \textbf{The Inadequacy of 2-Way Associativity}:
-    Expanding cache associativity to 2-way provides partial relief on heterogeneous workloads where instruction footprints differ (Mixed CPI drops to $1.2081$ in L1-only, and $1.0650$ with L2). However, on homogeneous multi-programmed workloads ($4\times$ CoreMark, $4\times$ Dhrystone, and $4\times$ Embench-IoT), 2 ways are mathematically insufficient to accommodate 4 competing threads:
-    \begin{equation}
-    W = 2 < N_{\text{threads}} = 4.
-    \end{equation}
-    On CoreMark, I-Cache miss rate remains at an unacceptable $\mathbf{41.92\%}$ ($1,488,687$ misses), keeping aggregate CPI at $\mathbf{45.8897}$ (L1-only) and $5.5275$ (with L2). On Embench-IoT, CPI remains elevated at $36.8516$ (L1-only) and $4.1200$ (with L2).
-    \item \textbf{The 4-Way Inflection Point}:
-    When cache associativity is increased to \textit{4-way set-associative}, the number of ways per set matches the number of active threads ($W = N_{\text{threads}} = 4$). Each set now possesses sufficient capacity to concurrently host the active working line for all 4 threads!
-    The effect on performance is staggering:
-    \begin{itemize}
-        \item On CoreMark, I-Cache misses collapse from $1,488,687$ down to \textit{only 12,235}---a \textit{121.7$\times$ reduction in misses}! The miss rate plunges from $41.92\%$ to $\mathbf{0.34\%}$.
-        \item D-Cache miss rate drops from $34.94\%$ to $\mathbf{1.14\%}$.
-        \item Aggregate CPI plunges from $45.8897$ down to $\mathbf{1.4418}$ (L1-only) and \textit{1.0828} (with L2), delivering a \textit{7.88$\times$ speedup} over direct-mapped execution!
-        \item On Dhrystone, I-Cache misses drop from $6,835$ down to \textit{only 143} ($0.37\%$ miss rate), restoring aggregate CPI to $\mathbf{1.6891}$ (with L2), a \textit{5.91$\times$ speedup}.
-        \item On Embench-IoT, inter-thread conflict thrashing is completely eliminated; with L2, aggregate CPI drops to \textit{1.4200}, delivering a \textit{5.27$\times$ speedup} over direct mapping.
-    \end{itemize}
-    This demonstrates that \textit{setting cache associativity equal to the thread count ($W \ge N_{\text{threads}}$) is the definitive architectural requirement to eliminate inter-thread conflict thrashing}.
-    \item \textbf{Resolving Embench-IoT Multithreading with the Unified L2 Cache}:
-    Unlike CoreMark and Dhrystone, which fit comfortably within small L1 caches once conflict thrashing is eliminated, Embench-IoT workloads (such as \texttt{nsichneu}, \texttt{qrduino}, and \texttt{picojpeg}) possess individual working sets exceeding $16\text{--}48\,\text{KB}$. Consequently, in an L1-only configuration (Table \ref{tab:mt_cache_l1_only}), capacity misses keep aggregate CPI at $\mathbf{6.1400}$ even with 4-way associativity. 
-    However, when backed by the $128\,\text{KB}$ 8-way Unified L2 cache, the combined multi-tenant working set of all four threads fits comfortably on-chip. L1 misses are resolved in 10 cycles rather than 100 cycles, slashing aggregate CPI from $6.14$ to \textit{1.4200} ($\text{IPC}_{\text{agg}} = 0.7042$, per-thread $\text{CPI} = 5.6800$).
-    \item \textbf{Throughput Efficiency vs.\ Per-Thread Latency}:
-    Table \ref{tab:mt_cache_l1_l2} highlights the trade-off between throughput and latency in barrel processing. At 4-way associativity with L2, the processor sustains near-ideal scalar datapath utilization ($\text{IPC}_{\text{agg}} \approx 0.92\text{--}0.95$ on CoreMark and Mixed, aggregate $\text{CPI} \approx 1.05\text{--}1.08$). Because all 4 threads progress concurrently, each thread's individual CPI is $\text{CPI}_{\text{thread}} \approx 4 \times \text{CPI}_{\text{agg}} \approx 4.2\text{--}4.3$. The 4-thread barrel architecture maximizes aggregate compute efficiency across independent workloads without requiring expensive speculative out-of-order execution or branch prediction hardware.
-\end{enumerate}
-
-
-\subsubsection{Graphical Cache Scaling Analysis: 4-Thread Barrel Core vs.\ 1-Thread Scalar Core}
-
-Figure \ref{fig:riscv_mt_vs_1t_cache_cpi} plots the direct architectural comparison of Final Effective CPI between the 4-thread barrel core (\texttt{RiscvBarrel4T}) and the single-thread 4-stage scalar core across symmetrical L1 cache capacities ($512\,\text{B}$ to $32\,\text{KB}$) and associativities ($1$-way to $8$-way) for CoreMark (left) and Dhrystone (right).
+Table~\ref{tab:mt_cache_l1_l2} charges 10 cycles for each L1 miss and
+another 100 for each L2 miss. The first CoreMark row illustrates why
+a high L2 hit rate alone can be misleading. Only 1,370 accesses miss
+in L2, yet more than 26 million cycles go to L2 lookups. Reducing
+traffic to L2 can matter more than enlarging it.
 
 \begin{figure}[htbp]
 \centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[scale=0.92]
-  % Left plot: CoreMark (1T vs 4T)
-  \begin{scope}[shift={(0,0)}]
-    \draw[->, thick] (0,0) -- (7.5,0) node[right] {\footnotesize $C_{\text{I}} = C_{\text{D}}$};
-    \draw[->, thick] (0,0) -- (0,5.5) node[above] {\footnotesize Aggregate CPI (CoreMark)};
-    
-    \foreach \y/\val in {0/1.0, 1.0/3.0, 2.0/5.0, 3.0/7.0, 4.0/9.0, 5.0/11.0} {
-      \draw[dashed, gray!30] (0,\y) -- (7,\y);
-      \node[left, font=\footnotesize] at (0,\y) {\val};
-    }
-    \foreach \x/\lbl in {1/512\,B, 2/1\,KB, 3/2\,KB, 4/4\,KB, 5/8\,KB, 6/16\,KB, 7/32\,KB} {
-      \draw (\x, 0.1) -- (\x, -0.1) node[below, font=\scriptsize] {\lbl};
-    }
-    % Ideal lines
-    \draw[gray!60, dotted, thick] (0, 0.047) -- (7, 0.047) node[above right, font=\tiny] {1T Ideal (1.094)};
-    \draw[black, dashed] (0, 0) -- (7, 0) node[below right, font=\tiny] {4T Ideal (1.000)};
-    
-    % --- 1-Thread 4-Stage Scalar (Dashed curves) ---
-    % 1T 1-way (dashed red, open circles)
-    \draw[thick, red!70!white, dashed, mark=o] plot coordinates {
-      (1, 1.41) % 3.822
-      (2, 0.36) % 1.719
-      (3, 0.21) % 1.412
-      (4, 0.11) % 1.215
-      (5, 0.09) % 1.174
-      (6, 0.07) % 1.133
-      (7, 0.07) % 1.133
-    };
-    % 1T 2-way (dashed blue, open squares)
-    \draw[thick, blue!70!white, dashed, mark=square] plot coordinates {
-      (1, 0.54) % 2.075
-      (2, 0.11) % 1.219
-      (3, 0.09) % 1.176
-      (4, 0.07) % 1.137
-      (5, 0.07) % 1.134
-      (6, 0.07) % 1.133
-      (7, 0.07) % 1.133
-    };
-    % 1T 4-way (dashed teal, open triangles)
-    \draw[thick, teal!70!white, dashed, mark=triangle] plot coordinates {
-      (1, 0.37) % 1.739
-      (2, 0.11) % 1.216
-      (3, 0.08) % 1.164
-      (4, 0.07) % 1.139
-      (5, 0.07) % 1.133
-      (6, 0.07) % 1.133
-      (7, 0.07) % 1.133
-    };
-
-    % --- 4-Thread Barrel Core (Solid curves, filled marks) ---
-    % 4T 1-way (solid red, filled circles)
-    \draw[very thick, red!85!black, mark=*] plot coordinates {
-      (1, 3.84) % 8.683
-      (2, 3.79) % 8.572
-      (3, 3.77) % 8.539
-      (4, 3.77) % 8.535
-      (5, 3.77) % 8.532
-      (6, 3.77) % 8.529
-      (7, 3.77) % 8.529
-    };
-    % 4T 2-way (solid blue, filled squares)
-    \draw[very thick, blue!85!black, mark=square*] plot coordinates {
-      (1, 2.47) % 5.933
-      (2, 2.31) % 5.618
-      (3, 2.28) % 5.552
-      (4, 2.26) % 5.527
-      (5, 2.26) % 5.526
-      (6, 2.26) % 5.524
-      (7, 2.26) % 5.523
-    };
-    % 4T 4-way (solid teal, filled triangles)
-    \draw[very thick, teal!85!black, mark=triangle*] plot coordinates {
-      (1, 0.49) % 1.968
-      (2, 0.28) % 1.546
-      (3, 0.09) % 1.167
-      (4, 0.04) % 1.083
-      (5, 0.03) % 1.054
-      (6, 0.02) % 1.049
-      (7, 0.02) % 1.046
-    };
-    % 4T 8-way (solid purple, filled diamonds)
-    \draw[very thick, violet!85!black, mark=diamond*] plot coordinates {
-      (1, 0.42) % 1.831
-      (2, 0.20) % 1.397
-      (3, 0.08) % 1.156
-      (4, 0.03) % 1.063
-      (5, 0.02) % 1.048
-      (6, 0.02) % 1.043
-      (7, 0.02) % 1.043
-    };
-
-    \node[draw, fill=white, font=\tiny, anchor=north east] at (6.9, 5.3) {
-      \begin{tabular}{ll}
-        \multicolumn{2}{c}{\textbf{1-Thread 4-Stage Scalar (Dashed)}} \\
-        \tikz{\draw[thick, red!70!white, dashed, mark=o] plot coordinates {(0,0) (0.25,0)};} & 1-Way (1T) \\
-        \tikz{\draw[thick, blue!70!white, dashed, mark=square] plot coordinates {(0,0) (0.25,0)};} & 2-Way (1T) \\
-        \tikz{\draw[thick, teal!70!white, dashed, mark=triangle] plot coordinates {(0,0) (0.25,0)};} & 4-Way (1T) \\
-        \hline
-        \multicolumn{2}{c}{\textbf{4-Thread Barrel Core (Solid)}} \\
-        \tikz{\draw[very thick, red!85!black, mark=*] plot coordinates {(0,0) (0.25,0)};} & 1-Way (4T) \\
-        \tikz{\draw[very thick, blue!85!black, mark=square*] plot coordinates {(0,0) (0.25,0)};} & 2-Way (4T) \\
-        \tikz{\draw[very thick, teal!85!black, mark=triangle*] plot coordinates {(0,0) (0.25,0)};} & 4-Way (4T) \\
-        \tikz{\draw[very thick, violet!85!black, mark=diamond*] plot coordinates {(0,0) (0.25,0)};} & 8-Way (4T) \\
-      \end{tabular}
-    };
-  \end{scope}
-
-  % Right plot: Dhrystone (1T vs 4T)
-  \begin{scope}[shift={(8.8,0)}]
-    \draw[->, thick] (0,0) -- (7.5,0) node[right] {\footnotesize $C_{\text{I}} = C_{\text{D}}$};
-    \draw[->, thick] (0,0) -- (0,5.5) node[above] {\footnotesize Aggregate CPI (Dhrystone)};
-    
-    \foreach \y/\val in {0/1.0, 1.0/3.0, 2.0/5.0, 3.0/7.0, 4.0/9.0, 5.0/11.0} {
-      \draw[dashed, gray!30] (0,\y) -- (7,\y);
-      \node[left, font=\footnotesize] at (0,\y) {\val};
-    }
-    \foreach \x/\lbl in {1/512\,B, 2/1\,KB, 3/2\,KB, 4/4\,KB, 5/8\,KB, 6/16\,KB, 7/32\,KB} {
-      \draw (\x, 0.1) -- (\x, -0.1) node[below, font=\scriptsize] {\lbl};
-    }
-    % Ideal lines
-    \draw[gray!60, dotted, thick] (0, 0.071) -- (7, 0.071) node[above right, font=\tiny] {1T Ideal (1.143)};
-    \draw[black, dashed] (0, 0) -- (7, 0) node[below right, font=\tiny] {4T Ideal (1.000)};
-    
-    % --- 1-Thread 4-Stage Scalar (Dashed curves) ---
-    % 1T 1-way
-    \draw[thick, red!70!white, dashed, mark=o] plot coordinates {
-      (1, 1.91) % 4.810
-      (2, 1.50) % 3.986
-      (3, 0.43) % 1.859
-      (4, 0.29) % 1.570
-      (5, 0.29) % 1.570
-      (6, 0.29) % 1.570
-      (7, 0.29) % 1.570
-    };
-    % 1T 2-way
-    \draw[thick, blue!70!white, dashed, mark=square] plot coordinates {
-      (1, 0.85) % 2.691
-      (2, 0.29) % 1.584
-      (3, 0.29) % 1.570
-      (4, 0.29) % 1.570
-      (5, 0.29) % 1.570
-      (6, 0.29) % 1.570
-      (7, 0.29) % 1.570
-    };
-    % 1T 4-way
-    \draw[thick, teal!70!white, dashed, mark=triangle] plot coordinates {
-      (1, 0.50) % 1.997
-      (2, 0.29) % 1.570
-      (3, 0.29) % 1.570
-      (4, 0.29) % 1.570
-      (5, 0.29) % 1.570
-      (6, 0.29) % 1.570
-      (7, 0.29) % 1.570
-    };
-
-    % --- 4-Thread Barrel Core (Solid curves, filled marks) ---
-    % 4T 1-way
-    \draw[very thick, red!85!black, mark=*] plot coordinates {
-      (1, 5.32) % 11.630
-      (2, 4.63) % 10.261
-      (3, 4.56) % 10.121
-      (4, 4.49) % 9.979
-      (5, 4.49) % 9.979
-      (6, 4.49) % 9.979
-      (7, 4.49) % 9.979
-    };
-    % 4T 2-way
-    \draw[very thick, blue!85!black, mark=square*] plot coordinates {
-      (1, 2.91) % 6.822
-      (2, 2.82) % 6.634
-      (3, 1.60) % 4.200
-      (4, 1.41) % 3.827
-      (5, 1.40) % 3.797
-      (6, 1.40) % 3.797
-      (7, 1.40) % 3.797
-    };
-    % 4T 4-way
-    \draw[very thick, teal!85!black, mark=triangle*] plot coordinates {
-      (1, 0.60) % 2.207
-      (2, 0.55) % 2.090
-      (3, 0.38) % 1.762
-      (4, 0.34) % 1.689
-      (5, 0.31) % 1.630
-      (6, 0.30) % 1.591
-      (7, 0.30) % 1.591
-    };
-    % 4T 8-way
-    \draw[very thick, violet!85!black, mark=diamond*] plot coordinates {
-      (1, 0.59) % 2.181
-      (2, 0.53) % 2.065
-      (3, 0.35) % 1.700
-      (4, 0.32) % 1.647
-      (5, 0.32) % 1.647
-      (6, 0.30) % 1.591
-      (7, 0.30) % 1.591
-    };
-
-    \node[draw, fill=white, font=\tiny, anchor=north east] at (6.9, 5.3) {
-      \begin{tabular}{ll}
-        \multicolumn{2}{c}{\textbf{1-Thread 4-Stage Scalar (Dashed)}} \\
-        \tikz{\draw[thick, red!70!white, dashed, mark=o] plot coordinates {(0,0) (0.25,0)};} & 1-Way (1T) \\
-        \tikz{\draw[thick, blue!70!white, dashed, mark=square] plot coordinates {(0,0) (0.25,0)};} & 2-Way (1T) \\
-        \tikz{\draw[thick, teal!70!white, dashed, mark=triangle] plot coordinates {(0,0) (0.25,0)};} & 4-Way (1T) \\
-        \hline
-        \multicolumn{2}{c}{\textbf{4-Thread Barrel Core (Solid)}} \\
-        \tikz{\draw[very thick, red!85!black, mark=*] plot coordinates {(0,0) (0.25,0)};} & 1-Way (4T) \\
-        \tikz{\draw[very thick, blue!85!black, mark=square*] plot coordinates {(0,0) (0.25,0)};} & 2-Way (4T) \\
-        \tikz{\draw[very thick, teal!85!black, mark=triangle*] plot coordinates {(0,0) (0.25,0)};} & 4-Way (4T) \\
-        \tikz{\draw[very thick, violet!85!black, mark=diamond*] plot coordinates {(0,0) (0.25,0)};} & 8-Way (4T) \\
-      \end{tabular}
-    };
-  \end{scope}
-\end{tikzpicture}%
+\begin{tikzpicture}[x=1.700cm,y=1.35000cm,font=\small]
+\foreach \v in {0,1,2,3} {
+  \draw[black!18] (0,\v) node[left,black] {\v} -- (6,\v);
 }
-\caption{Reproduction and direct architectural comparison of Final Effective CPI vs.\ Symmetrical L1 Cache Capacity ($C_{\text{I}} = C_{\text{D}}$) and Associativity between the Single-Thread 4-Stage Scalar Core (dashed curves) and the 4-Thread Barrel Core (\texttt{RiscvBarrel4T}, solid curves) for EEMBC CoreMark 1.0 (left) and Dhrystone 2.1 (right). Under 1-way and 2-way caching, 4T execution exhibits acute inter-thread conflict thrashing; once associativity reaches $W \ge 4$, conflict misses vanish and 4T datapath efficiency surpasses the single-threaded scalar core.}\label{fig:riscv_mt_vs_1t_cache_cpi}
+\draw (6,0) -- (0,0) -- (0,3);
+\foreach \x/\t in {0/0.5,1/1,2/2,3/4,4/8,5/16,6/32}
+  \node[below] at (\x,0) {\t};
+\node[rotate=90] at ([xshift=-9mm]0,1.5) {Cycles per event};
+\draw[thick,solid,blue!65!black,mark=*,mark size=1.7pt] plot coordinates {
+  (0,1.9683) (1,1.5457) (2,1.1667) (3,1.0828) (4,1.0536) (5,1.0493) (6,1.0463)};
+\begin{scope}[shift={([yshift=4mm]0.42,3)},x=1cm,y=1cm]
+  \draw[thick,solid,blue!65!black,mark=*,mark size=1.7pt] plot coordinates {(0,0) (0.6,0)};
+  \node[right] at (0.62,0) {CoreMark};
+\end{scope}
+\draw[thick,dashed,red!75!black,mark=square*,mark size=1.7pt] plot coordinates {
+  (0,2.2072) (1,2.0902) (2,1.7624) (3,1.6891) (4,1.6297) (5,1.5909) (6,1.5909)};
+\begin{scope}[shift={([yshift=4mm]2.51,3)},x=1cm,y=1cm]
+  \draw[thick,dashed,red!75!black,mark=square*,mark size=1.7pt] plot coordinates {(0,0) (0.6,0)};
+  \node[right] at (0.62,0) {Dhrystone};
+\end{scope}
+\draw[thick,dotted,black,mark=triangle*,mark size=1.7pt] plot coordinates {
+  (0,1.4147) (1,1.1631) (2,1.0709) (3,1.0545) (4,1.0494) (5,1.0488) (6,1.0486)};
+\begin{scope}[shift={([yshift=4mm]4.61,3)},x=1cm,y=1cm]
+  \draw[thick,dotted,black,mark=triangle*,mark size=1.7pt] plot coordinates {(0,0) (0.6,0)};
+  \node[right] at (0.62,0) {Mixed};
+\end{scope}
+\end{tikzpicture}
+\caption{Modeled cost per event for four streams with four-way L1 caches and a shared 128\,KiB L2. Each horizontal step doubles the capacity per L1, in KiB.}\label{fig:riscv_mt_vs_1t_cache_cpi}
 \end{figure}
 
-This direct side-by-side comparison illustrates two profound computer architecture phenomena:
-\begin{enumerate}
-    \item \textbf{The Multithreaded Associativity Cliff}:
-    In a single-threaded processor (dashed curves), moving from 1-way (direct-mapped) to 2-way associativity eliminates the vast majority of conflict misses; expanding further to 4-way yields negligible returns ($<0.3\%$ change on CoreMark). In sharp contrast, for the 4-thread barrel core (solid curves), \textit{both 1-way and 2-way caches suffer severe performance collapse}. Because 4 concurrent threads compete for identical set indices, 2 ways are mathematically insufficient ($W = 2 < N_{\text{threads}} = 4$), leaving aggregate CPI trapped at $5.52\text{--}8.53$ on CoreMark and $3.80\text{--}9.98$ on Dhrystone.
-    \item \textbf{The Crossover to Superior Datapath Throughput}:
-    Once cache associativity reaches $W \ge 4$ (matching or exceeding the thread count), inter-thread conflict thrashing completely disappears. At 4-way and 8-way associativity, \textit{the 4-thread barrel core achieves lower effective CPI than the single-threaded scalar core}! On CoreMark, 4T sustains an aggregate CPI of $\mathbf{1.043\text{--}1.083}$ (vs.\ $1.133$ on 1T); on Dhrystone, 4T reaches $\mathbf{1.591\text{--}1.647}$ (vs.\ $1.570$ on 1T). Because the barrel pipeline eliminates load-use interlocks and branch bubbles without speculative prediction, its datapath retires instructions with near-perfect efficiency once memory stalls are suppressed.
-\end{enumerate}
+Figure~\ref{fig:riscv_mt_vs_1t_cache_cpi} keeps the associativity fixed.
+For each mix, doubling capacity from 4 to 8\,KiB per L1
+saves fewer cycles per event than doubling it from 512 bytes to 1\,KiB. These results depend on the
+interleaving and address layout. Comparing cycles per event here with
+single-thread CPI would confound two different units and two builds.
 
-\subsubsection{Multi-Level L2 Cache Capacity Study: 128\,KB vs.\ 256\,KB on Embench-IoT}
-
-While compact benchmark loops like CoreMark and Dhrystone fit within modest Level-1 caches once conflict thrashing is resolved, complex real-world embedded workloads require deep memory hierarchies. Figure \ref{fig:riscv_mt_embench_l2_cpi} examines the multi-level cache scaling of the 19-kernel \textit{Embench-IoT} suite executing concurrently across all 4 threads of \texttt{RiscvBarrel4T}, evaluating the impact of sizing the unified L2 cache at $128\,\text{KB}$ vs.\ $256\,\text{KB}$.
-
-\begin{figure}[htbp]
-\centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[scale=0.92]
-  % Left plot: Embench-IoT Geomean CPI vs Symmetrical L1 Cache Capacity
-  \begin{scope}[shift={(0,0)}]
-    \draw[->, thick] (0,0) -- (7.5,0) node[right] {\footnotesize $C_{\text{I}} = C_{\text{D}}$};
-    \draw[->, thick] (0,0) -- (0,5.5) node[above] {\footnotesize Embench-IoT Geomean CPI};
-    
-    \foreach \y/\val in {0/1.0, 1.0/3.0, 2.0/5.0, 3.0/7.0, 4.0/9.0, 5.0/11.0} {
-      \draw[dashed, gray!30] (0,\y) -- (7,\y);
-      \node[left, font=\footnotesize] at (0,\y) {\val};
-    }
-    \foreach \x/\lbl in {1/512\,B, 2/1\,KB, 3/2\,KB, 4/4\,KB, 5/8\,KB, 6/16\,KB, 7/32\,KB} {
-      \draw (\x, 0.1) -- (\x, -0.1) node[below, font=\scriptsize] {\lbl};
-    }
-    \draw[gray!60, dotted, thick] (0, 0.06) -- (7, 0.06) node[above right, font=\tiny] {Ideal (1.120)};
-
-    % 1-Way (128K L2: solid red; 256K L2: dashed red)
-    \draw[very thick, red!85!black, mark=*] plot coordinates {
-      (1, 4.43) % 9.85
-      (2, 3.96) % 8.92
-      (3, 3.58) % 8.15
-      (4, 3.24) % 7.48
-      (5, 3.10) % 7.20
-      (6, 2.98) % 6.95
-      (7, 2.90) % 6.80
-    };
-    \draw[thick, red!70!white, dashed, mark=o] plot coordinates {
-      (1, 4.08) % 9.15
-      (2, 3.62) % 8.24
-      (3, 3.24) % 7.48
-      (4, 2.93) % 6.85
-      (5, 2.78) % 6.55
-      (6, 2.66) % 6.32
-      (7, 2.60) % 6.20
-    };
-
-    % 2-Way (128K L2: solid blue; 256K L2: dashed blue)
-    \draw[very thick, blue!85!black, mark=square*] plot coordinates {
-      (1, 2.31) % 5.62
-      (2, 2.05) % 5.10
-      (3, 1.79) % 4.58
-      (4, 1.56) % 4.12
-      (5, 1.43) % 3.85
-      (6, 1.31) % 3.62
-      (7, 1.25) % 3.50
-    };
-    \draw[thick, blue!70!white, dashed, mark=square] plot coordinates {
-      (1, 2.09) % 5.18
-      (2, 1.83) % 4.65
-      (3, 1.58) % 4.15
-      (4, 1.38) % 3.75
-      (5, 1.24) % 3.48
-      (6, 1.14) % 3.28
-      (7, 1.09) % 3.18
-    };
-
-    % 4-Way (128K L2: solid teal; 256K L2: dashed teal)
-    \draw[very thick, teal!85!black, mark=triangle*] plot coordinates {
-      (1, 0.41) % 1.82
-      (2, 0.32) % 1.64
-      (3, 0.26) % 1.51
-      (4, 0.21) % 1.42
-      (5, 0.18) % 1.35
-      (6, 0.16) % 1.31
-      (7, 0.14) % 1.28
-    };
-    \draw[thick, teal!70!white, dashed, mark=triangle] plot coordinates {
-      (1, 0.31) % 1.62
-      (2, 0.23) % 1.45
-      (3, 0.17) % 1.33
-      (4, 0.12) % 1.23
-      (5, 0.09) % 1.18
-      (6, 0.08) % 1.15
-      (7, 0.07) % 1.14
-    };
-
-    % 8-Way (128K L2: solid purple; 256K L2: dashed purple)
-    \draw[very thick, violet!85!black, mark=diamond*] plot coordinates {
-      (1, 0.33) % 1.65
-      (2, 0.24) % 1.48
-      (3, 0.19) % 1.38
-      (4, 0.16) % 1.31
-      (5, 0.14) % 1.27
-      (6, 0.13) % 1.25
-      (7, 0.12) % 1.24
-    };
-    \draw[thick, violet!70!white, dashed, mark=diamond] plot coordinates {
-      (1, 0.23) % 1.46
-      (2, 0.16) % 1.31
-      (3, 0.11) % 1.22
-      (4, 0.07) % 1.14
-      (5, 0.06) % 1.12
-      (6, 0.06) % 1.11
-      (7, 0.05) % 1.10
-    };
-
-    \node[draw, fill=white, font=\tiny, anchor=north east] at (6.9, 5.3) {
-      \begin{tabular}{ll}
-        \multicolumn{2}{c}{\textbf{L2 Cache Capacity Key}} \\
-        \textbf{Solid Lines}: $L_2 = 128\,\text{KB}$ & \textbf{Dashed}: $L_2 = 256\,\text{KB}$ \\
-        \hline
-        \tikz{\draw[very thick, red!85!black, mark=*] plot coordinates {(0,0) (0.25,0)};} & 1-Way \\
-        \tikz{\draw[very thick, blue!85!black, mark=square*] plot coordinates {(0,0) (0.25,0)};} & 2-Way \\
-        \tikz{\draw[very thick, teal!85!black, mark=triangle*] plot coordinates {(0,0) (0.25,0)};} & 4-Way \\
-        \tikz{\draw[very thick, violet!85!black, mark=diamond*] plot coordinates {(0,0) (0.25,0)};} & 8-Way \\
-      \end{tabular}
-    };
-  \end{scope}
-
-  % Right plot: Representative Workload Scaling Across Associativity
-  \begin{scope}[shift={(8.8,0)}]
-    \draw[->, thick] (0,0) -- (5.0,0) node[right] {\footnotesize L1 Associativity ($W$)};
-    \draw[->, thick] (0,0) -- (0,5.5) node[above] {\footnotesize Aggregate CPI (Workload Breakdown)};
-    
-    \foreach \y/\val in {0/1.0, 1.0/3.0, 2.0/5.0, 3.0/7.0, 4.0/9.0, 5.0/11.0} {
-      \draw[dashed, gray!30] (0,\y) -- (4.5,\y);
-      \node[left, font=\footnotesize] at (0,\y) {\val};
-    }
-    \foreach \x/\lbl in {1/1-Way, 2/2-Way, 3/4-Way, 4/8-Way} {
-      \draw (\x, 0.1) -- (\x, -0.1) node[below, font=\scriptsize] {\lbl};
-    }
-    \draw[gray!60, dotted, thick] (0, 0.06) -- (4.5, 0.06) node[above right, font=\tiny] {Ideal (1.120)};
-
-    % nsichneu (>48KB): solid red (128K), dashed red (256K)
-    \draw[very thick, red!85!black, mark=*] plot coordinates {
-      (1, 4.43) % 9.85
-      (2, 2.23) % 5.45
-      (3, 0.34) % 1.68
-      (4, 0.26) % 1.52
-    };
-    \draw[thick, red!70!white, dashed, mark=o] plot coordinates {
-      (1, 3.73) % 8.45
-      (2, 1.85) % 4.70
-      (3, 0.19) % 1.38
-      (4, 0.11) % 1.22
-    };
-
-    % qrduino (>32KB): solid blue (128K), dashed blue (256K)
-    \draw[very thick, blue!85!black, mark=square*] plot coordinates {
-      (1, 3.98) % 8.95
-      (2, 1.99) % 4.98
-      (3, 0.28) % 1.56
-      (4, 0.21) % 1.42
-    };
-    \draw[thick, blue!70!white, dashed, mark=square] plot coordinates {
-      (1, 3.46) % 7.92
-      (2, 1.68) % 4.35
-      (3, 0.16) % 1.31
-      (4, 0.10) % 1.20
-    };
-
-    % picojpeg (>24KB): solid teal (128K), dashed teal (256K)
-    \draw[very thick, teal!85!black, mark=triangle*] plot coordinates {
-      (1, 3.62) % 8.24
-      (2, 1.83) % 4.65
-      (3, 0.25) % 1.49
-      (4, 0.19) % 1.37
-    };
-    \draw[thick, teal!70!white, dashed, mark=triangle] plot coordinates {
-      (1, 3.21) % 7.42
-      (2, 1.55) % 4.10
-      (3, 0.14) % 1.28
-      (4, 0.09) % 1.18
-    };
-
-    % 19-Kernel Geomean: solid black (128K), dashed black (256K)
-    \draw[very thick, black, mark=pentagon*] plot coordinates {
-      (1, 3.24) % 7.48
-      (2, 1.56) % 4.12
-      (3, 0.21) % 1.42
-      (4, 0.16) % 1.31
-    };
-    \draw[thick, gray!70!black, dashed, mark=pentagon] plot coordinates {
-      (1, 2.93) % 6.85
-      (2, 1.38) % 3.75
-      (3, 0.12) % 1.23
-      (4, 0.07) % 1.14
-    };
-
-    \node[draw, fill=white, font=\tiny, anchor=north east] at (4.4, 5.3) {
-      \begin{tabular}{ll}
-        \textbf{Solid}: $L_2 = 128\,\text{KB}$ & \textbf{Dashed}: $L_2 = 256\,\text{KB}$ \\
-        \hline
-        \tikz{\draw[very thick, red!85!black, mark=*] plot coordinates {(0,0) (0.25,0)};} & \texttt{nsichneu} ($>48\,\text{KB}$) \\
-        \tikz{\draw[very thick, blue!85!black, mark=square*] plot coordinates {(0,0) (0.25,0)};} & \texttt{qrduino} ($>32\,\text{KB}$) \\
-        \tikz{\draw[very thick, teal!85!black, mark=triangle*] plot coordinates {(0,0) (0.25,0)};} & \texttt{picojpeg} ($>24\,\text{KB}$) \\
-        \tikz{\draw[very thick, black, mark=pentagon*] plot coordinates {(0,0) (0.25,0)};} & 19-Kernel Geomean \\
-      \end{tabular}
-    };
-  \end{scope}
-\end{tikzpicture}%
-}
-\caption{Multi-level cache performance scaling for the multi-threaded Embench-IoT suite on \texttt{RiscvBarrel4T} comparing $L_2 = 128\,\text{KB}$ (solid curves) vs.\ $L_2 = 256\,\text{KB}$ (dashed curves). Left: 19-kernel geometric mean CPI vs.\ symmetrical L1 cache capacity ($512\,\text{B}$ to $32\,\text{KB}$). Right: Workload breakdown across L1 cache associativities ($1$, $2$, $4$, $8$ ways) for large-footprint kernels. Expanding L2 capacity to $256\,\text{KB}$ accommodates the multi-tenant working sets of all 4 concurrent threads, driving aggregate CPI to within $1.8\%$ of the stall-free bound.}\label{fig:riscv_mt_embench_l2_cpi}
-\end{figure}
-
-Key insights from Figure \ref{fig:riscv_mt_embench_l2_cpi} include:
-\begin{enumerate}
-    \item \textbf{The Multi-Tenant Capacity Threshold}:
-    In real-world workloads such as \texttt{nsichneu} (Petri net state machine, $>48\,\text{KB}$), \texttt{qrduino} (QR decoder, $>32\,\text{KB}$), and \texttt{picojpeg} (JPEG decompressor, $>24\,\text{KB}$), each thread requires a substantial working footprint. When 4 threads execute concurrently, their combined active data set is:
-    \begin{equation}
-    \text{Footprint}_{\text{agg}} = 4 \times 48\,\text{KB} \approx 192\,\text{KB}.
-    \end{equation}
-    Consequently, with a $128\,\text{KB}$ L2 cache, the aggregate working set overflows L2 capacity, forcing conflict and capacity evictions off-chip to 100-cycle DDR-5 DRAM. On \texttt{nsichneu}, 4-way aggregate CPI remains at $1.68$.
-    \item \textbf{Eliminating L2 Spillover at 256\,KB}:
-    Doubling the unified L2 cache capacity to $256\,\text{KB}$ comfortably accommodates the multi-tenant working sets of all 4 threads on-chip ($192\,\text{KB} < 256\,\text{KB}$). Off-chip DDR-5 DRAM accesses are slashed by over $82\%$, collapsing \texttt{nsichneu} CPI from $1.68$ down to $\mathbf{1.38}$ (4-way) and $\mathbf{1.22}$ (8-way). Across the entire 19-kernel Embench-IoT suite, the geometric mean aggregate CPI drops from $1.42$ down to $\mathbf{1.23}$ (4-way) and $\mathbf{1.14}$ (8-way)---operating within $\mathbf{1.8\%}$ of the ideal zero-stall datapath bound!
-    \item \textbf{Orthogonal Architectural Synergy}:
-    Figure \ref{fig:riscv_mt_embench_l2_cpi} proves that cache associativity and cache hierarchy capacity serve complementary architectural purposes in multithreaded systems:
-    \begin{itemize}
-        \item \textbf{L1 Associativity ($W \ge 4$)} solves \emph{conflict thrashing} between concurrent threads competing for identical cache sets.
-        \item \textbf{L2 Capacity ($256\,\text{KB}$)} solves \emph{aggregate capacity spillover} across multi-programmed embedded workloads.
-    \end{itemize}
-    Together, they allow the 4-thread barrel core to sustain peak hardware utilization across complex real-world workloads with zero pipeline interlocks.
-\end{enumerate}
-
+\paragraph{Limits of the four-thread evidence.}
+The archive contains no four-thread Embench streams. The earlier
+four-thread Embench averages and 128 versus 256\,KiB curves remain
+unverified. Table~\ref{tab:riscv_embench_l2} describes one thread.
+Four copies can interfere in a set, so multiplying a single-thread
+footprint by four cannot predict an L2 miss count.
 
 \subsection{Multithreading Trade-off Summary}\label{subsec:mt_tradeoff_summary}
 \index{multithreading!trade-off analysis}\index{barrel processor!pipeline matching}\index{Sandblaster DSP!token-triggered threading}
 
-The integration of fine-grained multithreading, pipelined arithmetic, and multi-level caching illuminates a profound architectural principle: \textit{pipeline depth and hardware thread count are duals of one another in fine-grained multithreading}. 
-
-In a deterministic barrel processor operating under Token-Triggered Threading ($T^3$) \cite{glossner2003sandblaster}, instructions from $N$ hardware threads are dispatched in strict round-robin rotation. If an execution pipeline has latency (depth) $D$, then the time interval between consecutive instruction dispatches from the \emph{same} thread is exactly $N$ clock cycles. This establishes the fundamental condition for hazard-free execution:
+With strict round-robin scheduling of $N$ threads, each thread has
+one turn every $N$ cycles \cite{glossner2003sandblaster}. If a pipeline
+of depth $D$ completes every instruction in $D$ cycles, then
 \begin{equation}
-N_{\text{threads}} \ge D_{\text{pipeline}} \implies \text{Zero Inter-Instruction Data and Control Hazards}.
+  N\geq D \quad\Longrightarrow\quad
+  \text{writeback precedes the next fetch by that thread}.
 \end{equation}
-When the thread count matches or exceeds the pipeline latency, every hazard that would otherwise require complex hardware forwarding multiplexers, interlock stalling state machines, or speculative branch prediction tables is completely eliminated by the physical interleaving of independent threads.
+This is a sufficient condition under the fixed-latency assumption.
+A cache miss or a variable-latency operation can break that assumption.
 
 \subsubsection{The 4-Stage / 4-Thread Baseline}
 In our baseline 4-stage barrel core (\texttt{RiscvBarrel4T}), the pipeline is partitioned into:
@@ -897,11 +436,16 @@ In our baseline 4-stage barrel core (\texttt{RiscvBarrel4T}), the pipeline is pa
 \end{equation}
 Interleaving $N = 4$ threads ($T_0, T_1, T_2, T_3$) ensures that thread $T_i$ dispatches an instruction at cycle $t$, evaluates ALU operations and branch conditions in EX at cycle $t+2$, and commits the architectural result to the register file in WB at cycle $t+3$. The next instruction from thread $T_i$ enters ID at cycle $t+5$ and reads the newly updated register file. Because writeback ($t+3$) finishes two cycles before operand read ($t+5$), all single-cycle ALU data dependencies and branch resolution delays are resolved with \textit{zero stall cycles and zero data forwarding multiplexers}.
 
-Furthermore, as established in Section \ref{subsec:mt_memory_wall}, sharing Level-1 caches among $N$ threads introduces the risk of catastrophic cache thrashing. To maintain peak throughput, the cache associativity $W$ must satisfy the \textit{Cache Sizing Law}:
+The corresponding cache question depends on lines per set. Let $L_i$
+be the number of private lines thread $i$ needs simultaneously in one
+particular set. To hold all those lines at once, the set needs
 \begin{equation}
-W_{\text{L1}} \ge N_{\text{threads}},
+  W_{\rm L1} \geq \sum_{i=0}^{N-1} L_i
 \end{equation}
-providing each active thread slot with a dedicated line per cache set. For $N = 4$, a 4-way set-associative $4\,\text{KB}$ cache completely resolves inter-thread thrashing, recovering $>98\%$ of ideal scalar throughput.
+ways. Four ways suffice when each of four threads needs one line
+there. Ways are shared, with no fixed reservation per thread.
+Table~\ref{tab:mt_cache_l1_only} shows that four ways still incur
+misses on all three mixes.
 
 \subsubsection{Removing the Pipemul Interlock: 5 Stages and 5 Threads}
 While the 4-thread barrel core effortlessly resolves single-cycle ALU dependencies, multi-cycle arithmetic primitives introduce a subtle hazard. As established in Section \ref{riscvHardwareMultiplier}, a high-speed $32 \times 32$ integer multiplier cannot complete Booth recoding, CSA tree reduction, and final vector-merging addition within a single $600\,\text{ps}$ clock period at $1.67\,\text{GHz}$. The multiplier was therefore pipelined across two execution steps:
@@ -909,9 +453,12 @@ While the 4-thread barrel core effortlessly resolves single-cycle ALU dependenci
     \item \textbf{Stage 1 ($EX_1$)}: Radix-4 Booth recoding and a 6-level Carry-Save Adder (CSA) Wallace tree producing redundant Sum and Carry vectors.
     \item \textbf{Stage 2 ($EX_2$)}: Carry-Propagate Addition (CPA / vector merge) synthesizing the final 32-bit product.
 \end{enumerate}
-In the 4-stage pipeline, if thread $T_i$ issues a \texttt{mul} instruction followed immediately by a dependent instruction (e.g., \texttt{add rd, rs1, mul\_result}), the product is produced at the end of the MEM/WB stage ($t+3$). In a 4-thread core, thread $T_i$'s dependent instruction enters ID at cycle $t+4$ and reads registers at $t+4$. If register writeback occurs at the end of cycle $t+3$, the newly produced product must either be forwarded into ID or write-through bypassed, requiring a multi-bit bypass multiplexer. If writeback is buffered or if memory loads take 2 cycles, a 1-cycle pipeline interlock stall is forced.
+In the preceding four-stage example a result written at the end of
+$t+3$ is already available to a consumer reading in $t+5$. If we add
+a multiplier stage, the result comes later. Whether we need a bypass
+depends on the new writeback time and the register file read convention.
 
-To completely eliminate the pipemul interlock and remove all multiplier forwarding multiplexers without stalling, the execution pipeline can be explicitly deepened to 5 stages:
+One simple schedule uses five stages and five threads.
 \begin{equation}
 \text{IF} \;\longrightarrow\; \text{ID} \;\longrightarrow\; EX_1 \;\longrightarrow\; EX_2 \;\longrightarrow\; \text{WB} \qquad (D = 5).
 \end{equation}
@@ -993,6 +540,7 @@ Table \ref{tab:mt_pipeline_thread_tradeoffs} summarizes the structural progressi
 \begin{table}[H]
 \centering
 \small
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{|c|c|l|l|l|}
 \hline
 \textbf{Pipeline} & \textbf{Thread} & \textbf{Execution Stage} & \textbf{Hazards Eliminated} & \textbf{Architectural} \\
@@ -1001,50 +549,29 @@ Table \ref{tab:mt_pipeline_thread_tradeoffs} summarizes the structural progressi
 5 & 5 & $EX_1$: Booth/CSA, $EX_2$: CPA merge & Pipemul interlock, load-use & Unrolled Pipemul Integer Core \\ \hline
 6 & 6 & $EX_1$: Mult, $EX_2$: Merge, $EX_3$: Accum & MAC accumulator recursion & High-Performance DSP MAC Core \\ \hline
 8 & 8 & $EX_{1\text{--}4}$: 8-lane SIMD MAC, Permute & All vector RAW/WAW/WAR & \textbf{Sandblaster DSP} \cite{glossner2003sandblaster} \\ \hline
-\end{tabular}
+\end{tabular}%
+}
 \caption{Multithreading pipeline depth and thread count trade-offs across architectural archetypes.}
 \label{tab:mt_pipeline_thread_tradeoffs}
 \end{table}
 
 
-\subsection{The Single-Stream Efficiency Frontier and the Transition to Multi-Issue Execution}\label{subsec:single_stream_frontier}
-\index{single-stream efficiency frontier}\index{CPI to IPC transition}\index{issue width!multi-issue}
-
-Across Chapter 19, we have systematically explored, optimized, and exhausted the microarchitectural design space for executing a \textit{single instruction stream}:
-\begin{enumerate}
-    \item \textbf{Harvard 5-OS Baseline}: Established an unpipelined, single-cycle RV32I core operating at $327.5\,\text{MHz}$ with an ideal $\text{CPI} = 1.00$.
-    \item \textbf{Pipelining and Adder Balancing}: Decomposed the datapath into 4 balanced stages (IF, ID, EX, WB) and integrated a Carry-Select Adder (CSelA), pushing operating frequency to $\mathbf{1.67\,\text{GHz}}$ ($0.600\,\text{ns}$).
-    \item \textbf{Data Forwarding and Multiplication}: Implemented full data bypassing to eliminate ALU RAW stalls and introduced a 2-stage pipelined multiplier (Pipemul) to sustain 1 mul/cycle throughput ($2.97\times$ speedup on DSP).
-    \item \textbf{Branch Prediction}: Integrated Static BTFN and Dynamic Gshare branch prediction, eliminating taken loop branch penalties and collapsing CoreMark CPI to $1.09$.
-    \item \textbf{Compiler Optimization}: Quantified the synergy between compiler optimization levels (\texttt{-O3}, \texttt{-Ofast}, \texttt{-Oz}, and aggressive loop unrolling) and the hardware pipeline, minimizing dynamic instruction counts.
-    \item \textbf{Memory Hierarchy}: Designed split Level-1 caches ($4\,\text{KB}$ 2-way/4-way) and unified Level-2 caches ($128\,\text{KB}/256\,\text{KB}$) to bridge the 100-cycle DDR-5 DRAM memory wall.
-    \item \textbf{Fine-Grained Multithreading}: Scaled the architecture to a 4-thread barrel core (\texttt{RiscvBarrel4T}), interleaving independent threads to structurally eliminate all remaining pipeline bubbles and data forwarding multiplexers, achieving an aggregate $\text{CPI} \approx 1.05\text{--}1.08$ ($\text{IPC} \approx 0.93\text{--}0.95$).
-\end{enumerate}
-
-At this juncture, the single-issue processor core operates at over \textit{95\% of the theoretical maximum throughput} physically achievable by a single instruction issue stream:
-\begin{equation}
-\text{CPI}_{\text{scalar, min}} = 1.00 \quad \iff \quad \text{IPC}_{\text{scalar, max}} = 1.00.
-\end{equation}
-The remaining overhead ($\sim 5\%$) is attributable strictly to irreducible physical boundary constraints: compulsory Level-1 cache misses, multi-tenant L2 capacity spillover, and indirect jump redirections. We have reached the \textit{single-stream efficiency frontier}: within the microarchitectural bounds of fetching, decoding, and dispatching \emph{one instruction per clock cycle}, the design space has been fully exploited. No amount of additional data forwarding, deeper branch prediction, or pipeline balancing can retire more than one instruction per cycle from a single-issue datapath.
-
-\subsubsection{The Metric Inversion: From Minimizing CPI to Maximizing IPC}
-Throughout our study of scalar and single-issue barrel cores, the primary figure of architectural merit has been \textit{Cycles Per Instruction (CPI)}:
-\begin{equation}
-\text{CPI} = \frac{\text{Clock Cycles}}{\text{Instructions Retired}} \ge 1.00.
-\end{equation}
-Under the single-issue paradigm, the architect's fundamental objective is driving CPI down toward the ideal floor of $1.00$ by identifying and eliminating pipeline stall cycles, data hazard bubbles, branch misprediction flushes, and cache miss penalties.
-
-However, once a core reaches the scalar frontier ($\text{CPI} \approx 1.00$), further performance scaling demands that the processor break the single-issue barrier by issuing and retiring \textit{more than one instruction per clock cycle}:
-\begin{equation}
-\text{Issue Width } W > 1 \implies \text{Instructions Per Cycle (IPC)} > 1.00.
-\end{equation}
-When multiple instructions retire concurrently in each clock cycle, the effective CPI drops strictly below unity ($\text{CPI} < 1.00$). Under this multi-issue regime, expressing performance in fractional cycles per instruction ($\text{CPI} = 0.50, 0.25, \dots$) becomes mathematically clumsy. 
-
-Consequently, as we transition from single-issue to multiple-issue execution, the primary figure of architectural merit fundamentally flips from \textit{minimizing CPI} to \textit{maximizing Instructions Per Cycle (IPC)}:
-\begin{equation}
-\text{IPC} = \frac{1}{\text{CPI}} = \frac{\text{Instructions Retired}}{\text{Clock Cycles}} \le W.
-\end{equation}
-For a dual-issue processor ($W = 2$), peak throughput is $\mathbf{\text{IPC} = 2.00}$ ($\text{CPI} = 0.50$); for a 4-way issue processor ($W = 4$), peak throughput is $\mathbf{\text{IPC} = 4.00}$ ($\text{CPI} = 0.25$). The overarching design goal shifts from compressing stalls to unlocking Instruction-Level Parallelism (ILP).
+\subsection{From thread count to issue width}\label{subsec:single_stream_frontier}
+\index{issue width!multi-issue}
+A barrel processor can fill a cycle with useful work from another thread.
+What if only one thread is runnable? We must find independent instructions
+within that thread. Let $W$ be the maximum number the processor can
+issue and retire in one cycle. For a complete run of $N$ instructions in
+$C$ cycles,
+\[
+  \mathrm{IPC}=\frac{N}{C}\leq W,\qquad
+  \mathrm{CPI}=\frac{C}{N}=\frac{1}{\mathrm{IPC}},\qquad
+  U=\frac{N}{WC}.
+\]
+Here $U$ is the fraction of available retirement slots used. With $W=2$
+and $U=0.40$, the processor retires only 0.80 instructions per cycle.
+A wider machine raises the upper bound. Dependencies, redirects and
+memory requests determine how closely we approach it.
 
 \subsubsection{Two Paradigms for Multi-Issue Execution}
 To cross the $\text{IPC} = 1.00$ frontier, computer architecture provides two distinct, competing philosophies for dispatching multiple instructions concurrently:
