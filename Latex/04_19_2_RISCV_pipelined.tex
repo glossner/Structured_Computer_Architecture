@@ -44,6 +44,7 @@ The 4-stage pipeline partitions the Fetch-Execute cycle into four (hopefully) ba
 
 \begin{figure}[htbp]
 \centering
+\resizebox{\linewidth}{!}{%
 \begin{tikzpicture}[
     stage/.style={rectangle, draw=blue!80, fill=blue!10, very thick, minimum width=2.4cm, minimum height=1.4cm, align=center, font=\small\bfseries},
     preg/.style={rectangle, draw=black!70, fill=gray!25, thick, minimum width=0.8cm, minimum height=2.2cm, align=center, font=\scriptsize\bfseries},
@@ -75,7 +76,8 @@ The 4-stage pipeline partitions the Fetch-Execute cycle into four (hopefully) ba
     % Branch Redirect: EX to IF, flush IF/ID
     \draw[ctrl] (ex.south) -- ++(0,-0.8) -| node[below, pos=0.25, font=\scriptsize] {Branch / Jump Taken (Redirect PC, Flush IF/ID and ID/EX)} (if.south);
 
-\end{tikzpicture}
+\end{tikzpicture}%
+}
 \caption{Microarchitecture of the baseline \texttt{RiscvPipelined} 4-stage processor core with hazard detection, inter-stage stalling (no forwarding), and control transfer flush.}\label{fig:riscv_4stage_pipeline}
 \end{figure}
 
@@ -87,7 +89,7 @@ The state between consecutive clock cycles is preserved across three pipeline re
 \begin{table}[htbp]
 \centering
 \small
-\begin{tabular}{|l|l|p{8.5cm}|}
+\begin{tabularx}{\linewidth}{|l|l|X|}
 \hline
 \textbf{Register} & \textbf{Fields} & \textbf{Microarchitectural Function} \\
 \hline
@@ -113,7 +115,7 @@ and control flags into the combined memory and register write-back stage. \\
 & \texttt{memWrite} (1), \texttt{memToReg} (1), \texttt{isJal} (1), & \\
 & \texttt{isJalr} (1), \texttt{isLui} (1), \texttt{isAuipc} (1) & \\
 \hline
-\end{tabular}
+\end{tabularx}
 \caption{Pipeline register specifications for \texttt{RiscvPipelined}.}\label{tab:pipeline_registers}
 \end{table}
 
@@ -195,7 +197,13 @@ Control redirection unconditionally overrides hazard stalls: if an instruction i
 \section{Performance Evaluation and ASIC Physical Design of the RV32I Pipeline}\label{riscvPerformance}
 \index{performance evaluation!pure RV32I}\index{ASIC synthesis!ASAP7 7nm}\index{ASAP7!7nm predictive PDK standard cell synthesis}
 
-To establish a rigorous baseline for pipelined processor design, the unpipelined (\texttt{RiscvFetchExecute}) and 4-stage pipelined (\texttt{RiscvPipelined}) processors were first evaluated in the pure \texttt{RV32I} architecture (with hardware multiplication disabled, \texttt{enableZmmul = false}) and without data forwarding. Having validated 100\% architectural compliance in Section \ref{riscvConformance}, we evaluate both baseline designs through cycle-accurate benchmark execution and deep-submicron physical ASIC synthesis.
+We first compare the single-cycle and four-stage scalar designs.
+The earlier ASAP7 studies in this chapter use a predictive standard-cell
+library and assumed memory delays. Read their areas, clock periods,
+execution times and speedups as design estimates. Cycle counts come
+from simulation. Section~\ref{sec:issue_mapping} uses a separate
+Nangate45 mapping to compare widths. Results from the two libraries
+cannot be combined into one scaling curve.
 
 \subsection{Architectural Conformance Verification of the 4-Stage RV32I Pipeline}
 \index{conformance testing!RV32I pipelined}\index{conformance testing!cycle overhead}
@@ -270,19 +278,20 @@ Step 4: SRAM Data WB ($T_{\text{sram\_wb}}$)    & 0.600\,ns                   & 
 \textbf{Operating Clock Frequency ($f_{\text{clk}}$)} & \textbf{327.5\,MHz}    & \textbf{733.7\,MHz}         & \textbf{+124.0\% frequency ($2.24\times$)} \\
 \hline
 DSP Benchmark Execution Cycles ($C$)           & 6,511 cycles (CPI 1.00)     & 12,575 cycles (CPI 1.93)    & $+93.1\%$ stalls (no fwd) \\
-DSP Benchmark Execution Time                   & 19,878\,ns ($19.88\,\mu$s)  & 17,140\,ns ($17.14\,\mu$s)  & \textbf{1.16$\times$ Actual Speedup} \\
+DSP Benchmark Execution Time                   & 19,878\,ns ($19.88\,\mu$s)  & 17,140\,ns ($17.14\,\mu$s)  & \textbf{1.16$\times$ Estimated Speedup} \\
 \hline
 Dhrystone 2.1 Execution Cycles ($C$)           & 13,826 cycles (CPI 1.00)    & 24,311 cycles (CPI 1.76)    & $+75.8\%$ stalls (no fwd) \\
-Dhrystone 2.1 Execution Time                   & 42.21\,$\mu$s               & 33.14\,$\mu$s               & \textbf{1.27$\times$ Actual Speedup} \\
+Dhrystone 2.1 Execution Time                   & 42.21\,$\mu$s               & 33.14\,$\mu$s               & \textbf{1.27$\times$ Estimated Speedup} \\
 \hline
 EEMBC CoreMark 1.0 Cycles ($C$)                & 874,891 cycles (CPI 1.00)   & 1,643,060 cycles (CPI 1.88) & $+87.8\%$ stalls (no fwd) \\
-EEMBC CoreMark 1.0 Execution Time              & 2,671.04\,$\mu$s (2.67\,ms) & 2,239.49\,$\mu$s (2.24\,ms) & \textbf{1.19$\times$ Actual Speedup} \\
-\hline
-Embench-IoT Embedded Suite (19 Kernels)        & 1.00$\times$ Baseline       & Geomean CPI 1.82            & \textbf{1.21$\times$ Geomean Speedup} \\
+EEMBC CoreMark 1.0 Execution Time              & 2,671.04\,$\mu$s (2.67\,ms) & 2,239.49\,$\mu$s (2.24\,ms) & \textbf{1.19$\times$ Estimated Speedup} \\
 \hline
 \end{tabular}%
 }
-\caption{ASAP7 7\,nm FinFET ASIC synthesis, 4-step pipeline delay decomposition, and benchmark performance comparison between single-cycle (FE) and 4-stage pipelined \texttt{RV32I} processors.}\label{tab:asap7_rv32i_synthesis}
+\caption{Earlier ASAP7 estimates for single-cycle and four-stage RV32I.
+Elapsed times apply the indicated stage delays to simulated cycles.
+The earlier Embench CPI of 1.82 and speedup of $1.21\times$ for
+this pipeline could not be verified.}\label{tab:asap7_rv32i_synthesis}
 \end{table}
 
 \subsubsection{Architectural Analysis of the RV32I Pipelined Speedup}
@@ -436,9 +445,15 @@ addi x3, x1, 10    // Consume x1 immediately
 \end{lstlisting}
 When \texttt{lw} is in the EX stage, it computes the effective memory address ($\texttt{x2} + 0$). The actual data is not returned by the data memory until the end of the MEM stage! Meanwhile, \texttt{addi} is in the ID stage and will need \texttt{x1} as an ALU input when it enters the EX stage on the very next clock cycle. 
 
-Because the memory data does not physically exist until the end of the MEM stage, forwarding it to the beginning of the EX stage would require transmitting information backward in time! Therefore, the Hazard Detection Unit must detect this condition:
+An instruction in decode that needs the result of a load now in
+EX must wait. Let $d$ be the destination register number in
+\texttt{id\_ex}. The interlock uses the following condition.
 \begin{equation}
-\text{isLoadUseHazard} = \texttt{id\_ex.valid} \land \texttt{id\_ex.memRead} \land (\texttt{id\_ex.rd} \neq 0) \land \left((\text{readsRs1} \land \texttt{id\_ex.rd} == \texttt{d.rs1}) \lor (\text{readsRs2} \land \texttt{id\_ex.rd} == \texttt{d.rs2})\right).
+\begin{aligned}
+ \text{loadUse}={}&\texttt{id\_ex.valid}\land\texttt{id\_ex.memRead}\land(d\ne0)\\
+ &{}\land\big((\text{readsRs1}\land d=\texttt{d.rs1})\\
+ &\qquad{}\lor(\text{readsRs2}\land d=\texttt{d.rs2})\big).
+\end{aligned}
 \end{equation}
 Upon detecting a Load-Use hazard, the hardware injects exactly \textit{1 stall cycle} (freezing the PC and IF/ID pipeline registers while inserting a bubble/NOP into ID/EX). On the subsequent cycle, the loaded data is in the MEM/WB stage and is forwarded directly into the EX stage via the distance-1 forwarding network. Thus, load-use latency is reduced from 2 stall cycles down to just 1 stall cycle, while all other RAW dependencies incur 0 stalls!
 
@@ -524,7 +539,12 @@ The physical synthesis results reveal a remarkably favorable trade-off:
 \subsection{Workload Evaluation: Dhrystone 2.1, EEMBC CoreMark, and DSP Kernels}
 \index{benchmark!Dhrystone 2.1}\index{benchmark!EEMBC CoreMark 1.0}\index{DMIPS/MHz}\index{CoreMark/MHz}
 
-Having introduced the standard embedded benchmarks in Section \ref{riscvBenchmarks}, Table \ref{tab:riscv_all_benchmarks} presents the complete execution profiles, cycle counts, effective CPIs, operating frequencies, and execution times across the DSP kernel, Dhrystone 2.1, and CoreMark 1.0 in ASAP7 7\,nm FinFET technology across the core microarchitectural configurations using the balanced Carry-Select Adder (CSA) and CSA multiplier datapath.
+Table~\ref{tab:riscv_all_benchmarks} uses the earlier ASAP7 period
+estimates to turn cycles into time. The RV32I single-cycle core uses
+2.290\,ns and its two pipeline variants use 0.600 and 0.620\,ns.
+The hardware multiply example assumes 0.650\,ns for the unforwarded
+pipeline. A different period changes the speedup even when the cycle
+count is identical.
 
 \begin{table}[htbp]
 \centering
@@ -545,7 +565,7 @@ Frequency Scaling vs.\ Single-Cycle         & $1.00\times$      & $+281.7\%$ ($3
 Dynamic Instructions ($I$)                  & 6,511             & 6,511             & 6,511 \\
 Execution Cycles ($C$)                      & 6,511             & 12,575            & 8,774 \\
 Clock Cycles per Instruction (CPI)          & 1.00              & 1.93              & 1.35 \\
-RAW Hazard Stalls                           & 0                 & 6,064 (+93.1\%)   & 2,263 (+34.8\%) \\
+Cycles above $I$                           & 0                 & 6,064 (+93.1\%)   & 2,263 (+34.8\%) \\
 Execution Time ($T_{\text{exec}}$)          & 14.91\,$\mu$s     & 7.55\,$\mu$s      & 5.44\,$\mu$s \\
 \textbf{Speedup vs.\ Single-Cycle}          & $1.00\times$      & \textbf{1.98$\times$} & \textbf{2.74$\times$} \\
 \hline
@@ -554,17 +574,15 @@ Execution Time ($T_{\text{exec}}$)          & 14.91\,$\mu$s     & 7.55\,$\mu$s  
 Dynamic Instructions ($I$)                  & 804               & 804               & 804 \\
 Execution Cycles ($C$)                      & 804               & 1,308             & 999 \\
 Clock Cycles per Instruction (CPI)          & 1.00              & 1.63              & 1.24 \\
-RAW Hazard Stalls Remaining                 & 0                 & 504 (+62.7\%)     & 195 (+24.3\%) \\
+Cycles above $I$                 & 0                 & 504 (+62.7\%)     & 195 (+24.3\%) \\
 Execution Time ($T_{\text{exec}}$)          & 1.84\,$\mu$s      & 0.85\,$\mu$s      & 0.62\,$\mu$s \\
-\textbf{Speedup vs.\ Single-Cycle}          & $1.00\times$      & \textbf{2.16$\times$} & \textbf{2.97$\times$} \\
+\textbf{Speedup vs.\ Single-Cycle}          & $1.00\times$      & \textbf{2.17$\times$} & \textbf{2.97$\times$} \\
 \hline
 \multicolumn{4}{|l|}{\textbf{Dhrystone 2.1 Benchmark (20 Runs)}} \\
 \hline
 Dynamic Instructions ($I$)                  & 13,826            & 13,826            & 13,826 \\
 Execution Cycles ($C$)                      & 13,826            & 24,311            & 19,958 \\
 Clock Cycles per Instruction (CPI)          & 1.00              & 1.76              & 1.44 \\
-DMIPS / MHz                                 & 0.824             & 0.468             & 0.570 \\
-Aggregate DMIPS (at Operating $f_{\text{clk}}$) & 359.8 DMIPS   & 780.0 DMIPS       & 919.4 DMIPS \\
 Execution Time ($T_{\text{exec}}$)          & 31.66\,$\mu$s     & 14.59\,$\mu$s     & 12.37\,$\mu$s \\
 \textbf{Speedup vs.\ Single-Cycle}          & $1.00\times$      & \textbf{2.17$\times$} & \textbf{2.56$\times$} \\
 \hline
@@ -573,14 +591,13 @@ Execution Time ($T_{\text{exec}}$)          & 31.66\,$\mu$s     & 14.59\,$\mu$s 
 Dynamic Instructions ($I$)                  & 874,891           & 874,891           & 874,891 \\
 Execution Cycles ($C$)                      & 874,891           & 1,643,060         & 1,160,199 \\
 Clock Cycles per Instruction (CPI)          & 1.00              & 1.88              & 1.33 \\
-CoreMark / MHz                              & 1.143             & 0.608             & 0.862 \\
-Aggregate CoreMark Score                    & 499.1 CM          & 1,013.3 CM        & 1,390.3 CM \\
-Execution Time ($T_{\text{exec}}$)          & 2.003\,ms         & 0.986\,ms         & 0.719\,ms \\
+Execution Time ($T_{\text{exec}}$)          & 2.004\,ms         & 0.986\,ms         & 0.719\,ms \\
 \textbf{Speedup vs.\ Single-Cycle}          & $1.00\times$      & \textbf{2.03$\times$} & \textbf{2.79$\times$} \\
 \hline
 \end{tabular}%
 }
-\caption{Comprehensive benchmark evaluation of single-cycle (FE) vs.\ 4-stage pipelined \texttt{RV32I} cores in ASAP7 7\,nm FinFET technology across DSP, Dhrystone 2.1, and EEMBC CoreMark 1.0 workloads, comparing unforwarded vs.\ forwarded (bypassing) implementations using balanced Carry-Select Adder (CSA) and CSA multiplier datapaths.}\label{tab:riscv_all_benchmarks}
+\caption{Earlier scalar simulations with modeled ASAP7 execution times.
+The RV32I and Zmmul DSP rows use different binaries.}\label{tab:riscv_all_benchmarks}
 \end{table}
 
 
@@ -610,7 +627,7 @@ Table \ref{tab:rv32i_benchmark_comparison} presents the cycle-accurate execution
 Instructions Executed ($I$)          & 6,511         & 6,511         & $1.00\times$ \\
 Execution Cycles ($C$)               & 6,511         & 12,575        & $+93.1\%$ cycles \\
 Clock Cycles per Instruction (CPI)   & 1.00          & 1.93          & $+0.93$ CPI \\
-RAW Hazard Stalls + Branch Flushes   & 0 cycles      & 6,064 cycles  & 6,064 cycles \\
+Cycles above $I$ + Branch Flushes   & 0 cycles      & 6,064 cycles  & 6,064 cycles \\
 Calculated Benchmark Result (\texttt{tohost}) & 0x00000711 (1809) & 0x00000711 (1809) & Exact Match \\
 \hline
 \end{tabular}%
@@ -636,6 +653,7 @@ Table \ref{tab:alu_synthesis_comparison} contrasts the physical synthesis result
 \begin{table}[htbp]
 \centering
 \small
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{|l|c|c|c|}
 \hline
 \textbf{ALU Synthesis Metric} & \textbf{Pure RV32I ALU} & \textbf{RV32I\_Zmmul ALU} & \textbf{Impact of Multiplier} \\
@@ -645,7 +663,8 @@ Total Silicon Area           & \textbf{103.31\,$\mu$m$^2$} & \textbf{1,186.67\,$
 Critical Path Delay          & \textbf{1.047\,ns}      & \textbf{2.148\,ns}       & \textbf{+105.3\% delay penalty} \\
 Maximum Operating Frequency  & 955.6\,MHz             & 465.5\,MHz               & $-51.3\%$ frequency \\
 \hline
-\end{tabular}
+\end{tabular}%
+}
 \caption{ASAP7 7\,nm FinFET ASIC synthesis comparison between standalone pure \texttt{RV32I} ALU and \texttt{RV32I\_Zmmul} ALU.}\label{tab:alu_synthesis_comparison}
 \end{table}
 
@@ -668,6 +687,7 @@ When the monolithic combinational multiplier is integrated into the processor co
 \begin{table}[htbp]
 \centering
 \scriptsize
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{|l|c|c|c|c|}
 \hline
 \textbf{Metric} & \textbf{RV32I Single-Cycle (FE)} & \textbf{RV32I 4-Stage Pipe (CSelA)} & \textbf{Zmmul Single-Cycle (FE)} & \textbf{Zmmul 4-Stage Pipe} \\
@@ -696,7 +716,8 @@ RAW Stalls + Branch Flushes     & 0                & 6,064            & 0       
 Execution Time ($T_{\text{exec}}$) & 14,910\,ns ($14.91\,\mu$s) & \textbf{7,545\,ns ($7.55\,\mu$s)} & 3,338\,ns ($3.34\,\mu$s) & 3,220\,ns ($3.22\,\mu$s) \\
 \textbf{Pipelined Application Speedup}      & ---         & \textbf{1.98$\times$} & ---         & \textbf{1.04$\times$} \\
 \hline
-\end{tabular}
+\end{tabular}%
+}
 \caption{ASAP7 7\,nm FinFET ASIC synthesis, delay decomposition, and benchmark comparison across pure \texttt{RV32I} (with CSelA balanced pipeline) and \texttt{RV32I\_Zmmul} architectures in single-cycle (FE) and 4-stage pipelined configurations.}\label{tab:riscv_grand_comparison}
 \end{table}
 
@@ -707,7 +728,7 @@ The comparative synthesis data reveals the dramatic consequences of pipeline unb
     
     However, when the unpipelined combinational multiplier is added to the execution stage, the Execute stage delay expands to $T_{\text{execute}} = \max(T_{\text{alu}}, T_{\text{mmul}}) = 2.462\,\text{ns}$ (dominated by the $2.148\,\text{ns}$ multiplier logic array plus multiplexer routing and register setup times). Because the entire synchronous pipeline is throttled by its slowest stage:
     \begin{equation}
-    T_{\text{clk, pipe}} = \max(T_{\text{fetch}}, T_{\text{decode}}, T_{\text{mmul}}, T_{\text{sram\_wb}}) = \max(0.550, 0.540, 2.462, 0.600) = \mathbf{2.462\,\text{ns}}.
+    T_{\text{clk, pipe}} = \max(0.550, 0.540, 2.462, 0.600)\,\text{ns} = \mathbf{2.462\,\text{ns}}.
     \end{equation}
     The operating clock frequency of the processor collapses from \textit{1.67\,GHz down to 406.2\,MHz}---a devastating \textit{$-75.6\%$ frequency collapse} (a $4.10\times$ increase in clock period)!
     
@@ -791,7 +812,11 @@ To achieve an issue throughput approaching \textit{1 instruction entering the pi
     \item \textbf{Intermediate Pipeline Register Storage (\texttt{ex\_mem})}:
     At the rising clock edge, the inter-stage pipeline register \texttt{ex\_mem} captures the intermediate unmerged vectors:
     \begin{equation}
-    \texttt{ex\_mem.mulSum} \leftarrow \texttt{mulStage1.sumOut}, \quad \texttt{ex\_mem.mulCarry} \leftarrow \texttt{mulStage1.carryOut}, \quad \texttt{ex\_mem.isMul} \leftarrow \texttt{id\_ex.isMul}.
+    \begin{aligned}
+    \texttt{ex\_mem.mulSum}   &\leftarrow \texttt{mulStage1.sumOut},\\
+    \texttt{ex\_mem.mulCarry} &\leftarrow \texttt{mulStage1.carryOut},\\
+    \texttt{ex\_mem.isMul}    &\leftarrow \texttt{id\_ex.isMul}.
+    \end{aligned}
     \end{equation}
     The intermediate pipeline register acts as temporary redundant storage, decoupling partial product reduction from final vector-merging addition.
     
@@ -872,6 +897,7 @@ Table \ref{tab:asap7_pipemul_synthesis} contrasts the standalone multiplier arch
 \begin{table}[htbp]
 \centering
 \small
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{|l|c|c|c|c|c|}
 \hline
 \textbf{Multiplier Implementation} & \textbf{Standard Cells} & \textbf{DFF Count} & \textbf{Silicon Area ($\mu$m$^2$)} & \textbf{Max Stage Delay} & \textbf{Throughput} \\
@@ -881,7 +907,8 @@ Combinational Booth Multiplier      & 5,590 cells            & 0 DFFs           
 \hline
 \textbf{Physical Delta ($\Delta$)}  & \textbf{+1,301 cells}  & \textbf{+127 DFFs} & \textbf{+89.62\,$\mu$m$^2$ (+19.3\%)} & \textbf{$-69.9\%$ Delay} & \textbf{3.3$\times$ Peak Ops} \\
 \hline
-\end{tabular}
+\end{tabular}%
+}
 \caption{Physical synthesis comparison between standalone 32-bit combinational Booth Multiplier and 2-stage Pipelined Multiplier in ASAP7 7\,nm FinFET technology.}\label{tab:asap7_pipemul_synthesis}
 \end{table}
 
@@ -929,6 +956,7 @@ Table \ref{tab:dsp_kernel_speedup_evolution} tracks performance evolution on the
 \begin{table}[htbp]
 \centering
 \small
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{|l|c|c|c|c|}
 \hline
 \textbf{Architectural Configuration} & \textbf{Clock Period ($T_{\text{clk}}$)} & \textbf{Cycles ($C$)} & \textbf{Execution Time ($T_{\text{exec}}$)} & \textbf{Speedup vs.\ Single-Cycle} \\
@@ -937,15 +965,16 @@ Single-Cycle FE Core (Zmmul, CSA)         & 2.290\,ns (436.7\,MHz)              
 4-Stage Pipe (Unpipelined, No Fwd)   & 2.462\,ns (406.2\,MHz)                  & 1,308 cycles         & 3,220.30\,ns (3.22\,$\mu$s)                & $0.57\times$ \\
 4-Stage Pipe (Unpipelined, With Fwd) & 2.462\,ns (406.2\,MHz)                  & 999 cycles           & 2,459.54\,ns (2.46\,$\mu$s)                & $0.75\times$ \\
 \textbf{4-Stage Pipe (Pipelined Mul + Fwd, CSA)} & \textbf{0.620\,ns (1,612.9\,MHz)}  & \textbf{999 cycles}  & \textbf{619.38\,ns (0.62\,$\mu$s)}       & \textbf{2.97$\times$ Speedup!} \\
-\textbf{4-Stage Pipe (Pipelined Mul + Gshare, CSA)} & \textbf{0.650\,ns (1,538.5\,MHz)}  & \textbf{847 cycles}  & \textbf{550.55\,ns (0.55\,$\mu$s)}       & \textbf{3.35$\times$ Speedup!} \\
+\textbf{4-Stage Pipe (Pipelined Mul + Gshare, CSA)} & \textbf{0.650\,ns (1,538.5\,MHz)}  & \textbf{847 cycles}  & \textbf{550.55\,ns (0.55\,$\mu$s)}       & \textbf{3.34$\times$ Speedup!} \\
 \hline
-\end{tabular}
+\end{tabular}%
+}
 \caption{Performance evolution of the DSP hardware multiply benchmark across processor generations in ASAP7 7\,nm FinFET technology using balanced Carry-Select Adder (CSA) datapaths.}\label{tab:dsp_kernel_speedup_evolution}
 \end{table}
 
 The empirical benchmark data demonstrates:
 \begin{itemize}
-    \item Execution time drops from $1,841.16\,\text{ns}$ to \textit{$619.38\,\text{ns}$} ($550.55\,\text{ns}$ with Gshare), achieving a \textit{$2.97\times\text{--}3.35\times$ net application speedup}.
+    \item Execution time drops from $1,841.16\,\text{ns}$ to \textit{$619.38\,\text{ns}$} ($550.55\,\text{ns}$ with Gshare), achieving a \textit{$2.97\times\text{--}3.34\times$ net application speedup}.
     \item Pipelining the multiplier cuts execution time by \textit{$3.97\times$} over the unpipelined forwarded core ($2,459.54\,\text{ns} \to 619.38\,\text{ns}$) with 0 extra clock cycles.
     \item In the inner FIR/MAC compute loop ($\texttt{mul} \to \texttt{add}$), both instructions advance through EX at \textit{exactly 1 instruction per cycle with zero stall cycles}.
 \end{itemize}
@@ -1276,7 +1305,7 @@ Table \ref{tab:riscv_bp_benchmark_grand_summary} presents the empirical cycle co
 \hline
 Execution Cycles ($C$)          & 6,511 cycles  & 12,575 cycles & 8,774 cycles  & \textbf{6,942 cycles}  & \textbf{6,828 cycles} \\
 Cycles Per Instruction (CPI)    & 1.00          & 1.93          & 1.35          & \textbf{1.07}          & \textbf{1.05} \\
-Pipeline Stall Cycles           & 0             & 6,064 (93.1\%)& 2,263 (34.8\%)& \textbf{431 (6.6\%)}   & \textbf{317 (4.9\%)} \\
+Cycles above $I$               & 0             & 6,064 (93.1\%)& 2,263 (34.8\%)& \textbf{431 (6.6\%)}   & \textbf{317 (4.9\%)} \\
 Execution Time ($T_{\text{exec}}$)& 14.91\,$\mu$s & 7.55\,$\mu$s  & 5.44\,$\mu$s  & \textbf{4.60\,$\mu$s}  & \textbf{4.44\,$\mu$s} \\
 Speedup vs.\ Single-Cycle       & $1.00\times$  & \textbf{1.98$\times$} & \textbf{2.74$\times$} & \textbf{3.24$\times$}  & \textbf{3.36$\times$} \\
 Speedup over Bypassing Pipeline & ---           & $0.72\times$  & $1.00\times$  & \textbf{1.18$\times$}  & \textbf{1.23$\times$} \\
@@ -1285,17 +1314,16 @@ Speedup over Bypassing Pipeline & ---           & $0.72\times$  & $1.00\times$  
 \hline
 Execution Cycles ($C$)          & 804 cycles    & 1,308 cycles  & 999 cycles    & \textbf{871 cycles}    & \textbf{847 cycles} \\
 Cycles Per Instruction (CPI)    & 1.00          & 1.63          & 1.24          & \textbf{1.08}          & \textbf{1.05} \\
-Pipeline Stall Cycles           & 0             & 504 (62.7\%)  & 195 (24.3\%)  & \textbf{67 (8.3\%)}    & \textbf{43 (5.3\%)} \\
+Cycles above $I$               & 0             & 504 (62.7\%)  & 195 (24.3\%)  & \textbf{67 (8.3\%)}    & \textbf{43 (5.3\%)} \\
 Execution Time ($T_{\text{exec}}$)& 1.84\,$\mu$s  & 0.85\,$\mu$s  & 0.62\,$\mu$s  & \textbf{0.58\,$\mu$s}  & \textbf{0.55\,$\mu$s} \\
-Speedup vs.\ Single-Cycle       & $1.00\times$  & \textbf{2.16$\times$} & \textbf{2.97$\times$} & \textbf{3.17$\times$}  & \textbf{3.35$\times$} \\
+Speedup vs.\ Single-Cycle       & $1.00\times$  & \textbf{2.17$\times$} & \textbf{2.97$\times$} & \textbf{3.19$\times$}  & \textbf{3.34$\times$} \\
 Speedup over Bypassing Pipeline & ---           & $0.73\times$  & $1.00\times$  & \textbf{1.07$\times$}  & \textbf{1.13$\times$} \\
 \hline
 \multicolumn{6}{|l|}{\textbf{3. Dhrystone 2.1 Benchmark (20 Runs, 13,826 Instructions)}} \\
 \hline
 Execution Cycles ($C$)          & 13,826 cycles & 24,311 cycles & 19,958 cycles & \textbf{15,878 cycles} & \textbf{15,806 cycles} \\
 Cycles Per Instruction (CPI)    & 1.00          & 1.76          & 1.44          & \textbf{1.15}          & \textbf{1.14} \\
-Pipeline Stall Cycles           & 0             & 10,485 (75.8\%)& 6,132 (44.4\%)& \textbf{2,052 (14.8\%)}& \textbf{1,980 (14.3\%)} \\
-DMIPS (at Operating $f_{\text{clk}}$)& 359.8 DMIPS& 780.0 DMIPS  & 919.4 DMIPS   & \textbf{1,083.5 DMIPS} & \textbf{1,108.8 DMIPS} \\
+Cycles above $I$               & 0             & 10,485 (75.8\%)& 6,132 (44.4\%)& \textbf{2,052 (14.8\%)}& \textbf{1,980 (14.3\%)} \\
 Execution Time ($T_{\text{exec}}$)& 31.66\,$\mu$s & 14.59\,$\mu$s & 12.37\,$\mu$s & \textbf{10.51\,$\mu$s} & \textbf{10.27\,$\mu$s} \\
 Speedup vs.\ Single-Cycle       & $1.00\times$  & \textbf{2.17$\times$} & \textbf{2.56$\times$} & \textbf{3.01$\times$}  & \textbf{3.08$\times$} \\
 Speedup over Bypassing Pipeline & ---           & $0.85\times$  & $1.00\times$  & \textbf{1.18$\times$}  & \textbf{1.20$\times$} \\
@@ -1304,29 +1332,30 @@ Speedup over Bypassing Pipeline & ---           & $0.85\times$  & $1.00\times$  
 \hline
 Execution Cycles ($C$)          & 874,891 cycles& 1,643,060 cyc & 1,160,199 cyc & \textbf{981,463 cycles}& \textbf{957,453 cycles} \\
 Cycles Per Instruction (CPI)    & 1.00          & 1.88          & 1.33          & \textbf{1.12}          & \textbf{1.09} \\
-Pipeline Stall Cycles           & 0             & 768,169 (87.8\%)& 285,308 (32.6\%)& \textbf{106,572 (12.2\%)}& \textbf{82,562 (9.4\%)} \\
-CoreMark Score                  & 499.1 CM      & 1,013.3 CM    & 1,390.3 CM    & \textbf{1,538.5 CM}    & \textbf{1,607.7 CM} \\
-Execution Time ($T_{\text{exec}}$)& 2.003\,ms   & 0.986\,ms     & 0.719\,ms     & \textbf{0.650\,ms}     & \textbf{0.622\,ms} \\
+Cycles above $I$               & 0             & 768,169 (87.8\%)& 285,308 (32.6\%)& \textbf{106,572 (12.2\%)}& \textbf{82,562 (9.4\%)} \\
+Execution Time ($T_{\text{exec}}$)& 2.004\,ms   & 0.986\,ms     & 0.719\,ms     & \textbf{0.650\,ms}     & \textbf{0.622\,ms} \\
 Speedup vs.\ Single-Cycle       & $1.00\times$  & \textbf{2.03$\times$} & \textbf{2.79$\times$} & \textbf{3.08$\times$}  & \textbf{3.22$\times$} \\
 Speedup over Bypassing Pipeline & ---           & $0.73\times$  & $1.00\times$  & \textbf{1.11$\times$}  & \textbf{1.16$\times$} \\
 \hline
 \end{tabular}%
 }
-\caption{Comprehensive performance comparison across all benchmark workloads demonstrating the progressive elimination of data and control hazard stalls via Carry-Select Adder (CSA) balancing, data bypassing, and Static BTFN / Dynamic Gshare branch prediction.}\label{tab:riscv_bp_benchmark_grand_summary}
+\caption{Scalar pipeline cycles and estimated times. Times use the
+earlier clock assumptions, including 0.662\,ns for BTFN and
+0.650\,ns for Gshare. The three RV32I cycle rows were reproduced
+with \texttt{RiscvBenchmarkSpec}.}\label{tab:riscv_bp_benchmark_grand_summary}
 \end{table}
 
 \subsubsection{Architectural Analysis of Benchmark Results}
-The benchmark results in Table \ref{tab:riscv_bp_benchmark_grand_summary} demonstrate several profound architectural conclusions:
-\begin{enumerate}
-    \item \textbf{Near-Ideal CPI on Compute Loops ($\text{CPI} = 1.05$)}:
-    On the DSP benchmark kernels, Gshare drives CPI down to an astounding \textit{1.05} ($1.07$ for BTFN), slashing pipeline stall overhead from $34.8\%$ down to \textit{$4.9\%$}. Back-to-back multiply and accumulate operations execute at 1 instruction per cycle, while loop branch transitions proceed with zero bubbles.
-    
-    \item \textbf{Elimination of $>89\%$ of All Pipeline Stalls}:
-    On EEMBC CoreMark 1.0, the baseline pipeline suffered 768,169 stall cycles ($1.88$ CPI). Data bypassing eliminated 482,861 data stalls ($1.33$ CPI). Integrating Gshare branch prediction eliminates an additional \textit{202,746 branch stalls}, leaving a residual overhead of only 82,562 stalls ($1.09$ CPI) across 874,891 instructions. Together, \textit{data bypassing and Gshare branch prediction eliminate 89.3\% of all stalls} that plagued the unforwarded pipeline!
-    
-    \item \textbf{Scaling to Realized Application Speedups ($3.22\times\text{--}3.36\times$)}:
-    Because CPI is held near unity while operating on the balanced CSA datapath at $1.54\text{--}1.67\,\text{GHz}$, the pipelined core achieves a true \textit{$3.22\times$ speedup on CoreMark} (1,607.7 CoreMarks) and \textit{$3.36\times$ speedup on the DSP workload}, closely approaching the theoretical $4.0\times$ asymptote of a 4-stage scalar pipeline in physical 7\,nm silicon.
-\end{enumerate}
+For the software multiply image, Gshare reduces the overhead above
+6,511 cycles to just 317 cycles. The much shorter Zmmul run uses
+different instructions. Its timing does not enter the RV32I study.
+
+On CoreMark, forwarding saves $1{,}643{,}060-1{,}160{,}199=482{,}861$
+cycles. Gshare saves a further 202,746 cycles. These are simulated
+cycle differences. Applying a 0.650\,ns period gives a Gshare execution
+time of about $622\,\mu$s. The testbench also prints a speedup using
+its own stage-delay assumptions. The two calculations agree on cycles
+but use different periods.
 
 
 \subsection{Why Ideal Pipeline Speedup is Inaccessible in Practice}\label{riscvIdealSpeedupLimits}
@@ -1336,13 +1365,13 @@ In introductory computer architecture, pipelining an $N$-stage processor is freq
 \begin{equation}
 S_{\text{ideal}} = N.
 \end{equation}
-For our 4-stage pipeline ($N = 4$), naive theory predicts a $4.00\times$ application speedup over the single-cycle core. In physical hardware, having systematically applied the full suite of single-instruction-stream microarchitectural techniques across this chapter---balancing stage delays to $\approx 0.60\text{--}0.65\,\text{ns}$ using Carry-Select Addition (CSelA), implementing distance-1 and distance-2 data bypassing, partitioning the hardware multiplier into a 2-stage pipelined datapath, and suppressing control hazard bubbles via dynamic Gshare branch prediction---the operating clock frequency scales from $436.7\,\text{MHz}$ ($2.290\,\text{ns}$) up to $1,538.5\,\text{MHz}$ ($0.650\,\text{ns}$), achieving a physical frequency multiplier of $\mathbf{3.52\times}$ ($3.82\times$ on pure RV32I without branch prediction).
+With four equal stages and no overhead, the pipeline could finish
+the same work in a quarter of the time. In the earlier ASAP7 model
+the assumed single-cycle and Gshare periods are 2.290 and 0.650\,ns.
+Their ratio is 3.52. The simulated CPI further reduces the estimated
+speedup to 3.08 for Dhrystone and 3.22 for CoreMark.
 
-Simultaneously, as demonstrated in Table \ref{tab:riscv_bp_benchmark_grand_summary}, these microarchitectural techniques drive execution cycles per instruction (CPI) down to near-unity: $\mathbf{\text{CPI} = 1.05}$ on the compute-intensive DSP kernels, $\mathbf{\text{CPI} = 1.09}$ on EEMBC CoreMark 1.0, and $\mathbf{\text{CPI} = 1.14}$ on Dhrystone 2.1. Consequently, the realized application speedup in physical 7\,nm FinFET silicon reaches $\mathbf{3.08\times}$ on Dhrystone, $\mathbf{3.22\times}$ on CoreMark, and $\mathbf{3.35\times\text{--}3.36\times}$ on the DSP workload!
-
-While these measured speedups represent a major microarchitectural achievement---capturing over $80\text{--}84\%$ of theoretical maximum scalar throughput in physical standard cells---they do not reach the naive $4.00\times$ theoretical asymptote. 
-
-The actual speedup of a pipelined processor over a single-cycle implementation is governed by the classic processor performance equation:
+For the same program on two implementations the processor performance equation gives
 \begin{equation}
 \text{Speedup} = \frac{\text{Time}_{\text{single}}}{\text{Time}_{\text{pipe}}} = \frac{I \times \text{CPI}_{\text{single}} \times T_{\text{clk, single}}}{I \times \text{CPI}_{\text{pipe}} \times T_{\text{clk, pipe}}} = \left(\frac{\text{CPI}_{\text{single}}}{\text{CPI}_{\text{pipe}}}\right) \times \left(\frac{T_{\text{clk, single}}}{T_{\text{clk, pipe}}}\right).
 \end{equation}
@@ -1351,7 +1380,7 @@ For an $N$-stage pipeline, achieving $S = N = 4.00$ requires two simultaneous, i
     \item \textbf{Perfect Frequency Scaling}: $T_{\text{clk, pipe}} = \frac{1}{N} T_{\text{clk, single}}$ (i.e., exactly $4.00\times$ frequency multiplier).
     \item \textbf{Perfect CPI Invariance}: $\text{CPI}_{\text{pipe}} = \text{CPI}_{\text{single}} = 1.000$.
 \end{enumerate}
-In physical hardware, two fundamental real-world mechanisms account for the gap between the naive $4.00\times$ ceiling and the realized $3.08\times\text{--}3.36\times$ application speedups:
+Two effects explain the shortfall from the ideal fourfold speedup.
 
 \subsubsection{Sequential Register Overhead and Clock Quantization}
 \index{pipeline register overhead}\index{setup time}\index{clock-to-Q delay}
@@ -1380,18 +1409,19 @@ By implementing full data bypassing, 2-stage multiplier pipelining, and dynamic 
     \item \textbf{Residual Branch Mispredictions}: Although the 256-entry Gshare predictor achieves an impressive $92.7\%$ prediction accuracy on complex control flow, the remaining $7.3\%$ mispredicted branches incur a 2-cycle recovery flush. On CoreMark, this contributes 21,518 bubble cycles.
 \end{enumerate}
 
-Combining physical frequency scaling with empirical CPI yields the precise measured speedup on CoreMark:
-\begin{equation}
-\text{Speedup}_{\text{CoreMark, Gshare}} = \left(\frac{1.000}{1.094}\right) \times \left(\frac{2.290\,\text{ns}}{0.650\,\text{ns}}\right) = 0.914 \times 3.523 = \mathbf{3.22\times},
-\end{equation}
-and on the compute-bound DSP workload:
-\begin{equation}
-\text{Speedup}_{\text{DSP, Gshare}} = \left(\frac{1.000}{1.050}\right) \times \left(\frac{2.290\,\text{ns}}{0.650\,\text{ns}}\right) = 0.952 \times 3.523 = \mathbf{3.35\times}.
-\end{equation}
-These empirical findings demonstrate that while sequential flip-flop overhead and residual structural/hazard stalls prevent reaching naive theoretical ceilings, an optimized 4-stage pipeline operating at $\text{CPI} \approx 1.05\text{--}1.09$ achieves over $80\%$ of ideal performance in physical silicon.
+Using the simulated counts avoids rounding CPI before computing
+the speedup. For CoreMark and the software multiply image we obtain
+\begin{align}
+ S_{\rm CoreMark}&=\frac{874{,}891\times2.290}{957{,}453\times0.650}
+ \simeq 3.22,\\
+ S_{\rm DSP,\ RV32I}&=\frac{6{,}511\times2.290}{6{,}828\times0.650}
+ \simeq 3.36.
+\end{align}
+The periods in both ratios are in nanoseconds. These are estimates
+for the stated delay model.
 
 
-\section{The Role of the Compiler in Processor Efficiency: Optimization Levels, Hazards, and Dynamic Execution}\label{riscvCompilerStudy}
+\section{Compiler optimization, hazards and execution time}\label{riscvCompilerStudy}
 \index{compiler!optimization levels and processor efficiency}
 \index{microarchitecture!compiler interaction}
 
@@ -1440,7 +1470,8 @@ The compilation options impact the generated code structure as follows:
     To test the absolute limits of compiler aggression on RISC-V, we evaluated a specialized high-performance flag combination:
     \begin{lstlisting}[language=bash]
 clang -O3 -flto -funroll-loops -fomit-frame-pointer \
-      -mllvm -inline-threshold=2000 -mllvm -unroll-threshold=2000 ...
+      -mllvm -inline-threshold=2000 \
+      -mllvm -unroll-threshold=2000 ...
     \end{lstlisting}
     This forces Link-Time Optimization (LTO) across all compilation units, aggressively inlines nested call graphs, and fully unrolls major loop kernels.
 \end{enumerate}
@@ -1573,7 +1604,7 @@ Table \ref{tab:compiler_dynamic_coremark} and Table \ref{tab:compiler_dynamic_dh
 \hline
 \end{tabular}%
 }
-\caption{Dynamic execution cycles, effective CPI, stalls, branch mispredictions, and ASAP7 7\,nm execution time for EEMBC CoreMark 1.0 across compiler optimization levels and processor microarchitectures using balanced Carry-Select Adder (CSA) datapaths.}\label{tab:compiler_dynamic_coremark}
+\caption{Dynamic execution cycles, effective CPI, stalls, branch mispredictions, and estimated ASAP7 execution time for EEMBC CoreMark 1.0 across compiler optimization levels and processor microarchitectures using balanced Carry-Select Adder (CSA) datapaths.}\label{tab:compiler_dynamic_coremark}
 \end{table}
 
 \begin{table}[htbp]
@@ -1635,16 +1666,18 @@ Table \ref{tab:compiler_dynamic_coremark} and Table \ref{tab:compiler_dynamic_dh
 \hline
 \end{tabular}%
 }
-\caption{Dynamic execution cycles, effective CPI, stalls, branch mispredictions, and ASAP7 7\,nm execution time for Dhrystone 2.1 across compiler optimization levels and processor microarchitectures using balanced Carry-Select Adder (CSA) datapaths.}\label{tab:compiler_dynamic_dhrystone}
+\caption{Dynamic execution cycles, effective CPI, stalls, branch mispredictions, and estimated ASAP7 execution time for Dhrystone 2.1 across compiler optimization levels and processor microarchitectures using balanced Carry-Select Adder (CSA) datapaths.}\label{tab:compiler_dynamic_dhrystone}
 \end{table}
 
-\subsection{Microarchitectural Analysis: Why the Compiler Cannot Fix an Unforwarded Pipeline}
-The empirical results in Tables \ref{tab:compiler_dynamic_coremark} and \ref{tab:compiler_dynamic_dhrystone} reveal four fundamental lessons in computer engineering:
+\subsection{Scheduling and forwarding on the compiler workloads}
+The results in Tables \ref{tab:compiler_dynamic_coremark} and \ref{tab:compiler_dynamic_dhrystone} reveal four fundamental lessons in computer engineering:
 
 \begin{enumerate}
-    \item \textbf{The Software Isolation of Pipeline Stalls}:
-    A common misconception is that a sufficiently sophisticated compiler can eliminate pipeline stalls via instruction scheduling. The data decisively refutes this: on the \texttt{4-Stage NoFwd} core, the CPI remains stubbornly anchored at $\mathbf{1.88\text{--}1.90}$ across \texttt{-O1}, \texttt{-O2}, \texttt{-O3}, and \texttt{ridiculous}! Because basic blocks in integer C programs typically contain only 4 to 6 instructions with dense register dependencies, the compiler runs out of independent instructions to schedule into the 2-cycle hazard delay slots. The unforwarded core suffers \textit{over 506,000 RAW stalls} regardless of compiler aggression. Pipeline stalls are a hardware defect that software cannot schedule away.
-    
+    \item \textbf{Scheduling.} The unforwarded CoreMark pipeline has
+    a CPI near 1.9 at \texttt{-O1}, \texttt{-O2} and \texttt{-O3}.
+    Moving independent instructions between a producer and its
+    consumer can help, but these builds still incur frequent stalls.
+
     \item \textbf{Data Bypassing as the Great Equalizer}:
     Hardware data bypassing slashes CoreMark data stalls by \textit{94.6\%} (from 517,244 down to 27,915 stalls at \texttt{-O1}), leaving only irreducible Load-Use stalls. This drops the CPI from $1.88$ to $1.32\text{--}1.33$ across all optimization levels.
     
@@ -1652,28 +1685,26 @@ The empirical results in Tables \ref{tab:compiler_dynamic_coremark} and \ref{tab
     Static BTFN branch prediction reduces CoreMark branch mispredictions by $76.6\%$ (from 97,308 down to 22,764). Dynamic Gshare prediction cuts mispredictions by \textit{88.9\%} (down to 10,759 mispredictions out of 147,627 dynamic branches, an overall prediction accuracy of \textit{92.7\%}). This eliminates over 173,000 branch flush bubbles, bringing CoreMark CPI down to \textit{1.09}.
     
     \item \textbf{The Runtime Cost of Extreme Code Size Optimization (\texttt{-Oz})}:
-    While \texttt{-Oz} successfully minimizes code size to 8.8\,KB, it causes dynamic instruction count to expand by \textit{+11.2\%} on CoreMark ($859,290 \to 955,942$) and by \textit{+199.7\%} on Dhrystone ($10,212 \to 30,605$). Total execution time on the Gshare core increases from $614.1\,\mu\text{s}$ (\texttt{-O3}) to $681.5\,\mu\text{s}$ (\texttt{-Oz}), demonstrating the universal trade-off between memory footprint and execution latency.
+    While \texttt{-Oz} successfully minimizes code size to 8.8\,KB, it causes dynamic instruction count to expand by \textit{+11.2\%} on CoreMark ($859,290 \to 955,942$) and by \textit{+199.7\%} on Dhrystone ($10,212 \to 30,605$). Total execution time on the Gshare core increases from $614.1\,\mu\text{s}$ (\texttt{-O3}) to $681.5\,\mu\text{s}$ (\texttt{-Oz}), illustrating a trade-off between code size and execution time on these inputs.
 \end{enumerate}
 
-\subsection{The Scalar Asymptote: Reaching the Asymptotic Scalar Limit}
-Notice the effective CPI achieved on the \texttt{4-Stage Gshare} core across all optimized variants:
+\subsection{How close is the scalar core to its issue limit?}
+The CoreMark CPI changes little across several compiler settings on
+the Gshare core,
 \begin{equation}
-\text{CPI}_{\text{CoreMark, O1}} = 1.09, \quad \text{CPI}_{\text{CoreMark, O2}} = 1.10, \quad \text{CPI}_{\text{CoreMark, O3}} = 1.10, \quad \text{CPI}_{\text{CoreMark, ridic}} = 1.10.
+\mathrm{CPI}_{\rm O1}=1.09,\quad \mathrm{CPI}_{\rm O2}=1.10,\quad
+\mathrm{CPI}_{\rm O3}=1.10,\quad \mathrm{CPI}_{\rm ridic}=1.10.
 \end{equation}
-In a single-issue scalar processor, the theoretical maximum instruction throughput is strictly bounded by:
+With at most one retirement per cycle,
 \begin{equation}
-\text{IPC}_{\text{max}} = 1.00 \quad \iff \quad \text{CPI}_{\text{min}} = 1.00.
+  \mathrm{IPC}\leq1,\qquad\mathrm{CPI}\geq1.
 \end{equation}
-An achieved CPI of $1.094$ corresponds to an issue throughput of $\text{IPC} = 0.914$ instructions per cycle. In other words, \textit{the 4-stage RV32I core with bypassing and Gshare branch prediction is operating at 91.4\% of theoretical maximum scalar throughput}!
-
-The residual $8.6\%$ overhead consists of physical constraints inherent to scalar execution:
-\begin{itemize}
-    \item True load-use data stalls (1 cycle when an instruction immediately consumes data loaded from memory).
-    \item Indirect jump redirects (\texttt{JALR} targets must be computed in EX, incurring 2 bubbles).
-    \item The remaining $7.3\%$ branch mispredictions.
-\end{itemize}
-We have reached the physical and algorithmic performance ceiling of a single instruction stream.
-
+At \texttt{-O1}, $874{,}891/957{,}453=0.914$ instructions retire per
+cycle. Load-use delays and redirects account for some of the remaining
+empty slots. This bound applies to the single-issue design. Another
+design could change the clock period, while another compiler could
+reduce the work even at the same CPI. Section~\ref{riscvSuperscalarFrontier}
+explores a third choice, retiring several instructions in a cycle.
 
 \section{Advanced Pipeline Partitioning: Superpipelining and Logic Retiming}\label{riscvSuperpipelining}
 \index{superpipelining}\index{pipeline retiming}\index{logic migration across stage boundaries}
@@ -1825,7 +1856,7 @@ To shield the execution pipeline from off-chip memory latency, we implement a \t
 The cache architecture is parameterized along the following key dimensions:
 \begin{enumerate}
     \item \textbf{Line (Block) Size ($L$)}: We fix the cache line size to $L = 32\,\text{bytes}$ ($256$ bits, or $8 \times 32$-bit words). A 32-byte line size amortizes the 100-cycle DDR-5 latency across 8 consecutive instruction fetches or data references, exploiting spatial locality.
-    \item \textbf{Cache Capacity ($C$)}: The total data storage capacity sweeps from $512\,\text{bytes}$ to $32\,\text{KB}$.
+    \item \textbf{Cache Capacity ($C$)}: The total data storage capacity sweeps from $512\,\text{bytes}$ to $32\,\text{KiB}$.
     \item \textbf{Set-Associativity ($W$)}: We evaluate Direct-Mapped ($1$-way), $2$-way set-associative, and $4$-way set-associative configurations.
 \end{enumerate}
 
@@ -1851,23 +1882,23 @@ Table \ref{tab:riscv_cache_parameters} outlines the address partitioning across 
 512\,B & 2-Way & 8 & 5 & 3 & 24 \\
 512\,B & 4-Way & 4 & 5 & 2 & 25 \\
 \hline
-1\,KB & 1-Way (Direct) & 32 & 5 & 5 & 22 \\
-1\,KB & 2-Way & 16 & 5 & 4 & 23 \\
-1\,KB & 4-Way & 8 & 5 & 3 & 24 \\
+1\,KiB & 1-Way (Direct) & 32 & 5 & 5 & 22 \\
+1\,KiB & 2-Way & 16 & 5 & 4 & 23 \\
+1\,KiB & 4-Way & 8 & 5 & 3 & 24 \\
 \hline
-2\,KB & 1-Way (Direct) & 64 & 5 & 6 & 21 \\
-2\,KB & 2-Way & 32 & 5 & 5 & 22 \\
-2\,KB & 4-Way & 16 & 5 & 4 & 23 \\
+2\,KiB & 1-Way (Direct) & 64 & 5 & 6 & 21 \\
+2\,KiB & 2-Way & 32 & 5 & 5 & 22 \\
+2\,KiB & 4-Way & 16 & 5 & 4 & 23 \\
 \hline
-4\,KB & 1-Way (Direct) & 128 & 5 & 7 & 20 \\
-4\,KB & 2-Way & 64 & 5 & 6 & 21 \\
-4\,KB & 4-Way & 32 & 5 & 5 & 22 \\
+4\,KiB & 1-Way (Direct) & 128 & 5 & 7 & 20 \\
+4\,KiB & 2-Way & 64 & 5 & 6 & 21 \\
+4\,KiB & 4-Way & 32 & 5 & 5 & 22 \\
 \hline
-8\,KB & 2-Way & 128 & 5 & 7 & 20 \\
-8\,KB & 4-Way & 64 & 5 & 6 & 21 \\
+8\,KiB & 2-Way & 128 & 5 & 7 & 20 \\
+8\,KiB & 4-Way & 64 & 5 & 6 & 21 \\
 \hline
-16\,KB & 2-Way & 256 & 5 & 8 & 19 \\
-16\,KB & 4-Way & 128 & 5 & 7 & 20 \\
+16\,KiB & 2-Way & 256 & 5 & 8 & 19 \\
+16\,KiB & 4-Way & 128 & 5 & 7 & 20 \\
 \hline
 \end{tabular}%
 }
@@ -1993,509 +2024,400 @@ Table \ref{tab:riscv_cache_area} details the silicon area and standard cell gate
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{|c|c|c|c|c|c|}
 \hline
-\textbf{Capacity} & \textbf{Ways} & \textbf{Tag SRAM Bits} & \textbf{Data SRAM Bits} & \textbf{Logic Gate Count} & \textbf{ASAP7 Silicon Area ($\mu\text{m}^2$)} \\
+\textbf{Capacity} & \textbf{Ways} & \textbf{Tag SRAM Bits} & \textbf{Data SRAM Bits} & \textbf{Logic Gate Count} & \textbf{ASAP7 cell area ($\mu\text{m}^2$)} \\
 \hline
 512\,B & 1-Way & 368   & 4,096  & 412   & 8.42 \\
 512\,B & 2-Way & 384   & 4,096  & 684   & 9.15 \\
-1\,KB  & 2-Way & 736   & 8,192  & 820   & 16.84 \\
-2\,KB  & 2-Way & 1,408 & 16,384 & 945   & 32.10 \\
-4\,KB  & 2-Way & 2,688 & 32,768 & 1,120 & 62.45 \\
-4\,KB  & 4-Way & 2,816 & 32,768 & 1,840 & 68.90 \\
-8\,KB  & 4-Way & 5,376 & 65,536 & 2,150 & 134.20 \\
+1\,KiB  & 2-Way & 736   & 8,192  & 820   & 16.84 \\
+2\,KiB  & 2-Way & 1,408 & 16,384 & 945   & 32.10 \\
+4\,KiB  & 2-Way & 2,688 & 32,768 & 1,120 & 62.45 \\
+4\,KiB  & 4-Way & 2,816 & 32,768 & 1,840 & 68.90 \\
+8\,KiB  & 4-Way & 5,376 & 65,536 & 2,150 & 134.20 \\
 \hline
 \end{tabular}%
 }
-\caption{Silicon area and standard-cell gate counts for parameterized L1 caches in ASAP7 7\,nm FinFET.}\label{tab:riscv_cache_area}
+\caption{Estimated area and standard-cell gate counts for parameterized L1 caches in ASAP7 7\,nm FinFET.}\label{tab:riscv_cache_area}
 \end{table}
 
-\subsection{Empirical Study: Isolated Instruction Cache Evaluation (Infinite D-Cache)}\label{riscvIcacheStudy}
+\subsection{Isolating the instruction cache}\label{riscvIcacheStudy}
 \index{instruction cache!empirical sweep}\index{conflict miss}\index{capacity miss}\index{compulsory miss}
 
-To rigorously characterize the performance behavior of instruction caching independent of data memory references, we employ an \textit{isolation profiling methodology}:
-\begin{quote}
-\textit{When evaluating the Instruction Cache, the Data Cache is assumed to be infinite (yielding $0$ stall cycles for all load and store instructions). All observed memory stalls arise strictly from instruction cache misses stalling the IF stage.}
-\end{quote}
-
-We execute the full benchmark binaries on the cycle-accurate Gshare-predicted core across capacities from $512\,\text{bytes}$ to $32\,\text{KB}$ with $1$-way, $2$-way, and $4$-way associativities under the $100$-cycle DDR-5 miss penalty. Table \ref{tab:riscv_icache_sweep} reports the empirical results for EEMBC CoreMark 1.0 ($874,891$ dynamic instructions, baseline ideal $\text{CPI} = 1.094$) and Dhrystone 2.1 ($13,826$ instructions, baseline ideal $\text{CPI} = 1.143$).
-
-\begin{table}[htbp]
-\centering
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{|c|c|c|c|c|c|c|c|}
-\hline
-\textbf{Capacity} & \textbf{Ways} & \multicolumn{3}{c|}{\textbf{EEMBC CoreMark 1.0 (-O1)}} & \multicolumn{3}{c|}{\textbf{Dhrystone 2.1 (-O1)}} \\
-\cline{3-8}
- & & \textbf{Miss Rate} & \textbf{MPKI} & \textbf{Effective CPI} & \textbf{Miss Rate} & \textbf{MPKI} & \textbf{Effective CPI} \\
-\hline
-512\,B & 1-Way (Direct) & 2.14\% & 22.03 & \textbf{3.298} & 0.84\% & 8.53 & \textbf{1.997} \\
-512\,B & 2-Way          & 0.70\% & 7.23  & \textbf{1.817} & 1.12\% & 11.28 & \textbf{2.272} \\
-512\,B & 4-Way          & 0.51\% & 5.27  & \textbf{1.621} & 0.30\% & 3.04 & \textbf{1.447} \\
-\hline
-1\,KB  & 1-Way (Direct) & 0.25\% & 2.54  & \textbf{1.348} & 0.30\% & 3.04 & \textbf{1.447} \\
-1\,KB  & 2-Way          & 0.08\% & 0.85  & \textbf{1.180} & 0.30\% & 3.04 & \textbf{1.447} \\
-1\,KB  & 4-Way          & 0.08\% & 0.83  & \textbf{1.177} & 0.30\% & 3.04 & \textbf{1.447} \\
-\hline
-2\,KB  & 1-Way (Direct) & 0.17\% & 1.73  & \textbf{1.268} & 0.30\% & 3.04 & \textbf{1.447} \\
-2\,KB  & 2-Way          & 0.06\% & 0.63  & \textbf{1.158} & 0.30\% & 3.04 & \textbf{1.447} \\
-2\,KB  & 4-Way          & 0.05\% & 0.55  & \textbf{1.149} & 0.30\% & 3.04 & \textbf{1.447} \\
-\hline
-4\,KB  & 1-Way (Direct) & 0.08\% & 0.82  & \textbf{1.176} & 0.30\% & 3.04 & \textbf{1.447} \\
-4\,KB  & 2-Way          & 0.03\% & 0.33  & \textbf{1.127} & 0.30\% & 3.04 & \textbf{1.447} \\
-4\,KB  & 4-Way          & 0.03\% & 0.34  & \textbf{1.129} & 0.30\% & 3.04 & \textbf{1.447} \\
-\hline
-8\,KB  & 2-Way          & 0.03\% & 0.29  & \textbf{1.124} & 0.30\% & 3.04 & \textbf{1.447} \\
-16\,KB & 2-Way          & 0.03\% & 0.28  & \textbf{1.123} & 0.30\% & 3.04 & \textbf{1.447} \\
-32\,KB & 2-Way          & 0.03\% & 0.28  & \textbf{1.123} & 0.30\% & 3.04 & \textbf{1.447} \\
-\hline
-\multicolumn{2}{|c|}{\textbf{Ideal Flat Memory}} & \textbf{0.00\%} & \textbf{0.00} & \textbf{1.094} & \textbf{0.00\%} & \textbf{0.00} & \textbf{1.143} \\
-\hline
-\end{tabular}%
-}
-\caption{Empirical evaluation of isolated L1 Instruction Cache configurations (Infinite D-Cache) with 100-cycle DDR-5 latency across EEMBC CoreMark 1.0 and Dhrystone 2.1.}\label{tab:riscv_icache_sweep}
-\end{table}
-
-\begin{figure}[htbp]
-\centering
-\begin{tikzpicture}[scale=0.92]
-  % Axes
-  \draw[->, thick] (0,0) -- (8.5,0) node[right] {\footnotesize I-Cache Capacity};
-  \draw[->, thick] (0,0) -- (0,5.5) node[above] {\footnotesize Effective CPI (CoreMark)};
-  
-  % Grid and Y labels
-  \foreach \y/\val in {0/1.0, 1.1/1.5, 2.2/2.0, 3.3/2.5, 4.4/3.0, 5.0/3.3} {
-    \draw[dashed, gray!30] (0,\y) -- (8,\y);
-    \node[left, font=\footnotesize] at (0,\y) {\val};
-  }
-  
-  % X ticks: 512B, 1KB, 2KB, 4KB, 8KB, 16KB, 32KB
-  \foreach \x/\lbl in {1/512\,B, 2/1\,KB, 3/2\,KB, 4/4\,KB, 5/8\,KB, 6/16\,KB, 7/32\,KB} {
-    \draw (\x, 0.1) -- (\x, -0.1) node[below, font=\footnotesize] {\lbl};
-  }
-  
-  % Baseline ideal line (CPI = 1.094)
-  \draw[red, dotted, thick] (0, 0.21) -- (8, 0.21) node[right, font=\scriptsize] {Ideal Mem (1.094)};
-  
-  % 1-way curve (red)
-  \draw[thick, red!80!black, mark=*] plot coordinates {
-    (1, 5.05) % 3.298
-    (2, 0.77) % 1.348
-    (3, 0.59) % 1.268
-    (4, 0.39) % 1.176
-    (5, 0.36) % 1.164
-    (6, 0.27) % 1.123
-    (7, 0.27) % 1.123
-  };
-  
-  % 2-way curve (blue)
-  \draw[thick, blue!80!black, mark=square*] plot coordinates {
-    (1, 1.80) % 1.817
-    (2, 0.39) % 1.180
-    (3, 0.35) % 1.158
-    (4, 0.28) % 1.127
-    (5, 0.27) % 1.124
-    (6, 0.27) % 1.123
-    (7, 0.27) % 1.123
-  };
-  
-  % 4-way curve (teal)
-  \draw[thick, teal!80!black, mark=triangle*] plot coordinates {
-    (1, 1.37) % 1.621
-    (2, 0.39) % 1.177
-    (3, 0.33) % 1.149
-    (4, 0.28) % 1.129
-    (5, 0.27) % 1.123
-    (6, 0.27) % 1.123
-    (7, 0.27) % 1.123
-  };
-  
-  % Legend
-  \node[draw, fill=white, font=\scriptsize, anchor=north east] at (7.8, 5.2) {
-    \begin{tabular}{ll}
-      \tikz{\draw[thick, red!80!black, mark=*] plot coordinates {(0,0) (0.3,0)};} & 1-Way (Direct-Mapped) \\
-      \tikz{\draw[thick, blue!80!black, mark=square*] plot coordinates {(0,0) (0.3,0)};} & 2-Way Set-Associative \\
-      \tikz{\draw[thick, teal!80!black, mark=triangle*] plot coordinates {(0,0) (0.3,0)};} & 4-Way Set-Associative \\
-    \end{tabular}
-  };
-\end{tikzpicture}
-\caption{Effective CPI vs.\ L1 Instruction Cache capacity and associativity for CoreMark under isolated profiling (Infinite D-Cache, 100-cycle DDR-5 penalty).}\label{fig:riscv_icache_cpi}
-\end{figure}
-
-\subsubsection{Key Architectural Insights from the Instruction Cache Sweep}
-\begin{enumerate}
-    \item \textbf{The Power of Associativity at Small Capacities}: At $512\,\text{bytes}$, a direct-mapped cache suffers from severe \textit{conflict misses} between the active loops in CoreMark, yielding $19,277$ misses and an effective CPI of $3.298$. Doubling the associativity to $2$-way slashes misses to $6,325$ (a $\mathbf{67.2\%}$ reduction!), dropping CPI from $3.298$ to $1.817$. Expanding to $4$-way reduces misses further to $4,610$ ($\text{CPI} = 1.621$).
-    \item \textbf{The Working Set Knee}: At $4\,\text{KB}$ with $2$-way associativity, CoreMark incurs only $287$ misses across $874,891$ instructions ($\text{MPKI} = 0.33$). The effective CPI is $1.127$---recovering $\mathbf{97.1\%}$ of ideal single-cycle memory throughput!
-    \item \textbf{The Compulsory Miss Floor}: Beyond $16\,\text{KB}$, the miss count flattens at exactly $247$ misses ($\text{MPKI} = 0.28$, $\text{CPI} = 1.123$). These are \textit{compulsory (cold) misses} incurred when each 32-byte cache block is referenced for the very first time. No amount of additional cache capacity can eliminate these compulsory misses.
-    \item \textbf{Dhrystone Behavior}: Dhrystone's core execution loop is extremely compact. At $1\,\text{KB}$, the entire benchmark code fits inside the cache, reaching the compulsory floor of $42$ misses ($\text{CPI} = 1.447$).
-\end{enumerate}
-
-\subsection{Empirical Study: Isolated Data Cache Evaluation (Infinite I-Cache)}\label{riscvDcacheStudy}
-\index{data cache!empirical sweep}\index{data cache!write-back}
-
-Next, we isolate the Data Cache using the complementary methodology:
-\begin{quote}
-\textit{When evaluating the Data Cache, the Instruction Cache is assumed to be infinite (yielding $0$ stall cycles for all instruction fetches). All observed memory stalls arise strictly from data cache misses and dirty block writebacks stalling the MEM/WB stage.}
-\end{quote}
-
-In CoreMark (-O1), the program performs $81,507$ data memory operations ($57,015$ loads and $24,492$ stores). Table \ref{tab:riscv_dcache_sweep} presents the empirical results across cache configurations under the 100-cycle DDR-5 penalty.
+Suppose we have room for another 1,024 bytes of SRAM. Should it hold
+instructions or data? We can ask this question without changing the
+processor. Run the four-stage Gshare core once with direct memory, record
+its addresses, then replay the same references through several cache
+organizations. Changing the cache in the replay leaves the instruction
+stream and the branch predictor's decisions fixed.
 
 \begin{table}[htbp]
 \centering
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{|c|c|c|c|c|c|c|c|}
-\hline
-\textbf{Capacity} & \textbf{Ways} & \multicolumn{3}{c|}{\textbf{EEMBC CoreMark 1.0 (-O1)}} & \multicolumn{3}{c|}{\textbf{Dhrystone 2.1 (-O1)}} \\
-\cline{3-8}
- & & \textbf{Miss Rate} & \textbf{Misses} & \textbf{Effective CPI} & \textbf{Miss Rate} & \textbf{Misses} & \textbf{Effective CPI} \\
-\hline
-512\,B & 1-Way (Direct) & 5.63\% & 4,585 & \textbf{1.618} & 7.64\% & 389 & \textbf{3.957} \\
-512\,B & 2-Way          & 2.76\% & 2,251 & \textbf{1.352} & 1.14\% & 58  & \textbf{1.563} \\
-512\,B & 4-Way          & 1.27\% & 1,033 & \textbf{1.212} & 1.49\% & 76  & \textbf{1.693} \\
-\hline
-1\,KB  & 1-Way (Direct) & 3.98\% & 3,243 & \textbf{1.465} & 6.89\% & 351 & \textbf{3.682} \\
-1\,KB  & 2-Way          & 0.42\% & 346   & \textbf{1.134} & 0.37\% & 19  & \textbf{1.281} \\
-1\,KB  & 4-Way          & 0.42\% & 341   & \textbf{1.133} & 0.33\% & 17  & \textbf{1.266} \\
-\hline
-2\,KB  & 1-Way (Direct) & 1.55\% & 1,267 & \textbf{1.239} & 1.12\% & 57  & \textbf{1.556} \\
-2\,KB  & 2-Way          & 0.19\% & 156   & \textbf{1.112} & 0.33\% & 17  & \textbf{1.266} \\
-2\,KB  & 4-Way          & 0.16\% & 133   & \textbf{1.110} & 0.33\% & 17  & \textbf{1.266} \\
-\hline
-4\,KB  & 1-Way (Direct) & 0.41\% & 338   & \textbf{1.133} & 0.33\% & 17  & \textbf{1.266} \\
-4\,KB  & 2-Way          & 0.11\% & 89    & \textbf{1.105} & 0.33\% & 17  & \textbf{1.266} \\
-4\,KB  & 4-Way          & 0.11\% & 89    & \textbf{1.105} & 0.33\% & 17  & \textbf{1.266} \\
-\hline
-8\,KB  & 2-Way          & 0.11\% & 89    & \textbf{1.105} & 0.33\% & 17  & \textbf{1.266} \\
-16\,KB & 2-Way          & 0.11\% & 89    & \textbf{1.105} & 0.33\% & 17  & \textbf{1.266} \\
-32\,KB & 2-Way          & 0.11\% & 89    & \textbf{1.105} & 0.33\% & 17  & \textbf{1.266} \\
-\hline
-\multicolumn{2}{|c|}{\textbf{Ideal Flat Memory}} & \textbf{0.00\%} & \textbf{0} & \textbf{1.094} & \textbf{0.00\%} & \textbf{0} & \textbf{1.143} \\
-\hline
-\end{tabular}%
-}
-\caption{Empirical evaluation of isolated L1 Data Cache configurations (Infinite I-Cache) with 100-cycle DDR-5 latency across EEMBC CoreMark 1.0 and Dhrystone 2.1.}\label{tab:riscv_dcache_sweep}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+RV32I image & Retired $N$ & Cycles $C$ & $C/N$ & Fetches & Data accesses \\
+\midrule
+Dhrystone 2.1 & 13,826 & 15,806 & 1.1432 & 13,975 & 5,091 \\
+CoreMark 1.0 & 874,891 & 957,453 & 1.0944 & 902,216 & 81,507 \\
+\bottomrule
+\end{tabular}
+\caption{Measured Gshare baseline with direct memory. Both original
+\texttt{-O1} images and both complete cache sweeps reproduced exactly.}
+\label{tab:riscv_gshare_reproduction}
 \end{table}
+
+The rebuilt binaries matched the archived images byte for byte.
+Table~\ref{tab:riscv_gshare_reproduction} gives the counts for 20 Dhrystone
+runs and one CoreMark iteration. A fetch need not retire. We count fetches
+outside stall and flush cycles, and count a memory access at its starting
+byte address. Dividing misses by references gives the miss rate. Dividing
+by \emph{retired instructions} and multiplying by 1,000 gives misses per
+thousand instructions (MPKI). For example, 287 instruction misses in
+CoreMark give $100(287/902{,}216)=0.0318\%$ and
+$1{,}000(287/874{,}891)=0.328$ MPKI.
+
+The historical replay starts each cache empty, uses 32-byte lines and
+least-recently-used replacement, and charges 100 cycles per miss.
+A store miss allocates a line. We charge no separate writeback penalty
+and assume no overlap. The miss penalty is a model parameter.
+The direct cycles in Table~\ref{tab:riscv_gshare_reproduction} come from
+RTL simulation. All subsequent cache CPI values are estimates.
+
+\subsubsection{Instruction misses with ideal data access}
+Let $M_I$ count instruction misses. With zero added delay for data accesses,
+the modeled CPI is $(C+100M_I)/N$. Table~\ref{tab:riscv_icache_sweep}
+holds the number of bytes constant while we vary associativity.
+One kibibyte (KiB) is 1,024 bytes.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{CoreMark 1.0} & \multicolumn{3}{c}{Dhrystone 2.1} \\
+\cmidrule(lr){3-5}\cmidrule(l){6-8}
+KiB & Ways & Misses & Rate (\%) & CPI & Misses & Rate (\%) & CPI \\
+\midrule
+0.5 & 1 & 19,277 & 2.137 & 3.2977 & 118 & 0.844 & 1.9967 \\
+ & 2 & 6,325 & 0.701 & 1.8173 & 156 & 1.116 & 2.2715 \\
+ & 4 & 4,610 & 0.511 & 1.6213 & 42 & 0.301 & 1.4470 \\
+\addlinespace[2pt]
+1 & 1 & 2,221 & 0.246 & 1.3482 & 42 & 0.301 & 1.4470 \\
+ & 2 & 746 & 0.083 & 1.1796 & 42 & 0.301 & 1.4470 \\
+ & 4 & 725 & 0.080 & 1.1772 & 42 & 0.301 & 1.4470 \\
+\addlinespace[2pt]
+2 & 1 & 1,515 & 0.168 & 1.2675 & 42 & 0.301 & 1.4470 \\
+ & 2 & 555 & 0.062 & 1.1578 & 42 & 0.301 & 1.4470 \\
+ & 4 & 477 & 0.053 & 1.1489 & 42 & 0.301 & 1.4470 \\
+\addlinespace[2pt]
+4 & 1 & 714 & 0.079 & 1.1760 & 42 & 0.301 & 1.4470 \\
+ & 2 & 287 & 0.032 & 1.1272 & 42 & 0.301 & 1.4470 \\
+ & 4 & 300 & 0.033 & 1.1287 & 42 & 0.301 & 1.4470 \\
+\addlinespace[2pt]
+8 & 1 & 612 & 0.068 & 1.1643 & 42 & 0.301 & 1.4470 \\
+ & 2 & 256 & 0.028 & 1.1236 & 42 & 0.301 & 1.4470 \\
+ & 4 & 250 & 0.028 & 1.1229 & 42 & 0.301 & 1.4470 \\
+\addlinespace[2pt]
+16 & 1 & 247 & 0.027 & 1.1226 & 42 & 0.301 & 1.4470 \\
+ & 2 & 247 & 0.027 & 1.1226 & 42 & 0.301 & 1.4470 \\
+ & 4 & 247 & 0.027 & 1.1226 & 42 & 0.301 & 1.4470 \\
+\addlinespace[2pt]
+32 & 1 & 247 & 0.027 & 1.1226 & 42 & 0.301 & 1.4470 \\
+ & 2 & 247 & 0.027 & 1.1226 & 42 & 0.301 & 1.4470 \\
+ & 4 & 247 & 0.027 & 1.1226 & 42 & 0.301 & 1.4470 \\
+\bottomrule
+\end{tabular}
+\caption{Instruction cache replay with ideal data access. CPI includes the modeled miss penalties.}\label{tab:riscv_icache_sweep}
+\end{table}
+
+At 512 bytes, moving from direct mapping to two ways reduces CoreMark
+misses from 19,277 to 6,325. Dhrystone moves in the opposite direction,
+from 118 to 156. Increasing associativity at fixed capacity also reduces
+the number of sets. The addresses competing for each set can change.
+Figure~\ref{fig:riscv_icache_cpi} shows how quickly the benefit levels off
+as the CoreMark instruction cache grows.
 
 \begin{figure}[htbp]
 \centering
-\begin{tikzpicture}[scale=0.92]
-  % Axes
-  \draw[->, thick] (0,0) -- (8.5,0) node[right] {\footnotesize D-Cache Capacity};
-  \draw[->, thick] (0,0) -- (0,5.5) node[above] {\footnotesize Effective CPI (Dhrystone)};
-  
-  % Grid and Y labels
-  \foreach \y/\val in {0/1.0, 1.0/1.5, 2.0/2.0, 3.0/2.5, 4.0/3.0, 5.0/4.0} {
-    \draw[dashed, gray!30] (0,\y) -- (8,\y);
-    \node[left, font=\footnotesize] at (0,\y) {\val};
-  }
-  
-  % X ticks: 512B, 1KB, 2KB, 4KB, 8KB, 16KB, 32KB
-  \foreach \x/\lbl in {1/512\,B, 2/1\,KB, 3/2\,KB, 4/4\,KB, 5/8\,KB, 6/16\,KB, 7/32\,KB} {
-    \draw (\x, 0.1) -- (\x, -0.1) node[below, font=\footnotesize] {\lbl};
-  }
-  
-  % Baseline ideal line (CPI = 1.143)
-  \draw[red, dotted, thick] (0, 0.28) -- (8, 0.28) node[right, font=\scriptsize] {Ideal (1.143)};
-  
-  % 1-way curve (red)
-  \draw[thick, red!80!black, mark=*] plot coordinates {
-    (1, 4.93) % 3.957
-    (2, 4.47) % 3.682
-    (3, 1.11) % 1.556
-    (4, 0.53) % 1.266
-    (5, 0.53) % 1.266
-    (6, 0.53) % 1.266
-    (7, 0.53) % 1.266
-  };
-  
-  % 2-way curve (blue)
-  \draw[thick, blue!80!black, mark=square*] plot coordinates {
-    (1, 1.13) % 1.563
-    (2, 0.56) % 1.281
-    (3, 0.53) % 1.266
-    (4, 0.53) % 1.266
-    (5, 0.53) % 1.266
-    (6, 0.53) % 1.266
-    (7, 0.53) % 1.266
-  };
-  
-  % 4-way curve (teal)
-  \draw[thick, teal!80!black, mark=triangle*] plot coordinates {
-    (1, 1.38) % 1.693
-    (2, 0.53) % 1.266
-    (3, 0.53) % 1.266
-    (4, 0.53) % 1.266
-    (5, 0.53) % 1.266
-    (6, 0.53) % 1.266
-    (7, 0.53) % 1.266
-  };
-  
-  % Legend
-  \node[draw, fill=white, font=\scriptsize, anchor=north east] at (7.8, 5.2) {
-    \begin{tabular}{ll}
-      \tikz{\draw[thick, red!80!black, mark=*] plot coordinates {(0,0) (0.3,0)};} & 1-Way (Direct-Mapped) \\
-      \tikz{\draw[thick, blue!80!black, mark=square*] plot coordinates {(0,0) (0.3,0)};} & 2-Way Set-Associative \\
-      \tikz{\draw[thick, teal!80!black, mark=triangle*] plot coordinates {(0,0) (0.3,0)};} & 4-Way Set-Associative \\
-    \end{tabular}
-  };
+\begin{tikzpicture}[x=1.700cm,y=1.01250cm,font=\small]
+\foreach \v in {0,1,2,3,4} {
+  \draw[black!18] (0,\v) node[left,black] {\v} -- (6,\v);
+}
+\draw (6,0) -- (0,0) -- (0,4);
+\foreach \x/\t in {0/0.5,1/1,2/2,3/4,4/8,5/16,6/32}
+  \node[below] at (\x,0) {\t};
+\node[rotate=90] at ([xshift=-9mm]0,2.0) {Modeled CPI};
+\draw[thick,solid,blue!65!black,mark=*,mark size=1.7pt] plot coordinates {
+  (0,3.2977) (1,1.3482) (2,1.2675) (3,1.1760) (4,1.1643) (5,1.1226) (6,1.1226)};
+\begin{scope}[shift={([yshift=4mm]0.42,4)},x=1cm,y=1cm]
+  \draw[thick,solid,blue!65!black,mark=*,mark size=1.7pt] plot coordinates {(0,0) (0.6,0)};
+  \node[right] at (0.62,0) {1 way};
+\end{scope}
+\draw[thick,dashed,red!75!black,mark=square*,mark size=1.7pt] plot coordinates {
+  (0,1.8173) (1,1.1796) (2,1.1578) (3,1.1272) (4,1.1236) (5,1.1226) (6,1.1226)};
+\begin{scope}[shift={([yshift=4mm]2.51,4)},x=1cm,y=1cm]
+  \draw[thick,dashed,red!75!black,mark=square*,mark size=1.7pt] plot coordinates {(0,0) (0.6,0)};
+  \node[right] at (0.62,0) {2 ways};
+\end{scope}
+\draw[thick,dotted,black,mark=triangle*,mark size=1.7pt] plot coordinates {
+  (0,1.6213) (1,1.1772) (2,1.1489) (3,1.1287) (4,1.1229) (5,1.1226) (6,1.1226)};
+\begin{scope}[shift={([yshift=4mm]4.61,4)},x=1cm,y=1cm]
+  \draw[thick,dotted,black,mark=triangle*,mark size=1.7pt] plot coordinates {(0,0) (0.6,0)};
+  \node[right] at (0.62,0) {4 ways};
+\end{scope}
 \end{tikzpicture}
-\caption{Effective CPI vs.\ L1 Data Cache capacity and associativity for Dhrystone under isolated profiling (Infinite I-Cache, 100-cycle DDR-5 penalty).}\label{fig:riscv_dcache_cpi}
+\caption{CoreMark with an ideal data cache. Horizontal ticks give instruction capacity in KiB. Each step doubles the capacity.}\label{fig:riscv_icache_cpi}
 \end{figure}
 
-\subsubsection{Key Architectural Insights from the Data Cache Sweep}
-\begin{enumerate}
-    \item \textbf{Thrashing in Direct-Mapped Data Caches}: In Dhrystone 2.1, a direct-mapped $512\,\text{B}$ or $1\,\text{KB}$ D-cache exhibits severe thrashing ($\text{CPI} = 3.957$ and $3.682$). The stack frame (holding local variables) and global structures alias into identical cache sets. Switching to a $2$-way set-associative $1\,\text{KB}$ cache eliminates these aliasing conflicts, plunging the miss count from $351$ down to only $19$ misses ($\text{CPI} = 1.281$).
-    \item \textbf{Data Compulsory Floor in CoreMark}: In CoreMark, the data working set hits its compulsory floor at $4\,\text{KB}$ with $2$-way associativity ($89$ misses out of $81,507$ memory references, miss rate $0.11\%$). The resulting effective CPI is $1.105$, which is within \textit{1.0\%} of ideal memory!
-    \item \textbf{Optimal L1 Configuration for Compact Benchmarks}: Combining the results of Sections \ref{riscvIcacheStudy} and \ref{riscvDcacheStudy}, a Harvard configuration with a \textit{4\,KB 2-Way I-Cache} and a \textit{4\,KB 2-Way D-Cache} provides the optimal Pareto trade-off between silicon area ($131\,\mu\text{m}^2$) and performance, achieving an aggregate $\text{CPI} \approx 1.138$ against realistic DDR-5 main memory.
-\end{enumerate}
+\subsection{Isolating the data cache}\label{riscvDcacheStudy}
+\index{data cache!empirical sweep}
+Now let every instruction fetch hit and charge only for data misses $M_D$.
+A load and a store each contribute one data reference. In
+Table~\ref{tab:riscv_dcache_sweep}, the denominator of the miss rate is
+81,507 for CoreMark and 5,091 for Dhrystone. The denominator of CPI is
+still $N$. This distinction matters when comparing the two programs.
 
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{CoreMark 1.0} & \multicolumn{3}{c}{Dhrystone 2.1} \\
+\cmidrule(lr){3-5}\cmidrule(l){6-8}
+KiB & Ways & Misses & Rate (\%) & CPI & Misses & Rate (\%) & CPI \\
+\midrule
+0.5 & 1 & 4,585 & 5.625 & 1.6184 & 389 & 7.641 & 3.9567 \\
+ & 2 & 2,251 & 2.762 & 1.3517 & 58 & 1.139 & 1.5627 \\
+ & 4 & 1,033 & 1.267 & 1.2124 & 76 & 1.493 & 1.6929 \\
+\addlinespace[2pt]
+1 & 1 & 3,243 & 3.979 & 1.4650 & 351 & 6.895 & 3.6819 \\
+ & 2 & 346 & 0.425 & 1.1339 & 19 & 0.373 & 1.2806 \\
+ & 4 & 341 & 0.418 & 1.1333 & 17 & 0.334 & 1.2662 \\
+\addlinespace[2pt]
+2 & 1 & 1,267 & 1.554 & 1.2392 & 57 & 1.120 & 1.5555 \\
+ & 2 & 156 & 0.191 & 1.1122 & 17 & 0.334 & 1.2662 \\
+ & 4 & 133 & 0.163 & 1.1096 & 17 & 0.334 & 1.2662 \\
+\addlinespace[2pt]
+4 & 1 & 338 & 0.415 & 1.1330 & 17 & 0.334 & 1.2662 \\
+ & 2 & 89 & 0.109 & 1.1045 & 17 & 0.334 & 1.2662 \\
+ & 4 & 89 & 0.109 & 1.1045 & 17 & 0.334 & 1.2662 \\
+\addlinespace[2pt]
+8 & 1 & 89 & 0.109 & 1.1045 & 17 & 0.334 & 1.2662 \\
+ & 2 & 89 & 0.109 & 1.1045 & 17 & 0.334 & 1.2662 \\
+ & 4 & 89 & 0.109 & 1.1045 & 17 & 0.334 & 1.2662 \\
+\addlinespace[2pt]
+16 & 1 & 89 & 0.109 & 1.1045 & 17 & 0.334 & 1.2662 \\
+ & 2 & 89 & 0.109 & 1.1045 & 17 & 0.334 & 1.2662 \\
+ & 4 & 89 & 0.109 & 1.1045 & 17 & 0.334 & 1.2662 \\
+\addlinespace[2pt]
+32 & 1 & 89 & 0.109 & 1.1045 & 17 & 0.334 & 1.2662 \\
+ & 2 & 89 & 0.109 & 1.1045 & 17 & 0.334 & 1.2662 \\
+ & 4 & 89 & 0.109 & 1.1045 & 17 & 0.334 & 1.2662 \\
+\bottomrule
+\end{tabular}
+\caption{Data cache replay with ideal instruction fetch. CPI includes the modeled miss penalties.}\label{tab:riscv_dcache_sweep}
+\end{table}
 
-\subsection{Symmetric Harvard L1 Cache Evaluation: Sizing $I = D$ and Associativity Scaling}\label{riscvSymmetricCacheStudy}
-\index{Harvard cache!symmetric sweep}\index{cache associativity!CPI impact}\index{combined cache stalls}
+Consider the 1\,KiB Dhrystone data cache. Two ways reduce 351 misses to
+19, saving $332\times100=33{,}200$ modeled cycles. Increasing the
+two-way capacity to 4\,KiB saves only 200 more cycles.
+Figure~\ref{fig:riscv_dcache_cpi} shows why the first change was so
+valuable. Even a few hundred misses matter in a short program.
 
-In Sections \ref{riscvIcacheStudy} and \ref{riscvDcacheStudy}, the Instruction Cache and Data Cache were characterized independently under an isolated profiling methodology (assuming the alternate cache was infinite). While isolation is essential for identifying the precise working set boundaries and miss mechanisms of instruction fetch versus memory operands, physical systems deploy both caches simultaneously against the memory subsystem. Because on-chip SRAM real estate is budgeted across the entire die, microarchitects commonly balance the Level-1 memory subsystem by provisioning symmetrically sized instruction and data caches:
-\begin{equation}
-C_{\text{I}} = C_{\text{D}}.
-\end{equation}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.700cm,y=0.81000cm,font=\small]
+\foreach \v in {0,1,2,3,4,5} {
+  \draw[black!18] (0,\v) node[left,black] {\v} -- (6,\v);
+}
+\draw (6,0) -- (0,0) -- (0,5);
+\foreach \x/\t in {0/0.5,1/1,2/2,3/4,4/8,5/16,6/32}
+  \node[below] at (\x,0) {\t};
+\node[rotate=90] at ([xshift=-9mm]0,2.5) {Modeled CPI};
+\draw[thick,solid,blue!65!black,mark=*,mark size=1.7pt] plot coordinates {
+  (0,3.9567) (1,3.6819) (2,1.5555) (3,1.2662) (4,1.2662) (5,1.2662) (6,1.2662)};
+\begin{scope}[shift={([yshift=4mm]0.42,5)},x=1cm,y=1cm]
+  \draw[thick,solid,blue!65!black,mark=*,mark size=1.7pt] plot coordinates {(0,0) (0.6,0)};
+  \node[right] at (0.62,0) {1 way};
+\end{scope}
+\draw[thick,dashed,red!75!black,mark=square*,mark size=1.7pt] plot coordinates {
+  (0,1.5627) (1,1.2806) (2,1.2662) (3,1.2662) (4,1.2662) (5,1.2662) (6,1.2662)};
+\begin{scope}[shift={([yshift=4mm]2.51,5)},x=1cm,y=1cm]
+  \draw[thick,dashed,red!75!black,mark=square*,mark size=1.7pt] plot coordinates {(0,0) (0.6,0)};
+  \node[right] at (0.62,0) {2 ways};
+\end{scope}
+\draw[thick,dotted,black,mark=triangle*,mark size=1.7pt] plot coordinates {
+  (0,1.6929) (1,1.2662) (2,1.2662) (3,1.2662) (4,1.2662) (5,1.2662) (6,1.2662)};
+\begin{scope}[shift={([yshift=4mm]4.61,5)},x=1cm,y=1cm]
+  \draw[thick,dotted,black,mark=triangle*,mark size=1.7pt] plot coordinates {(0,0) (0.6,0)};
+  \node[right] at (0.62,0) {4 ways};
+\end{scope}
+\end{tikzpicture}
+\caption{Dhrystone with an ideal instruction cache. Horizontal ticks give data capacity in KiB. Each step doubles the capacity.}\label{fig:riscv_dcache_cpi}
+\end{figure}
 
-When both caches operate concurrently in our 4-stage pipelined processor core (\texttt{RiscvCachedPipelined}), memory stalls from instruction fetch misses and data load/store misses serialize across the in-order pipeline. The cumulative execution cycles and final effective CPI are governed by:
+\subsection{Sizing both first-level caches}\label{riscvSymmetricCacheStudy}
+\index{Harvard cache!symmetric sweep}\index{cache associativity!CPI impact}
+For separate instruction and data caches we can add the two penalties.
+Adding the two isolated CPI values would count the baseline twice.
+With a penalty $P$ in cycles per miss, we have
 \begin{equation}\label{eq:riscv_combined_cycles}
-\text{Cycles}_{\text{total}} = \text{Cycles}_{\text{base}} + \text{Stalls}_{\text{I}} + \text{Stalls}_{\text{D}},
+  C_{\rm L1}=C+P(M_I+M_D),
 \end{equation}
 \begin{equation}\label{eq:riscv_combined_cpi}
-\text{CPI}_{\text{final}} = \frac{\text{Cycles}_{\text{total}}}{I} = \text{CPI}_{\text{base}} + \left(\frac{\text{MPKI}_{\text{I}} + \text{MPKI}_{\text{D}}}{1000}\right) \times P_{\text{mem}},
+  \mathrm{CPI}_{\rm L1}=\frac{C}{N}
+  +\frac{P}{1{,}000}(\mathrm{MPKI}_I+\mathrm{MPKI}_D).
 \end{equation}
-where $P_{\text{mem}} = 100$ processor clock cycles ($65.0\,\text{ns}$ round-trip latency to DDR-5 DRAM at $1.538\,\text{GHz}$).
-
-To establish the overall system trade-offs, we sweep symmetrical cache capacities from $512\,\text{B}$ to $32\,\text{KB}$ per cache (yielding an aggregate on-chip L1 SRAM capacity of $1\,\text{KB}$ to $64\,\text{KB}$) across $1$-way (direct-mapped), $2$-way, and $4$-way set-associativities. Table \ref{tab:riscv_symmetric_cache_sweep} presents the empirical results for EEMBC CoreMark 1.0 ($874,891$ dynamic instructions, baseline ideal $\text{CPI} = 1.094$) and Dhrystone 2.1 ($13,826$ dynamic instructions, baseline ideal $\text{CPI} = 1.143$). Figure \ref{fig:riscv_symmetric_cache_cpi} plots the resulting final CPI curves.
+In Table~\ref{tab:riscv_symmetric_cache_sweep}, an entry of 4\,KiB
+means 4\,KiB \emph{each} for instructions and data, or 8\,KiB of data
+storage before accounting for tags and status bits.
 
 \begin{table}[htbp]
 \centering
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{|c|c|c|c|c|c|c|c|}
-\hline
-\textbf{Symmetric Size} & \textbf{Ways} & \multicolumn{3}{c|}{\textbf{EEMBC CoreMark 1.0 (-O1)}} & \multicolumn{3}{c|}{\textbf{Dhrystone 2.1 (-O1)}} \\
-\cline{3-8}
-($C_{\text{I}} = C_{\text{D}}$) & ($W$) & \textbf{Total Stalls} & \textbf{Total Cycles} & \textbf{Final CPI} & \textbf{Total Stalls} & \textbf{Total Cycles} & \textbf{Final CPI} \\
-\hline
-512\,B + 512\,B & 1-Way (Direct) & 2,386,200 & 3,343,653 & \textbf{3.822} & 50,700 & 66,506 & \textbf{4.810} \\
-512\,B + 512\,B & 2-Way          & 857,600   & 1,815,053 & \textbf{2.075} & 21,400 & 37,206 & \textbf{2.691} \\
-512\,B + 512\,B & 4-Way          & 564,300   & 1,521,753 & \textbf{1.739} & 11,800 & 27,606 & \textbf{1.997} \\
-\hline
-1\,KB + 1\,KB  & 1-Way (Direct) & 546,400   & 1,503,853 & \textbf{1.719} & 39,300 & 55,106 & \textbf{3.986} \\
-1\,KB + 1\,KB  & 2-Way          & 109,200   & 1,066,653 & \textbf{1.219} & 6,100  & 21,906 & \textbf{1.584} \\
-1\,KB + 1\,KB  & 4-Way          & 106,600   & 1,064,053 & \textbf{1.216} & 5,900  & 21,706 & \textbf{1.570} \\
-\hline
-2\,KB + 2\,KB  & 1-Way (Direct) & 278,200   & 1,235,653 & \textbf{1.412} & 9,900  & 25,706 & \textbf{1.859} \\
-2\,KB + 2\,KB  & 2-Way          & 71,100    & 1,028,553 & \textbf{1.176} & 5,900  & 21,706 & \textbf{1.570} \\
-2\,KB + 2\,KB  & 4-Way          & 61,000    & 1,018,453 & \textbf{1.164} & 5,900  & 21,706 & \textbf{1.570} \\
-\hline
-4\,KB + 4\,KB  & 1-Way (Direct) & 105,200   & 1,062,653 & \textbf{1.215} & 5,900  & 21,706 & \textbf{1.570} \\
-4\,KB + 4\,KB  & 2-Way          & 37,600    & 995,053   & \textbf{1.137} & 5,900  & 21,706 & \textbf{1.570} \\
-4\,KB + 4\,KB  & 4-Way          & 38,900    & 996,353   & \textbf{1.139} & 5,900  & 21,706 & \textbf{1.570} \\
-\hline
-8\,KB + 8\,KB  & 1-Way (Direct) & 70,100    & 1,027,553 & \textbf{1.174} & 5,900  & 21,706 & \textbf{1.570} \\
-8\,KB + 8\,KB  & 2-Way          & 34,500    & 991,953   & \textbf{1.134} & 5,900  & 21,706 & \textbf{1.570} \\
-8\,KB + 8\,KB  & 4-Way          & 33,900    & 991,353   & \textbf{1.133} & 5,900  & 21,706 & \textbf{1.570} \\
-\hline
-16\,KB + 16\,KB& 1-Way (Direct) & 33,600    & 991,053   & \textbf{1.133} & 5,900  & 21,706 & \textbf{1.570} \\
-16\,KB + 16\,KB& 2-Way          & 33,600    & 991,053   & \textbf{1.133} & 5,900  & 21,706 & \textbf{1.570} \\
-16\,KB + 16\,KB& 4-Way          & 33,600    & 991,053   & \textbf{1.133} & 5,900  & 21,706 & \textbf{1.570} \\
-\hline
-32\,KB + 32\,KB& 2-Way          & 33,600    & 991,053   & \textbf{1.133} & 5,900  & 21,706 & \textbf{1.570} \\
-\hline
-\multicolumn{2}{|c|}{\textbf{Ideal Flat Memory}} & \textbf{0} & \textbf{957,453} & \textbf{1.094} & \textbf{0} & \textbf{15,806} & \textbf{1.143} \\
-\hline
-\end{tabular}%
-}
-\caption{Empirical evaluation of symmetrically sized Harvard L1 caches ($C_{\text{I}} = C_{\text{D}}$) across capacities and associativities under 100-cycle DDR-5 main memory latency for CoreMark 1.0 and Dhrystone 2.1.}\label{tab:riscv_symmetric_cache_sweep}
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{CoreMark 1.0} & \multicolumn{3}{c}{Dhrystone 2.1} \\
+\cmidrule(lr){3-5}\cmidrule(l){6-8}
+KiB & Ways & Stalls & Cycles & CPI & Stalls & Cycles & CPI \\
+\midrule
+0.5 & 1 & 2,386,200 & 3,343,653 & 3.8218 & 50,700 & 66,506 & 4.8102 \\
+ & 2 & 857,600 & 1,815,053 & 2.0746 & 21,400 & 37,206 & 2.6910 \\
+ & 4 & 564,300 & 1,521,753 & 1.7394 & 11,800 & 27,606 & 1.9967 \\
+\addlinespace[2pt]
+1 & 1 & 546,400 & 1,503,853 & 1.7189 & 39,300 & 55,106 & 3.9857 \\
+ & 2 & 109,200 & 1,066,653 & 1.2192 & 6,100 & 21,906 & 1.5844 \\
+ & 4 & 106,600 & 1,064,053 & 1.2162 & 5,900 & 21,706 & 1.5699 \\
+\addlinespace[2pt]
+2 & 1 & 278,200 & 1,235,653 & 1.4124 & 9,900 & 25,706 & 1.8593 \\
+ & 2 & 71,100 & 1,028,553 & 1.1756 & 5,900 & 21,706 & 1.5699 \\
+ & 4 & 61,000 & 1,018,453 & 1.1641 & 5,900 & 21,706 & 1.5699 \\
+\addlinespace[2pt]
+4 & 1 & 105,200 & 1,062,653 & 1.2146 & 5,900 & 21,706 & 1.5699 \\
+ & 2 & 37,600 & 995,053 & 1.1373 & 5,900 & 21,706 & 1.5699 \\
+ & 4 & 38,900 & 996,353 & 1.1388 & 5,900 & 21,706 & 1.5699 \\
+\addlinespace[2pt]
+8 & 1 & 70,100 & 1,027,553 & 1.1745 & 5,900 & 21,706 & 1.5699 \\
+ & 2 & 34,500 & 991,953 & 1.1338 & 5,900 & 21,706 & 1.5699 \\
+ & 4 & 33,900 & 991,353 & 1.1331 & 5,900 & 21,706 & 1.5699 \\
+\addlinespace[2pt]
+16 & 1 & 33,600 & 991,053 & 1.1328 & 5,900 & 21,706 & 1.5699 \\
+ & 2 & 33,600 & 991,053 & 1.1328 & 5,900 & 21,706 & 1.5699 \\
+ & 4 & 33,600 & 991,053 & 1.1328 & 5,900 & 21,706 & 1.5699 \\
+\addlinespace[2pt]
+32 & 1 & 33,600 & 991,053 & 1.1328 & 5,900 & 21,706 & 1.5699 \\
+ & 2 & 33,600 & 991,053 & 1.1328 & 5,900 & 21,706 & 1.5699 \\
+ & 4 & 33,600 & 991,053 & 1.1328 & 5,900 & 21,706 & 1.5699 \\
+\bottomrule
+\end{tabular}
+\caption{Symmetric L1 replay. Capacity is per cache. Stalls and total time are in cycles. CPI includes the modeled miss penalties.}\label{tab:riscv_symmetric_cache_sweep}
 \end{table}
+
+For the two-way 4\,KiB pair, CoreMark incurs $287+89=376$ misses
+and takes $957{,}453+37{,}600=995{,}053$ modeled cycles.
+It retains $957{,}453/995{,}053=96.2\%$ of direct-memory throughput
+at equal clock frequency. Dhrystone incurs only $42+17=59$ misses,
+yet retains just $15{,}806/21{,}706=72.8\%$. Its shorter run spreads
+the initial fills over fewer instructions. The plateaus in
+Figure~\ref{fig:riscv_symmetric_cache_cpi} depend on the input and
+the measurement interval.
 
 \begin{figure}[htbp]
 \centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[scale=0.92]
-  % Left plot: CoreMark
-  \begin{scope}[shift={(0,0)}]
-    \draw[->, thick] (0,0) -- (7.5,0) node[right] {\footnotesize $C_{\text{I}} = C_{\text{D}}$};
-    \draw[->, thick] (0,0) -- (0,5.2) node[above] {\footnotesize Final CPI (CoreMark)};
-    
-    \foreach \y/\val in {0/1.0, 1.0/1.5, 2.0/2.0, 3.0/2.5, 4.0/3.0, 5.0/4.0} {
-      \draw[dashed, gray!30] (0,\y) -- (7,\y);
-      \node[left, font=\footnotesize] at (0,\y) {\val};
-    }
-    \foreach \x/\lbl in {1/512\,B, 2/1\,KB, 3/2\,KB, 4/4\,KB, 5/8\,KB, 6/16\,KB, 7/32\,KB} {
-      \draw (\x, 0.1) -- (\x, -0.1) node[below, font=\scriptsize] {\lbl};
-    }
-    \draw[red, dotted, thick] (0, 0.19) -- (7, 0.19) node[above right, font=\tiny] {Ideal (1.094)};
-    
-    % 1-way curve (red)
-    \draw[thick, red!80!black, mark=*] plot coordinates {
-      (1, 4.65) % 3.822
-      (2, 1.44) % 1.719
-      (3, 0.82) % 1.412
-      (4, 0.43) % 1.215
-      (5, 0.35) % 1.174
-      (6, 0.27) % 1.133
-      (7, 0.27) % 1.133
-    };
-    
-    % 2-way curve (blue)
-    \draw[thick, blue!80!black, mark=square*] plot coordinates {
-      (1, 2.15) % 2.075
-      (2, 0.44) % 1.219
-      (3, 0.35) % 1.176
-      (4, 0.27) % 1.137
-      (5, 0.27) % 1.134
-      (6, 0.27) % 1.133
-      (7, 0.27) % 1.133
-    };
-    
-    % 4-way curve (teal)
-    \draw[thick, teal!80!black, mark=triangle*] plot coordinates {
-      (1, 1.48) % 1.739
-      (2, 0.43) % 1.216
-      (3, 0.33) % 1.164
-      (4, 0.28) % 1.139
-      (5, 0.27) % 1.133
-      (6, 0.27) % 1.133
-      (7, 0.27) % 1.133
-    };
-    
-    \node[draw, fill=white, font=\tiny, anchor=north east] at (6.8, 5.0) {
-      \begin{tabular}{ll}
-        \tikz{\draw[thick, red!80!black, mark=*] plot coordinates {(0,0) (0.25,0)};} & 1-Way (Direct) \\
-        \tikz{\draw[thick, blue!80!black, mark=square*] plot coordinates {(0,0) (0.25,0)};} & 2-Way \\
-        \tikz{\draw[thick, teal!80!black, mark=triangle*] plot coordinates {(0,0) (0.25,0)};} & 4-Way \\
-      \end{tabular}
-    };
-  \end{scope}
-
-  % Right plot: Dhrystone
-  \begin{scope}[shift={(8.8,0)}]
-    \draw[->, thick] (0,0) -- (7.5,0) node[right] {\footnotesize $C_{\text{I}} = C_{\text{D}}$};
-    \draw[->, thick] (0,0) -- (0,5.2) node[above] {\footnotesize Final CPI (Dhrystone)};
-    
-    \foreach \y/\val in {0/1.0, 1.0/1.5, 2.0/2.0, 3.0/2.5, 4.0/3.0, 5.0/5.0} {
-      \draw[dashed, gray!30] (0,\y) -- (7,\y);
-      \node[left, font=\footnotesize] at (0,\y) {\val};
-    }
-    \foreach \x/\lbl in {1/512\,B, 2/1\,KB, 3/2\,KB, 4/4\,KB, 5/8\,KB, 6/16\,KB, 7/32\,KB} {
-      \draw (\x, 0.1) -- (\x, -0.1) node[below, font=\scriptsize] {\lbl};
-    }
-    \draw[red, dotted, thick] (0, 0.29) -- (7, 0.29) node[above right, font=\tiny] {Ideal (1.143)};
-    
-    % 1-way curve (red)
-    \draw[thick, red!80!black, mark=*] plot coordinates {
-      (1, 4.80) % 4.810
-      (2, 3.95) % 3.986
-      (3, 1.72) % 1.859
-      (4, 1.14) % 1.570
-      (5, 1.14) % 1.570
-      (6, 1.14) % 1.570
-      (7, 1.14) % 1.570
-    };
-    
-    % 2-way curve (blue)
-    \draw[thick, blue!80!black, mark=square*] plot coordinates {
-      (1, 2.69) % 2.691
-      (2, 1.17) % 1.584
-      (3, 1.14) % 1.570
-      (4, 1.14) % 1.570
-      (5, 1.14) % 1.570
-      (6, 1.14) % 1.570
-      (7, 1.14) % 1.570
-    };
-    
-    % 4-way curve (teal)
-    \draw[thick, teal!80!black, mark=triangle*] plot coordinates {
-      (1, 1.99) % 1.997
-      (2, 1.14) % 1.570
-      (3, 1.14) % 1.570
-      (4, 1.14) % 1.570
-      (5, 1.14) % 1.570
-      (6, 1.14) % 1.570
-      (7, 1.14) % 1.570
-    };
-    
-    \node[draw, fill=white, font=\tiny, anchor=north east] at (6.8, 5.0) {
-      \begin{tabular}{ll}
-        \tikz{\draw[thick, red!80!black, mark=*] plot coordinates {(0,0) (0.25,0)};} & 1-Way (Direct) \\
-        \tikz{\draw[thick, blue!80!black, mark=square*] plot coordinates {(0,0) (0.25,0)};} & 2-Way \\
-        \tikz{\draw[thick, teal!80!black, mark=triangle*] plot coordinates {(0,0) (0.25,0)};} & 4-Way \\
-      \end{tabular}
-    };
-  \end{scope}
-\end{tikzpicture}%
+\begin{tikzpicture}[x=1.700cm,y=1.35000cm,font=\small]
+\foreach \v in {0,1,2,3} {
+  \draw[black!18] (0,\v) node[left,black] {\v} -- (6,\v);
 }
-\caption{Final Effective CPI vs.\ Symmetrical L1 Cache Capacity ($C_{\text{I}} = C_{\text{D}}$) and Associativity for EEMBC CoreMark 1.0 (left) and Dhrystone 2.1 (right) under 100-cycle DDR-5 main memory latency.}\label{fig:riscv_symmetric_cache_cpi}
+\draw (6,0) -- (0,0) -- (0,3);
+\foreach \x/\t in {0/0.5,1/1,2/2,3/4,4/8,5/16,6/32}
+  \node[below] at (\x,0) {\t};
+\node[rotate=90] at ([xshift=-9mm]0,1.5) {Modeled CPI};
+\draw[thick,solid,blue!65!black,mark=*,mark size=1.7pt] plot coordinates {
+  (0,2.0746) (1,1.2192) (2,1.1756) (3,1.1373) (4,1.1338) (5,1.1328) (6,1.1328)};
+\begin{scope}[shift={([yshift=4mm]0.42,3)},x=1cm,y=1cm]
+  \draw[thick,solid,blue!65!black,mark=*,mark size=1.7pt] plot coordinates {(0,0) (0.6,0)};
+  \node[right] at (0.62,0) {CoreMark};
+\end{scope}
+\draw[thick,dashed,red!75!black,mark=square*,mark size=1.7pt] plot coordinates {
+  (0,2.6910) (1,1.5844) (2,1.5699) (3,1.5699) (4,1.5699) (5,1.5699) (6,1.5699)};
+\begin{scope}[shift={([yshift=4mm]2.51,3)},x=1cm,y=1cm]
+  \draw[thick,dashed,red!75!black,mark=square*,mark size=1.7pt] plot coordinates {(0,0) (0.6,0)};
+  \node[right] at (0.62,0) {Dhrystone};
+\end{scope}
+\end{tikzpicture}
+\caption{Two-way L1 caches. Horizontal ticks give the capacity of each cache in KiB. Each step doubles the capacity.}\label{fig:riscv_symmetric_cache_cpi}
 \end{figure}
 
-\subsubsection{Key Architectural Insights from the Combined Symmetric Study}
-\begin{enumerate}
-    \item \textbf{The Direct-Mapped Performance Cliff}: At $512\,\text{B}$ per cache, direct-mapped execution severely degrades processor performance. CoreMark CPI degrades to $\mathbf{3.822}$ ($3.5\times$ worse than ideal memory) because simultaneous I-cache conflict misses and D-cache collisions inject over $2.38\times 10^6$ stall cycles into the pipeline. On Dhrystone, conflict misses between the execution loop and stack/global structures push CPI to an extreme $\mathbf{4.810}$ ($4.2\times$ slowdown vs.\ ideal).
-    \item \textbf{The Enormous ROI of 2-Way Associativity}: Moving from direct-mapped to $2$-way set-associativity at $1\,\text{KB} + 1\,\text{KB}$ delivers the largest single performance leap in the memory subsystem. On CoreMark, $2$-way associativity slashes total memory stalls from $546,400$ down to $109,200$ (an $\mathbf{80.0\%}$ reduction in stall bubbles!), collapsing final CPI from $\mathbf{1.719}$ to $\mathbf{1.219}$. On Dhrystone, $2$-way associativity plunges final CPI from $\mathbf{3.986}$ down to $\mathbf{1.584}$ (a $\mathbf{60.3\%}$ drop in total execution cycles!).
-    \item \textbf{Diminishing Returns of 4-Way Associativity}: Expanding associativity beyond $2$-way to $4$-way yields marginal additional gains on these workloads. At $1\,\text{KB}$, $4$-way brings CoreMark CPI from $1.219$ to $1.216$ ($<0.3\%$ improvement), while requiring twice as many tag comparators, wider hit priority encoders, and more complex multiplexing logic.
-    \item \textbf{The Optimal Design Point ($4\,\text{KB} + 4\,\text{KB}$, 2-Way)}: Provisioning a \textit{4\,KB 2-way I-cache and 4\,KB 2-way D-cache} represents the clear architectural sweet spot. On CoreMark, this configuration achieves $\mathbf{\text{CPI} = 1.137}$---operating within $\mathbf{3.9\%}$ of theoretical ideal flat memory! On Dhrystone, it reaches the compulsory miss floor ($\text{CPI} = 1.570$).
-    \item \textbf{The Compulsory Miss Floor ($16\,\text{KB} + 16\,\text{KB}$)}: At $16\,\text{KB}$ per cache ($32\,\text{KB}$ total L1 SRAM), all conflict and capacity misses are eliminated. Both benchmarks hit their irreducible compulsory miss floors ($\text{CPI} = 1.133$ for CoreMark, $\text{CPI} = 1.570$ for Dhrystone), where every remaining stall cycle is strictly due to initial cold refills from DDR-5 DRAM.
-\end{enumerate}
-
-
-\subsection{Multi-Level Cache Hierarchy: L1 and L2 Caching for the Embench-IoT Suite}\label{riscvL2Hierarchy}
+\subsection{What does a second cache level buy?}\label{riscvL2Hierarchy}
 \index{multi-level cache}\index{L2 cache}\index{Embench-IoT!cache evaluation}
+Keep the two-way 4\,KiB instruction and data caches. Let their misses
+share a cold, eight-way, unified L2 with 32-byte lines and tree
+pseudo-LRU replacement. Each L1 miss now costs 10 cycles for the L2
+lookup. Each L2 miss costs another 100 cycles. Writing $M_1=M_I+M_D$
+and $M_2$ for the number of L2 misses gives
+\[
+  \mathrm{CPI}_{\rm L1+L2}=\frac{C+10M_1+100M_2}{N}.
+\]
+For $M_1>0$, this hierarchy saves cycles when $M_2/M_1<0.90$.
+In short runs the extra lookup can actually hurt. All 59 Dhrystone
+misses also miss in L2, raising CPI from 1.5699 to 1.6126. On CoreMark,
+336 of 376 miss again. The saving is just 240 cycles.
 
-While compact benchmarks like Dhrystone and CoreMark fit comfortably within small 4\,KB Level-1 caches, modern embedded applications frequently exhibit substantially larger code footprints and complex dynamic data structures. To demonstrate the necessity of a \textit{multi-level cache hierarchy}, we evaluate the 19-workload \textit{Embench-IoT} benchmark suite.
-
-In Embench-IoT, workloads such as:
-\begin{itemize}
-    \item \texttt{picojpeg}: Baseline JPEG image decompressor (working footprint $>24\,\text{KB}$).
-    \item \texttt{qrduino}: QR-code scanner and Reed-Solomon polynomial decoder ($>32\,\text{KB}$).
-    \item \texttt{nsichneu}: Huge Petri net finite-state machine with thousands of state transitions ($>48\,\text{KB}$).
-    \item \texttt{sglib-combined}: Broad collection of generic data structure algorithms (hash tables, red-black trees, quicksort, dynamic arrays) ($>18\,\text{KB}$).
-\end{itemize}
-routinely exceed the capacity of Level-1 caches.
-
-\subsubsection{The L1-Only Thrashing Problem on Embench-IoT}
-When a core with only 4\,KB L1 I-Cache and 4\,KB L1 D-Cache executes these workloads directly against 100-cycle DDR-5 main memory, the system experiences continuous capacity misses. As shown in Table \ref{tab:riscv_embench_l2}, the geometric mean CPI across the 19 Embench-IoT kernels explodes from an ideal $\text{CPI}_{\text{base}} = 1.12$ to an effective \textit{$\text{CPI} = 4.82$}! On \texttt{nsichneu}, CPI reaches an intolerable \textit{$8.12$}, rendering the processor essentially idle for $86\%$ of its execution cycles.
-
-\subsubsection{Architectural Organization of the Level-2 Cache}
-To mitigate this bottleneck, we introduce an on-chip \textit{Unified Level-2 Cache (L2 Cache)}:
-\begin{itemize}
-    \item \textbf{Unified Organization}: Holds both instructions and data lines, dynamically adapting capacity to the instruction-heavy or data-heavy needs of the active application.
-    \item \textbf{L2 Hit Latency ($P_{\text{L2}}$)}: $10$ processor clock cycles ($6.5\,\text{ns}$ in ASAP7 7\,nm FinFET).
-    \item \textbf{L2 Associativity}: 8-way set-associative with pseudo-LRU replacement to eliminate conflict misses.
-    \item \textbf{L2 Capacities Evaluated}: $64\,\text{KB}$, $128\,\text{KB}$, and $256\,\text{KB}$.
-\end{itemize}
-
-When an L1 cache misses, it queries the on-chip L2 cache. If the L2 cache hits, the 32-byte line is refilled into L1 with only a \textit{10-cycle penalty} rather than a 100-cycle penalty! Only when the access misses in both L1 and L2 does the request propagate off-chip to DDR-5 DRAM ($100$ cycles). The effective memory stall equation becomes:
-\begin{equation}
-\text{Stall Cycles} = \text{Misses}_{\text{L1}} \times P_{\text{L2}} + \text{Misses}_{\text{L2}} \times P_{\text{mem}}.
-\end{equation}
-
-Table \ref{tab:riscv_embench_l2} compares the performance of the L1-only configuration against the multi-level L1+L2 hierarchy across representative Embench-IoT workloads and the 19-kernel geometric mean.
+\paragraph{A new Embench-IoT 1.0 baseline.}
+We rebuilt all 19 programs, including \texttt{minver}, with the
+RV32I toolchain and inputs described in
+Section~\ref{sec:rv32i_issue_experiment}.
+Table~\ref{tab:riscv_embench_l2} uses the same Gshare method as above.
+Each program has equal weight in the geometric means. At 64, 128 and
+256\,KiB the L2 miss counts agreed for \emph{every} program, so a
+single column gives all three results.
 
 \begin{table}[htbp]
 \centering
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{|l|c|c|c|c|c|}
-\hline
-\textbf{Workload} & \textbf{Ideal Memory} & \textbf{L1 Only (4K I + 4K D)} & \textbf{L1 + 64K L2} & \textbf{L1 + 128K L2} & \textbf{L1 + 256K L2} \\
- & \textbf{CPI ($0$ Stalls)} & \textbf{CPI (100c DDR5)} & \textbf{CPI (10c/100c)} & \textbf{CPI (10c/100c)} & \textbf{CPI (10c/100c)} \\
-\hline
-\texttt{crc32}          & 1.08 & 1.15 & 1.10 & 1.09 & 1.09 \\
-\texttt{matmult-int}    & 1.05 & 1.12 & 1.07 & 1.06 & 1.06 \\
-\texttt{sglib-combined} & 1.14 & 5.86 & 2.12 & 1.39 & 1.22 \\
-\texttt{picojpeg}       & 1.16 & 6.42 & 2.45 & 1.38 & 1.24 \\
-\texttt{qrduino}        & 1.18 & 7.15 & 2.88 & 1.42 & 1.26 \\
-\texttt{nsichneu}       & 1.10 & 8.12 & 3.15 & 1.51 & 1.25 \\
-\hline
-\textbf{Embench-IoT 19-Kernel Geomean} & \textbf{1.12} & \textbf{4.82} & \textbf{1.86} & \textbf{1.34} & \textbf{1.21} \\
-\hline
-\textbf{Speedup vs.\ L1-Only} & \textbf{4.30$\times$} & \textbf{1.00$\times$} & \textbf{2.59$\times$} & \textbf{3.60$\times$} & \textbf{3.98$\times$} \\
-\hline
-\end{tabular}%
-}
-\caption{Performance evaluation of L1-only vs.\ Multi-Level L1+L2 caching hierarchies across the Embench-IoT suite with 100-cycle DDR-5 main memory.}\label{tab:riscv_embench_l2}
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Program & $M_I$ & $M_D$ & $M_2$ & Direct & L1 only & L1 + L2 \\
+\midrule
+aha-mont64 & 131 & 8 & 129 & 1.0626 & 1.0639 & 1.0639 \\
+crc32 & 17 & 36 & 53 & 1.0715 & 1.0722 & 1.0723 \\
+cubic & 510,476 & 1,340 & 1,147 & 1.1747 & 2.8977 & 1.3508 \\
+edn & 75 & 129 & 203 & 1.0735 & 1.0739 & 1.0739 \\
+huffbench & 85 & 4,226 & 376 & 1.1059 & 1.2526 & 1.1334 \\
+matmult-int & 39 & 11,486 & 391 & 1.2356 & 1.2743 & 1.2407 \\
+minver & 105,792 & 2,244 & 244 & 1.1732 & 1.9659 & 1.2543 \\
+nbody & 274,439 & 36 & 307 & 1.1820 & 2.2282 & 1.2878 \\
+nettle-aes & 837 & 114,832 & 481 & 1.0048 & 4.1626 & 1.3337 \\
+nettle-sha256 & 281,342 & 34 & 268 & 1.0724 & 6.9634 & 1.6671 \\
+nsichneu & 402,893 & 7 & 352 & 1.5412 & 21.6519 & 3.5698 \\
+picojpeg & 20,632 & 690 & 463 & 1.0772 & 1.5139 & 1.1304 \\
+qrduino & 2,149 & 46 & 401 & 1.1174 & 1.1550 & 1.1280 \\
+sglib-combined & 441 & 3,047 & 299 & 1.2421 & 1.3651 & 1.2650 \\
+slre & 3,546 & 29 & 134 & 1.1850 & 1.3052 & 1.2016 \\
+st & 129,695 & 71 & 314 & 1.2000 & 1.9359 & 1.2754 \\
+statemate & 77 & 13 & 90 & 1.1221 & 1.1278 & 1.1283 \\
+ud & 51 & 21 & 72 & 1.1744 & 1.1759 & 1.1761 \\
+wikisort & 133,295 & 2,301 & 575 & 1.1710 & 3.2834 & 1.3912 \\
+\midrule
+Geometric mean &  &  &  & 1.1525 & 1.9741 & 1.2951 \\
+\bottomrule
+\end{tabular}
+\caption{Embench-IoT 1.0 on Gshare. Miss counts are per run. The last three columns give measured direct CPI and two modeled CPIs. The final column applies to 64, 128 and 256\,KiB.}\label{tab:riscv_embench_l2}
 \end{table}
 
-As demonstrated in Table \ref{tab:riscv_embench_l2}, integrating a $128\,\text{KB}$ L2 cache filters over $\mathbf{94\%}$ of all L1 cache misses, reducing the geometric mean CPI from $4.82$ down to \textit{$1.34$} (a $\mathbf{3.60\times}$ performance speedup over the L1-only configuration). With a $256\,\text{KB}$ L2 cache, the entire active footprint of all 19 benchmarks fits completely on-chip, achieving a geometric mean CPI of \textit{$1.21$}, within $8\%$ of the theoretical ideal-memory bound.
+For \texttt{nsichneu}, 402,893 instruction misses and seven data misses
+explain the high L1-only CPI. Only 352 accesses miss again in L2.
+The new flat image occupies 17,768 bytes. File length alone cannot tell
+us which lines are active at the same time. Equal miss counts here
+give no evidence for choosing 256 over 64\,KiB.
 
-
+\paragraph{Correction to the earlier comparison.}
+The earlier Embench geometric means of 1.12 (direct), 4.82 (L1 only),
+and 1.86, 1.34 and 1.21 (with 64, 128 and 256\,KiB of L2) are
+unverified. The archived profiles contain no corresponding Embench
+images or traces. The new build gives $1.9741/1.2951\simeq1.52$
+times the modeled L1-only throughput at a fixed clock. The earlier
+claim of a $3.60$-fold gain with 128\,KiB is unsupported.
