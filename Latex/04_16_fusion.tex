@@ -1,9 +1,7 @@
-\subsubsection{Instruction fusion and the cost of a pair}
-\label{sec:instruction_fusion}
+\paragraph{1. Instruction fusion and the cost of a pair}
 \index{instruction fusion}
 \index{macro-op fusion}
 \index{micro-op fusion}
-
 Suppose an array index already holds a byte offset. A compiler might
 emit the following two RV32I instructions to read an element.
 \begin{center}
@@ -13,29 +11,26 @@ emit the following two RV32I instructions to read an element.
 \end{tabular}
 \end{center}
 The load needs the sum. Must it compete for an arithmetic pipeline
-to add zero? A processor can recognize this dependence and send the
-sum directly to the memory path. The trick saves an issue slot while
-preserving both instructions. As in compounding
-(Section~\ref{sec:scism}), it pays to ask which resource the grouping
-actually saves.
+to add zero? The indexed variant of DeepNyte reuses the sum at the
+memory port. It saves an issue grant while preserving both instructions.
+SCISM compounding (Section~\ref{sec:scism}) groups compatible
+instructions for parallel execution. Here a \emph{dependence} makes
+sharing useful. The first result is exactly what the second needs.
 
 \paragraph{Count at a particular boundary.}
 An \emph{ISA instruction} specifies an architectural state transition.
-The implementation chooses how to represent that transition internally.
-In \emph{macro-op fusion}, two or more ISA instructions share an
-internal operation at some stage. A \emph{micro-operation} is a unit
-of work inside the processor, such as address generation. In
-\emph{micro-op fusion}, components of one instruction can travel
-together through part of the pipeline. Terminology varies. Always
-specify what the decoder produces, what the scheduler issues and
-what retirement records.
+In \emph{macro-op fusion}, several ISA instructions share an internal
+operation at some stage. A \emph{micro-operation} ($\mu$op) is a unit
+of work inside the processor. In \emph{micro-op fusion}, components
+of one instruction travel together through part of the pipeline.
+Ask separately how many issue entries, execution resources and
+reorder buffer (ROB) slots the design uses. For example, the indexed
+pair retains both ROB slots (Table~\ref{tab:index_boundaries}).
+Its saving in ROB entries is zero. Any increase in effective capacity
+depends on the allocation policy and the pairs the program executes.
 
-For example, \citet[Vol.~2, pp.~2-4--2-5]{intel2024optimizationv2} describes eligible
+\citet[Vol.~2, pp.~2-4--2-5]{intel2024optimizationv2} describes eligible
 x86 compare or test instructions paired with conditional jumps.
-An x86 arithmetic instruction with a memory operand presents a
-different opportunity. One encoding can still require an address,
-a memory read and an arithmetic result. A combined queue entry
-need not save a memory port or an ALU operation.
 In Arm's Cortex-A78 description, \citet{risson2020a78} also identifies instruction fusion.
 That observation alone gives neither the number of issue grants
 nor the latency of a particular instruction. Counting mnemonics
@@ -52,6 +47,101 @@ for high and low products (\texttt{mulh}, \texttt{mul}) or for quotient
 and remainder (\texttt{div}, \texttt{rem}). The recommended sequences keep source
 order and keep the first destination distinct from both inputs.
 Those examples lie outside the base RV32I experiment.
+
+\paragraph{Micro-op decomposition.}
+\index{micro-operation!decomposition}
+\index{microprogramming!relation to micro-operations}
+Can one instruction give the scheduler several choices?
+A decoder can translate one ISA instruction into several
+\emph{independently schedulable} $\mu$ops. Each carries the tags
+of its source operands. A producer's result tag wakes consumers
+waiting for that value. The scheduler can issue each ready operation
+when a suitable unit is free. A common instruction identity ties
+the results and any fault back to one architectural instruction.
+For an ordinary arithmetic instruction, retirement waits for all
+required parts to succeed. A fault in one part prevents the group
+from committing a partial result.
+
+Consider \texttt{add rax,[rbx]} in x86 notation, with the memory
+operand as the source. One possible dependence graph is
+\[
+  t \leftarrow \mathrm{Load}_{64}(p_{\rm base}),\qquad
+  (p_{\rm new},f_{\rm new}) \leftarrow \mathrm{AddWithFlags}(p_{\rm old},t).
+\]
+Here $p_{\rm base}$ and $p_{\rm old}$ name the current values of
+\texttt{rbx} and \texttt{rax}. The load can issue while the old
+accumulator is still pending. The add waits for both the temporary
+tag $t$ and the old accumulator. The processor must honor the
+original memory access and retire the register result and condition
+flags together. A faulting read leaves both unchanged. This
+conceptual split illustrates the dependencies. The actual $\mu$op
+count and grouping depend on the implementation.
+
+Chapter~\ref{lect6a}, under \emph{Interpreting vs.\ Executing},
+asks how a control automaton implements an instruction. A
+microprogram sequences control steps. A decoder or a microprogram
+can supply work to a scheduler. The RISC or CISC classification
+alone tells us little about that schedule. Likewise, a three-cycle
+ALU can accept one issue grant and carry one operation through
+three stages. Look for a second readiness test and a separate
+opportunity to issue before calling a pipeline cut a decomposition.
+
+\paragraph{When can half of a store issue?}
+\index{BOOM!store micro-operations}
+\index{store queue!address and data readiness}
+Consider \texttt{sw x9,12(x2)}. The store address depends on
+\texttt{x2}, while the data depends on \texttt{x9}. Berkeley BOOM
+reserves a store queue entry at decode and uses one issue-window
+entry for the store. When both sources are
+ready, one grant can deliver both to the load/store unit. Otherwise
+the window can issue address generation (\texttt{uopSTA}) or data
+delivery (\texttt{uopSTD}) first and retain the unfinished part
+\cite[Store Micro-Ops]{boomlsu2021}.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}r l l c c@{}}
+\toprule
+Cycle & Event & Store queue entry $q$ & Address valid & Data valid\\
+\midrule
+1 & Allocate & Reserve $q$ for this store & 0 & 0\\
+2 & Issue \texttt{uopSTA} & $q.a \leftarrow 100+12$ & 1 & 0\\
+3 & Wait for \texttt{x9} & Keep address 112 & 1 & 0\\
+4 & Issue \texttt{uopSTD} & $q.d \leftarrow 77$ & 1 & 1\\
+5 & Retire store & Mark $q$ committed & 1 & 1\\
+6 & Port available & Send 77 to address 112 & \multicolumn{2}{c}{Draining}\\
+\bottomrule
+\end{tabular}
+\caption{Illustrative schedule for one BOOM store. Assume
+\texttt{x2} holds 100, the producer of \texttt{x9} supplies 77
+in time for cycle 4, and older instructions have retired by cycle 5.
+The cycles illustrate ordering. They do not specify BOOM latencies.}
+\label{tab:boom_store_parts}
+\end{table}
+
+In cycle 3 a younger word load from 112 can already detect a
+conflict. It must wait for the missing data before it can forward
+from $q$. A load from a disjoint address can rule out this store
+as a dependence. The queue tracks two valid bits. Only the split
+path consumes a second issue grant.
+
+\paragraph{One store, one retirement.}
+Both parts update the same queue entry. Even with both valid bits
+set, the store needs permission to modify memory. At the ROB head
+a completed, fault-free store can commit once. BOOM sends committed
+stores to memory in program order \cite[The Commit Stage]{boomrob2021}.
+If an older instruction faults before cycle 5, the speculative
+entry is discarded. If the store itself has an address fault, the
+processor takes the exception at that store's PC without writing
+the word (Section~\ref{sec:rob}). Compare this with
+Table~\ref{tab:index_fault}, where two ISA instructions share a
+grant and the first can retire before the second faults.
+
+DeepNyte D7 waits for both store sources before issue. Its indexed
+variant changes the ADD and load pair only. The separate address
+and data grants in Table~\ref{tab:boom_store_parts} illustrate BOOM's
+policy and contribute no measurements to Chapter~19.
 
 \paragraph{Give the scheduler a choice.}
 Suppose an independent \texttt{xor} can legally move within a basic
@@ -85,8 +175,9 @@ pairs survived linking. Count the final program on its actual input.
 Let $I$ be the number of original instructions retired, $E$ the
 number of eligible adjacent pairs and $F$ the number actually fused.
 For $E>0$, $F/E$ measures the fraction of candidates captured.
-If each disjoint pair saves one operation, the count becomes $I-F$. A hot loop can make one site worth more than
-many cold sites. Even a large $F/I$ may have little effect if another
+If each instruction initially contributes one group and each
+disjoint fused pair saves one, the new count is $I-F$.
+A hot loop can make one site worth more than many cold sites. Even a large $F/I$ may have little effect if another
 resource sets the pace. Check the time ratio
 $(C_{\rm new}/C_{\rm old})(T_{\rm new}/T_{\rm old})$ with measured
 cycles $C$ and matched clock periods $T$. Account for comparators,
@@ -100,7 +191,7 @@ saved in that study. It predicts neither speedup nor the frequency
 of RV32I calls. Chapter~19 uses a separate set of 22 programs.
 
 \paragraph{Where can an exception occur?}
-Return to the opening example. If the load faults, \texttt{x4}
+Return to the opening ADD and load. If the load faults, \texttt{x4}
 must still hold the computed address. Keeping the first result
 and both PCs allows the ROB (Section~\ref{sec:rob}) to retire a
 precise prefix. A design that discards intermediate state would
