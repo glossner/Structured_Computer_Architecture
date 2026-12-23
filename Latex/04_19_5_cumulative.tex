@@ -1,0 +1,121 @@
+% Keep this section, including the RV32I table, after the final problem.
+% To add a processor, follow CHAPTER19.md and regenerate the three table bodies.
+\clearpage
+\input{chapter19/rv32i}
+\input{chapter19/zmmul}
+\input{chapter19/unmeasured}
+\section{Cumulative processor comparison}
+\label{sec:cpu_cumulative}
+\index{execution time!comparing processor designs}
+\index{throughput!measured IPC and estimated clock}
+
+Which machine finishes first? We measure RTL cycles on identical
+inputs and estimate the duration of one cycle for each design.
+Hardware multiplication changes the instruction stream, so we
+compare those cores on a separate image.
+
+\paragraph{One timing boundary.}
+All clocks here are \emph{mapped, pre-layout estimates}.
+Yosys 0.52 and ABC mapped each core, including its arrays, to
+ASAP7 RVT TT at 0.70\,V and $25\,^\circ$C. OpenSTA 3.1.0 used
+an ideal 1,000\,ps clock, 50\,ps input transitions, zero I/O delays
+and 2\,fF output loads. The worst setup slack $s_d$ in ps includes
+all constrained paths, even observation pins. Every design missed
+the target. The external scratchpad contributes no delay.
+Section~\ref{sec:asap7_paths} treats placement and routing separately.
+
+For $C_{di}$ measured cycles on design $d$ and image $i$ we obtain
+\[
+ T_d = 1{,}000-s_d\quad(\mathrm{ps}),\qquad
+ f_d = 10^6/T_d\quad(\mathrm{MHz}),\qquad
+ t_{di}=\frac{C_{di}}{f_d}\quad(\mu\mathrm{s}).
+\]
+Keep the unrounded slack. For CoreMark on the three-slot design,
+$813{,}483 \times 1{,}970.1144/10^6 = 1{,}602.65\,\mu$s.
+The one-slot reference takes $2{,}011.47\,\mu$s, so the speedup is
+$1.255\times$.
+
+\paragraph{Hardware multiply.}
+Each successful run of \texttt{dsp\_bench.bin} retired 804 instructions
+and stored 1,809. The one-step pipeline failed the test in
+Section~\ref{sec:one_step_check}. Its clock describes the faulty
+circuit and cannot establish an execution time.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Zmmul core & $W$ & $D$ & IPC & MHz & Cycles & $\mu$s & Rel. & Speedup \\
+\midrule
+\MultiplyRows
+\bottomrule
+\end{tabular}
+\caption{Zmmul DSP estimates relative to fetch/execute. $W$ gives
+issue width and $D$ counts stages. Split uses two multiplier stages.
+Relative time and speedup are reciprocals. Dashes mark failed results.}
+\label{tab:cumulative_zmmul}
+\end{table}
+
+\paragraph{Implementations without comparable runs.}
+Cache-event replay and register-file models cannot supply matched
+IPC, clock or execution time for these implementations.
+\begin{center}
+\small
+\begin{tabular}{@{}lrrlll@{}}
+\toprule
+Core & $W$ & $D$ & Configuration & IPC & MHz / time \\
+\midrule
+\UnmeasuredRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\clearpage
+\subsection{One pass through the 22 RV32I images}
+\label{sec:cumulative_rv32i}
+
+Each design ran Dhrystone 2.1, CoreMark 1.0, FIR and dot product
+together and all 19 Embench-IoT 1.0 programs. Each used one thread,
+software multiplication and a 4\,MiB direct memory with one data
+transfer per cycle. We verified image hashes, results and instruction
+counts through the first nonzero result store. The file
+\texttt{chapter19/execution.csv} lists times for every image.
+Each design retired 236,802,283 instructions.
+
+IPC is the geometric mean of 22 ratios $I_i/C_{di}$. Rate multiplies
+that mean by the same row's MHz to give millions of instructions per
+second. Time $t_d=\sum_i t_{di}$ counts each image once, so longer
+programs carry more weight. For reference $r$, relative time is
+$t_d/t_r$ and speedup $S=t_r/t_d$.
+
+Of the four in-order widths, three slots give the shortest total
+time. The fourth saves cycles but lengthens the period. Fetch/execute
+assumes both external memories respond in the same cycle at zero delay.
+
+\paragraph{Reading the configurations.}
+$D$ ends at writeback for SpecuNyte and QuadReorderNyte and at
+completion read for DeepNyte. Commit follows separately. ReorderNyte
+uses its four ROB slots as tags with variable residence time. Other
+windows have $32+\mathrm{ROB}$ physical names. Pair 32 and Quad 32
+hold ROB capacity fixed while varying width. Unified selects globally, Early redirects
+at execute, Combined does both and Balanced moves part of recovery
+to register read.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+RV32I core & $W$ & $D$ & ROB & IPC & MHz & Rate & ms & Rel. & $S$ \\
+\midrule
+\RiscvSuiteRows
+\bottomrule
+\end{tabular}
+\caption{Cumulative RV32I comparison. Geometric mean RTL IPC,
+mapped ASAP7 clocks over all paths and estimated time for one suite.
+In-order 1 is the reference. Dashes indicate inapplicable fields.}
+\label{tab:cumulative_rv32i}
+\end{table}
