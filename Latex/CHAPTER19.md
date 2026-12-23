@@ -1,7 +1,9 @@
-# Chapter 19 experiment record v1.9.0
+# Chapter 19 experiment record v1.10.0
 
 This revision records the RV32I measurements behind the cache, issue-width
-and scheduling sections. The [SMT experiment](#replay-simulnyte) adds a
+and scheduling sections. The [call experiment](#replay-the-d7-call-experiment)
+tests two implementation choices on unchanged executables.
+The [SMT experiment](#replay-simulnyte) adds a
 separate concurrent comparison. It leaves the teaching snapshot unchanged.
 The [final comparison](#reproduce-and-extend-the-final-processor-tables)
 combines measured cycles with mapped ASAP7 TT register-to-register
@@ -33,6 +35,7 @@ check of which instructions actually retire.
 | All trial fingerprints and reports | [cf96c53c486a8f6eac3fd42c0d21c43dc986346a](https://github.com/Ypologist/KryptoNyte/tree/cf96c53c486a8f6eac3fd42c0d21c43dc986346a) | Reporting revision of #68 |
 | SimulNyte and reference tests | [ac8ed3cf21798bf77bdd26d6871f969902bec94a](https://github.com/Ypologist/KryptoNyte/tree/ac8ed3cf21798bf77bdd26d6871f969902bec94a) | Pending [PR #69](https://github.com/Ypologist/KryptoNyte/pull/69), based on #68 |
 | SimulNyte measurements | [d24730626f61327635bdbbe1ccb16a15d9a96756](https://github.com/Ypologist/KryptoNyte/tree/d24730626f61327635bdbbe1ccb16a15d9a96756) | Pending [PR #70](https://github.com/Ypologist/KryptoNyte/pull/70), based on #69 |
+| D7 control-transfer fusion, F1 and F2 | [b4cf8f09a1acbdfcf9b0a52f549e44e23a4b69ed](https://github.com/Ypologist/KryptoNyte/tree/b4cf8f09a1acbdfcf9b0a52f549e44e23a4b69ed) | Pending [PR #71](https://github.com/Ypologist/KryptoNyte/pull/71), based on #68 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -350,6 +353,72 @@ per replayed event, so those results describe cycles per event.
 The four-stream data were checked against the archived records. They
 were not regenerated in the five-core run.
 
+## Replay the D7 call experiment
+
+Revision v1.10.0 adds [two call variants](04_19_4i_fusion.tex) to
+the single-thread results. Both branch directly from the
+[D7 control](https://github.com/Ypologist/KryptoNyte/tree/cf96c53c486a8f6eac3fd42c0d21c43dc986346a).
+Neither is part of the SMT machine. The [RV32I v2.1 control transfer
+discussion](https://docs.riscv.org/reference/isa/v20260120/unpriv/rv32.html)
+describes fusion opportunities with the same link register throughout.
+
+* [The original census](https://github.com/Ypologist/KryptoNyte/commit/c03723ea21b2b44f8a7f1f1029b06d9581918826)
+  scans linked words and dynamically adjacent retirement records.
+  The [22 rows](chapter19/calls/census.csv) cover 236,802,283 retirements.
+  Zero static and zero dynamic opportunities leave the fraction of
+  eligible pairs actually fused undefined. A direct JAL in a linked
+  file alone does not establish relaxation.
+* [F1](https://github.com/Ypologist/KryptoNyte/commit/9497fea949de216f2367c8c01881c8499ab81a5b)
+  prepares the call at dispatch and keeps the upper issue grant.
+  [F2](https://github.com/Ypologist/KryptoNyte/commit/bab6d4210f7e024e4c3ac6883a0a01338f4b6bfd)
+  splits target addition across reservation and rename. Both retain
+  the 32-slot window, 64 names, four banks and D7 memory and predictor.
+  See [the engineering record](https://github.com/Ypologist/KryptoNyte/blob/b4cf8f09a1acbdfcf9b0a52f549e44e23a4b69ed/physical_design/asap7/FUSION.md)
+  for the pipeline changes and full replay commands.
+* [FusionPrecisionSpec](https://github.com/Ypologist/KryptoNyte/blob/135ffda3d12060430cae7f12e077cece6c5cf15d/rtl/DeepNyte/rv32i/src/test/scala/scabook/riscv/FusionPrecisionSpec.scala)
+  supplies the aligned, misaligned, fetch-fault and shared-port traces.
+  From the proposed #71 checkout run
+  `(cd rtl/DeepNyte/rv32i && sbt 'testOnly *Fusion*PrecisionSpec')`.
+  Use the lines beginning with `CALL`. The first active clock is 1.
+  These checks do not cover asynchronous interrupts.
+* The [66 suite cases](chapter19/calls/suite.csv) retain image and
+  architectural digests and counters. [The 18 controls](chapter19/calls/controls.csv)
+  use three ELFs, two memory policies and three designs. Relaxation
+  off and on use the same Clang object and different linked images.
+  The dense example in the chapter uses zero extra waits. For the
+  first call compare the `no-relax.0.drain.trace` and
+  `no-relax.0.fusion2.trace` files in the call test output. Look at
+  PC offsets 0x2c, 0x30 and 0x0c. The small ELFs are excluded from
+  every suite aggregate.
+* [Timing](chapter19/calls/timing.csv) and [122 register groups](chapter19/calls/stages.csv)
+  record the synthesis identities, endpoints and limits. Clock-to-Q,
+  individual cells, setup and slack are printed to four decimal places
+  in ps. Use slack to compute periods. Summing rounded cells may
+  differ in the last digit. Both variants miss 666.667 ps.
+  The new completion write costs time even when no pair retires.
+
+Use a separate checkout at #71 and a fresh absolute `scratch` path
+for the linked engineering recipe. Leave the earlier `drain.json`
+in the main study untouched. The call runs add three fields to that
+record and reproduce all prior counters. From the book root compare
+the regenerated data and add just the two new report directories to
+the collection described below.
+
+~~~bash
+for file in Latex/chapter19/calls/*.csv; do
+  cmp "$file" "$scratch/tables/$(basename "$file")"
+done
+for model in fusion fusion2; do
+  ln -s "$scratch/mapped/$model" "$MAPPED/$model"
+done
+~~~
+
+[The table generator](chapter19/call_tables.py) verifies identities,
+counts, per-image metrics, path groups and exact control pairings.
+The cumulative tables now contain 43 configurations with 41 mappings,
+two unmeasured entries and 755 image cases. The original one-step
+multiply timeout remains the only incomplete case.
+
 ## Replay SimulNyte
 
 Revision v1.9.0 adds an [SMT teaching section](04_19_4h_smt.tex).
@@ -503,11 +572,11 @@ distribution before adopting a frequency.
 ### Read the numbers
 
 * The RV32I reference is `issue1`, the one-slot version of the width
-  study. The 32 designs each retired 236,802,283 instructions across
+  study. The 34 designs each retired 236,802,283 instructions across
   the same 22 images. Each run starts from reset and stops at the
   first nonzero mailbox store. Each of the five scalar designs was
   replayed twice. The 15 previously reported scalar counts reproduced.
-  Scalar runs check image identity, result and retire count. The 27
+  Scalar runs check image identity, result and retire count. The 29
   later designs also agree on a retirement digest per image.
 * Use `mapped_r2r_period_ps = 1000 - r2r_slack_ps` and
   `mapped_r2r_MHz = 10^6 / mapped_r2r_period_ps`. The fields
@@ -548,7 +617,7 @@ distribution before adopting a frequency.
 
 ### Compare each change with its baseline
 
-The [22 paired rows](chapter19/comparisons.csv) use the exact
+The [25 paired rows](chapter19/comparisons.csv) use the exact
 revisions in the Sources table. For the issue and recovery controls,
 compare `unified`, `early` and `combined` at #61 with `specu` at #58.
 Compare `balanced` at #63 with `combined` at #61. At #59 use `pair32`
@@ -559,8 +628,10 @@ The eighth and ninth rows pair `deep` with `retimed` and `issue1` with `staged`.
 The next twelve pairs compare neighboring trials and both selected
 variants against their respective controls. The first nine feed the
 earlier percentage table. The feedback section uses `trials.tex` for
-absolute values before and after each change. The last pair compares
-D7 with the one-hart SMT control on the same instruction stream.
+absolute values before and after each change. Pair 22 compares D7
+with the one-hart SMT control on the same instruction stream.
+The final three compare F1 with D7, F2 with D7 and F2 with F1.
+All three use the original 22 images. The call control is separate.
 
 These designs passed the 40 architectural comparisons against Spike
 at each memory latency, their directed tests and the 22-image retirement
@@ -831,8 +902,10 @@ a KryptoNyte checkout at `d24730626f61327635bdbbe1ccb16a15d9a96756`.
 and the ReorderNyte and speculative JSON files through `balanced.json`,
 plus `retimed.json`, `staged.json` and the ten feedback trial JSONs.
 `MAPPED` contains the 31 matching ASAP7 report directories from
-`study.sh` plus the verified `simul1` directory from the SMT experiment.
-Keep the six checked SMT files under `Latex/chapter19/smt`. Set `ASAP7_LIB` to the verified TT Liberty file and `LEF`
+`study.sh`, the verified `simul1` directory from the SMT experiment
+and `fusion` and `fusion2` from #71, 34 in total. Keep the six checked
+SMT files and the five call data files under `Latex/chapter19`.
+Set `ASAP7_LIB` to the verified TT Liberty file and `LEF`
 to `asap7sc7p5t_28_R_1x_220121a.lef`. Set `WORK` to a new empty scratch
 directory. Keep the original runs and generated files separate.
 
@@ -892,9 +965,14 @@ cmp "$WORK/records.json" "$here/records.json"
 The collector verifies port constraints, timing units, mapped netlist
 hashes, cell areas and path classes. It checks the scalar elaborations
 against their simulated RTL fingerprints, and the 31 earlier RV32I mappings
-against the public revision manifest. It also checks the new wrapper
-against the SMT fingerprint and requires D7 cycle equality. The seven additional netlists and
-their setup and hold reports also reproduced on a second mapping.
+against the public revision manifest. It checks the wrapper against
+the SMT fingerprint and both call designs against their RTL and netlist
+hashes. All three must match the cycles of D7 for each suite image.
+The seven hardware-multiply netlists and their setup and hold reports
+also reproduced on a second mapping.
+We separately replayed OpenSTA on the D7, F1 and F2 netlists. Both
+setup reports and the hold report matched byte for byte for each of
+the three cores. All five call CSVs also matched after regeneration.
 We repeated static timing analysis on the 25 original mapped netlists
 in fresh directories with the same OpenSTA script. Both setup reports
 and the hold reports matched the originals byte for byte. To repeat
