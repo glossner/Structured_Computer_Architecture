@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import call_tables
+import indexed_tables
 import smt_tables
 from statistics import geometric_mean
 
@@ -168,6 +169,7 @@ TRIALS = (
     ("drain", "fusion"),
     ("drain", "fusion2"),
     ("fusion", "fusion2"),
+    ("drain", "indexed"),
 )
 
 
@@ -268,6 +270,7 @@ def main():
     cases, totals = compute(profiles, records)
     pairs = list(paired_rows(records))
     outputs = {"calls.tex": call_tables.render(records, call_tables.read()),
+               "indexed.tex": indexed_tables.render(records, indexed_tables.read()),
                "smt.tex": smt_tables.render(records, smt_tables.read()),
                "comparisons.csv": csv_text(pairs), "changes.tex": changes_panel(pairs[:len(PAIRS)]),
                "trials.tex": trial_panel(totals, records),
