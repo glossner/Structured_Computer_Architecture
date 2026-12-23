@@ -1,12 +1,12 @@
-% Chapter 19, data revision 1.5.0
+% Chapter 19, data revision 1.6.0
 \subsection{Can we shorten recovery without adding a cycle?}
 \label{sec:balanced_recovery}
 \index{pipeline balancing!branch recovery}
 \index{reorder buffer!recovery mask}
 
-In the global route for \texttt{combined}, the longest path starts
-at bit 2 of an instruction in execute. It ends at bit 29 of physical
-register 8. Why should a branch instruction affect a register that it
+In the mapped \texttt{combined} core, the longest register path
+starts at bit 0 of the instruction in execute. It ends at bit 0 of
+physical register 1. Why should a branch affect a register that it
 does not write? A younger instruction may be about to write that
 register. A redirect must cancel the write before the clock edge.
 Otherwise, the wrong result could wake a consumer or corrupt a
@@ -95,55 +95,51 @@ cycles. The geometric mean IPC remained 0.658629.
 \begin{table}[htbp]
 \centering
 \small
-\setlength{\tabcolsep}{5pt}
-\begin{tabular}{@{}lrrrrr@{}}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-Build & Cells & Flops & Area ($\mu$m$^2$) & Placed (ps) & CTS (ps) \\
+Build & Cells & Flops & Area ($\mu$m$^2$) & Reg. (ps) & MHz & M inst/s \\
 \midrule
-\texttt{combined} & 142,135 & 11,766 & 12,188 & 5,413 & 5,430 \\
-\texttt{balanced} & 142,547 & 11,804 & 12,236 & 3,751 & 3,777 \\
+\texttt{combined} & 142,135 & 11,766 & 12,188 & 3,116.042 & 320.9 & 211.4 \\
+\texttt{balanced} & 142,547 & 11,804 & 12,236 & 1,775.002 & 563.4 & 371.1 \\
 \bottomrule
 \end{tabular}
-
-\medskip
-\begin{tabular}{@{}llrrrr@{}}
-\toprule
-Stage & Build & Period (ps) & MHz & M inst/s & Area ($\mu$m$^2$) \\
-\midrule
-Mapped & \texttt{combined} & 3,116.042 & 320.9 & 211.4 & 12,188 \\
-       & \texttt{balanced} & 1,775.002 & 563.4 & 371.1 & 12,236 \\
-Global & \texttt{combined} & 5,743.919 & 174.1 & 114.7 & 12,946 \\
-       & \texttt{balanced} & 3,942.631 & 253.6 & 167.1 & 12,971 \\
-\bottomrule
-\end{tabular}
-\caption{Balancing the two-wide recovery path with the same ASAP7
-constraints. The upper table gives mapped cell counts and area,
-then setup periods after placement and clock-tree synthesis.
-The lower table uses each stage's cell area and all-path period.
-Rates combine simulated IPC with estimated clock frequency.}
+\caption{The same two-wide pipeline before and after moving recovery
+work to register read. Mapped ASAP7 TT register paths set the estimated
+clocks. Including the ports gives the same periods for this pair.}
 \label{tab:balance_cost}
 \end{table}
 
 \paragraph{Where did the limiting path go?}
-After mapping, the longest path starts at the ROB head and ends
-at a physical register. The estimated instruction rate rises 75.55\%
-for 0.39\% additional cell area. After global routing, the longest
-path starts at the lane-zero completion read address and ends at
-bit 0 of physical register 11. The worst paths into control,
-rename, issue/read and writeback now require 2,962, 3,130, 3,523
-and 3,943\,ps, respectively. Their common starting point suggests
-examining how completion and fault information reaches each write
-enable before adding another stage.
+The new path starts at ROB head bit 0 and ends at bit 8 of
+physical register 7. The original execute-stage decision no longer
+sets the period. With only 0.39\% more cell area, the geometric
+mean rate rises 75.55\%. The 22 images now take an estimated
+648.81\,ms instead of 1,138.99\,ms. The unchanged cycle counts
+let us attribute the entire time difference to the shorter period.
 
-The global rate estimate rises 45.69\% for 0.19\% additional cell
-area. At 167.1 million instructions per second, the new design
-still trails \texttt{unified} at 173.8. Faster recovery in cycles
-does not guarantee faster completion in seconds.
+\input{chapter19/changes}
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Baseline & Variant & IPC & Clock & Area & Rate & Time \\
+\midrule
+\ChangeRows
+\bottomrule
+\end{tabular}
+\caption{Percent change relative to the named baseline on the same
+22 images. Clock uses mapped ASAP7 TT register paths. Area sums
+cell footprints. Rate uses geometric mean IPC. Time sums execution
+times, so a negative entry means earlier completion.}
+\label{tab:asap7_changes}
+\end{table}
 
-The global router reported no overflow. Repeating global routing from
-the saved clock trees reproduced the guides and timing. Yet the
-balanced design misses the 1,000\,ps setup constraint by 2,943\,ps.
-The minimum slack from reset is $-6.553$\,ps and internal hold slack
-is $+55.555$\,ps. Slew violations rose from 346 to 385.
-Neither design in this pair has a detailed route with extracted
-parasitics. These periods remain estimates.
+Which comparison answers the design question?
+Table~\ref{tab:asap7_changes} isolates the balancing change by
+using \texttt{combined} as its baseline. Starting instead from
+\texttt{specu} also changes issue selection and redirect timing.
+The simpler \texttt{unified} design still finishes this suite in
+638.29\,ms. Its shorter period outweighs the extra cycles it needs.

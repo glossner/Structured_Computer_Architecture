@@ -388,27 +388,27 @@ these counters.
 \subsection{Can a faster clock repay the refill cost?}
 \label{sec:window_map}
 
-For an equal instruction count, execution time is proportional to
-$1/(\mathrm{IPC}\,f)$. With $f$ in MHz, the product gives millions of
-instructions per second. IPC comes from RTL simulation. Before
-synthesizing any logic, compute the break-even frequency ratio
-for DeepNyte relative to \texttt{quad32}:
+On one image, time equals retired instructions divided by
+$\mathrm{IPC}\,f$. Across all 22 images, the geometric mean IPC
+times $f$ gives a geometric mean rate. Before mapping the logic,
+find the clock ratio that lets DeepNyte match the mean rate of
+\texttt{quad32}.
 \[
   \frac{f_{\rm deep}}{f_{\rm quad32}}
      = \frac{0.6408}{0.5844} \simeq 1.097 .
 \]
-We need about 9.7\% more clock cycles per second to offset the lost
-instructions per cycle. Which path must improve by this much?
-An external observation pin limits the first build in the ASAP7 mapping.
-Section~\ref{sec:asap7_paths} compares the internal paths with the
-full interface at two stages of implementation.
+The mean rate requires a 9.7\% clock increase. For the elapsed
+time of one pass through the suite the break-even ratio is instead
+$420{,}067{,}081/384{,}261{,}029 \simeq 1.093$ from the cycle totals.
+Section~\ref{sec:asap7_paths} checks both predictions with clocked
+register paths. It also examines a slower path to an observation pin.
 
 Increasing the window is a different trade-off. In the four-wide
 core, doubling the ROB from 32 to 64 entries also increases the
 physical register file from 64 to 96 names. Mean IPC rose by about
 0.4\%. In the matched mapping, cell area grew from 20,277 to
-34,879\,$\mu$m$^2$ and the rate estimate fell from 208.7 to
-156.2 million instructions per second. We have no global route for
+34,879\,$\mu$m$^2$ and the internal rate estimate fell from 231.7 to
+169.6 million instructions per second. We have no global route for
 the larger window.
 
 All five builds also passed the 40 architectural ELFs described above

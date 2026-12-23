@@ -1,9 +1,12 @@
-# Chapter 19 experiment record v1.5.0
+# Chapter 19 experiment record v1.6.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. It leaves the teaching snapshot unchanged.
 The [final comparison](#reproduce-and-extend-the-final-processor-tables)
-links every measured cycle count to a mapped ASAP7 setup period.
+combines measured cycles with mapped ASAP7 TT register-to-register
+setup periods. The [path data](chapter19/timing.csv) also identify
+the worst paths including I/O. [Paired comparisons](chapter19/comparisons.csv)
+give each change relative to its own baseline.
 
 ## Sources
 
@@ -233,7 +236,7 @@ files for each core. Use a separate scratch directory for all outputs.
    50 ps nonclock input transitions, zero I/O delays and 2 fF output
    loads are in `core.sdc`. Core arrays map to flip-flops and logic.
    The external scratchpads do not contribute timing arcs or area.
-3. Run `route.sh` with the matching public ORFS ASAP7 platform at
+3. For the separate illustration of wire and clock effects, run `route.sh` with the matching public ORFS ASAP7 platform at
    `df44b09f7fa26c05714b9670d860253315c9145d` and OpenROAD
    `26Q2-1164-g08f67ee5ec`. Use `physical.py` for the placement,
    clock-tree, global and available extracted rows. The control plot
@@ -246,7 +249,8 @@ files for each core. Use a separate scratch directory for all outputs.
 Each mapped netlist reproduced byte for byte. The 12 physical comparisons
 also reproduced the global guides and slack pairs. The 22-image IPCs
 come from the same RTL measurements as the preceding sections.
-Multiplying by a reciprocal setup period produces a rate estimate.
+Use internal setup paths for the comparative clocks. The physical
+examples show how wire loads and clock insertion change these paths.
 The reported setup and electrical violations preclude a closure claim.
 
 
@@ -280,7 +284,11 @@ For a fresh study set `BALANCED` to the absolute path of
 `report.py` to check every benchmark field. Compare `combined` and `balanced`
 with `GLOBAL_ONLY=1 THREADS=2`. The original 18 mapped rows are unchanged.
 Replaying both global routes from CTS reproduced the guides and timing.
-The balanced estimate uses 3,942.631 ps including I/O, with −6.553 ps
+For `combined` and `balanced` the primary internal periods are
+3,116.0417 and 1,775.0016 ps. In both builds these also equal the worst
+mapped periods including ports. The estimated total for one pass falls
+from 1,138.99 to 648.81 ms with 38 additional flip-flops. The separate
+balanced global estimate is 3,942.631 ps including I/O, with −6.553 ps
 minimum slack from reset, +55.555 ps internal hold and 385 slew failures.
 Detailed routing and extracted parasitics remain limited to the forwarded
 scalar design and the two-slot in-order design.
@@ -346,6 +354,38 @@ python3 -B Latex/chapter19/summary.py --check
 python3 -B -m unittest discover -s Latex/chapter19 -v
 ```
 
+### Choose the comparison boundary
+
+Use Yosys 0.52 and ABC with the fixed `core.abc` mapping and OpenSTA
+3.1.0 with `core.sdc` at ASAP7 RVT typical–typical, 0.70 V and 25 °C.
+The clock is ideal. Nonclock inputs have 50 ps transitions. Both I/O
+delays are zero. Each output has a 2 fF load. The netlist includes
+standard-cell arrays. It excludes external memory and wire RC.
+The 1,000 ps period provides a common reference for setup slack.
+All 25 netlists have negative setup slack at that test point.
+
+The [public STA script](https://github.com/Ypologist/KryptoNyte/blob/0d9c8ed47efcd3dd569a5c15def31fdcacfe028f/physical_design/asap7/mapped.tcl)
+writes two reports on the same constrained netlist.
+
+| Source | Boundary | Use |
+|---|---|---|
+| `r2r.rpt` | `report_checks -from [all_registers] -to [all_registers] -path_delay max` | Primary period, MHz, rate, elapsed time and all normalization |
+| `overall.rpt` | `report_checks -path_delay max` including inputs and outputs | Interface diagnostic, with its own start and end pins |
+
+The source revision's `report.py` also exports `proxy_MHz` and
+`proxy_MIPS` using the full interface. The textbook collector reads
+`r2r` and `overall` separately and never uses those proxy fields in its
+arithmetic. The [earlier all-path dataset](https://github.com/glossner/Structured_Computer_Architecture/tree/5f3130a201a6dd1dfd53a09f0d1c3771a631e9fa/Latex/chapter19)
+remains available for comparison. The RTL, netlists, input hashes,
+cycle counts and validation outcomes did not change.
+
+Five builds have stricter interface limits. Instruction inputs drive
+the worst setup paths on `fe` and `zfe`. Allocation event bit 2 is
+the limiting output on `pair32`, `quad32` and `quad64`. The printed
+equals sign means the two periods coincide. A system using these ports
+must account for the interface paths, external memory and clock
+distribution before adopting a frequency.
+
 ### Read the numbers
 
 * The RV32I reference is `issue1`, the one-slot version of the width
@@ -355,15 +395,12 @@ python3 -B -m unittest discover -s Latex/chapter19 -v
   replayed twice. The 15 previously reported scalar counts reproduced.
   Scalar runs check image identity, result and retire count. The 14
   width and window designs also agree on a retirement digest per image.
-* Use the worst **all-path mapped setup slack** in ps at the single
-  ASAP7 corner above. This includes I/O and debug paths. Arrays are
-  standard cells. The 4 MiB direct scratchpad is external with zero
-  modeled delay. Fetch/execute is particularly sensitive to this
-  assumption. The placement, global routing and extracted results in
-  the physical design section are separate comparisons. No clock in
-  these final tables demonstrates timing closure.
-* Period in ps is `1000 - slack_ps`. MHz is `10^6 / period_ps`.
-  For one image, `time_us = cycles * period_ps / 10^6`. The reported
+* Use `mapped_r2r_period_ps = 1000 - r2r_slack_ps` and
+  `mapped_r2r_MHz = 10^6 / mapped_r2r_period_ps`. The fields
+  `mapped_all_period_ps` and `mapped_all_MHz` appear alongside them
+  for diagnosis. Placement, global routing and extracted results stay
+  in the physical design section. No clock implies timing closure.
+  For one image, `time_us = cycles * mapped_r2r_period_ps / 10^6`. The reported
   `total_ms` sums each time once and divides by 1,000. Use unrounded
   periods throughout. Divide each total by the reference total to
   normalize time. Invert for speedup. Weighting each image equally
@@ -384,6 +421,28 @@ python3 -B -m unittest discover -s Latex/chapter19 -v
   evidence. Their rows have no performance values. Cache-event models,
   alternate register-file estimates and hypothetical stage counts do not
   supply measurements for those rows.
+
+### Compare each change with its baseline
+
+The [seven paired rows](chapter19/comparisons.csv) use the exact
+revisions in the Sources table. For the issue and recovery controls,
+compare `unified`, `early` and `combined` at #61 with `specu` at #58.
+Compare `balanced` at #63 with `combined` at #61. At #59 use `pair32`
+to isolate width and `quad32` to study window size. Use `quad32`
+at #59 for the equally wide, equally sized window in `deep` at #60.
+
+These designs passed the 40 architectural comparisons against Spike
+at each memory latency, their directed tests and the 22-image retirement
+checks described above. The recovery change additionally reproduced
+all counters and digests in both runs. The timing replay reuses these
+verified runs. It changes no pipeline state or hardware parameters.
+
+Each percent column is 100 times the ratio of variant to baseline
+minus 100. Rate uses geometric mean IPC times internal MHz. For
+`total_speedup`, divide the baseline sum of times by the variant sum.
+For `quad32` to `deep` the estimated mean rate rises 61.25% and
+estimated suite time falls 38.17% (1.6175× speedup).
+The two statistics give different weights to the long images.
 
 ### Recreate the portable record
 
@@ -452,6 +511,32 @@ hashes, cell areas and path classes. It checks the scalar elaborations
 against their simulated RTL fingerprints, and the 19 RV32I mappings
 against the public revision manifest. The six additional netlists and
 their setup and hold reports also reproduced on a second mapping.
+We repeated static timing analysis on all 25 unchanged mapped netlists
+in fresh directories with the same OpenSTA script. Both setup reports
+and the hold reports matched the originals byte for byte. To repeat
+this analysis without remapping, use a new empty `REPLAY` directory.
+
+```sh
+for src in "$MAPPED"/* "$ASAP7_OUT"/*
+do
+  test -f "$src/netlist.sha256" || continue
+  dst="$REPLAY/$(basename "$src")"
+  mkdir "$dst"
+  for input in netlist.v names.v dff.il top map.log netlist.sha256 rtl.sha256
+  do
+    cp "$src/$input" "$dst/"
+  done
+  "$pd/sta.sh" "$dst"
+  for report in r2r overall hold
+  do
+    cmp "$src/$report.rpt" "$dst/$report.rpt"
+  done
+done
+python3 -B "$here/collect.py" --code "$K" --study "$STUDY" \
+  --scalars "$WORK/scalars" --mapped "$REPLAY" --zmap "$REPLAY" \
+  --liberty "$ASAP7_LIB" --lef "$LEF" --out "$REPLAY/records.json"
+cmp "$REPLAY/records.json" "$here/records.json"
+```
 
 ### Add a design
 
@@ -464,7 +549,10 @@ their setup and hold reports also reproduced on a second mapping.
    Other interfaces may need a replay adapter. For a new input set or
    flow, use a separate comparison. Use `unmeasured` with an empty suite
    while the evidence is incomplete.
-3. Recollect and review `records.json`. Run `python3 -B Latex/chapter19/summary.py`
+3. For an optimization, add the two IDs to `PAIRS` in `summary.py`.
+   Check the relevant correctness gates and document exactly what the
+   variant changes. Keep physical pilots separate from this table.
+4. Recollect and review `records.json`. Run `python3 -B Latex/chapter19/summary.py`
    to refresh all CSV and TeX outputs. Run the checks above, rebuild the
    book and inspect the last pages. Keep the RV32I table last.
 
