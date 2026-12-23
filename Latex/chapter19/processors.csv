@@ -1,0 +1,28 @@
+suite,id,label,width,stages,rob,prf,source,configuration
+rv32i,fe,Fetch/execute,1,1,,,scalar,Single cycle
+rv32i,nofwd,No forwarding,1,4,,,scalar,Interlock only
+rv32i,pipe,Forwarding,1,4,,,scalar,Bypass
+rv32i,btfn,BTFN,1,4,,,scalar,Static prediction
+rv32i,gshare,Gshare,1,4,,,scalar,Dynamic prediction
+rv32i,issue1,In-order 1,1,4,,,width,Fall-through
+rv32i,issue2,DuoIssueNyte,2,4,,,width,Fall-through
+rv32i,issue3,In-order 3,3,4,,,width,Fall-through
+rv32i,issue4,In-order 4,4,4,,,width,Fall-through
+rv32i,reorder,ReorderNyte,1,,4,,window,Head-only memory
+rv32i,specu,SpecuNyte,2,8,16,48,window,Banked / commit
+rv32i,unified,Unified,2,8,16,48,window,Global / commit
+rv32i,early,Early,2,8,16,48,window,Banked / execute
+rv32i,combined,Combined,2,8,16,48,window,Global / execute
+rv32i,balanced,Balanced,2,8,16,48,window,Global / balanced recovery
+rv32i,pair32,Pair 32,2,8,32,64,window,Two-bank control
+rv32i,quad32,Quad 32,4,8,32,64,window,Four banks
+rv32i,quad64,Quad 64,4,8,64,96,window,Four banks
+rv32i,deep,DeepNyte,4,10,32,64,window,Four banks / deeper
+zmmul,zfe,Fetch/execute,1,1,,,scalar,Single cycle
+zmmul,znofwd,Split no forwarding,1,4,,,scalar,Split without bypass
+zmmul,zmul,One-step multiply,1,4,,,scalar,Single-step with bypass
+zmmul,zpipe,Split with bypass,1,4,,,scalar,Split with bypass
+zmmul,zbtfn,Split with BTFN,1,4,,,scalar,Split / static prediction
+zmmul,zgshare,Split with Gshare,1,4,,,scalar,Split / dynamic prediction
+,cached,RiscvCachedPipelined,1,4,,,unmeasured,Separate caches
+,barrel,RiscvBarrel4T,1,4,,,unmeasured,Four threads
