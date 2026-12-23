@@ -1,0 +1,110 @@
+\subsubsection{Instruction fusion and the cost of a pair}
+\label{sec:instruction_fusion}
+\index{instruction fusion}
+\index{macro-op fusion}
+\index{micro-op fusion}
+
+Suppose an array index already holds a byte offset. A compiler might
+emit the following two RV32I instructions to read an element.
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\texttt{add x4,x1,x2} & Form the address in \texttt{x4}.\\
+\texttt{lw x4,0(x4)} & Read the word and replace the address.\\
+\end{tabular}
+\end{center}
+The load needs the sum. Must it compete for an arithmetic pipeline
+to add zero? A processor can recognize this dependence and send the
+sum directly to the memory path. The trick saves an issue slot while
+preserving both instructions. As in compounding
+(Section~\ref{sec:scism}), it pays to ask which resource the grouping
+actually saves.
+
+\paragraph{Count at a particular boundary.}
+An \emph{ISA instruction} specifies an architectural state transition.
+The implementation chooses how to represent that transition internally.
+In \emph{macro-op fusion}, two or more ISA instructions share an
+internal operation at some stage. A \emph{micro-operation} is a unit
+of work inside the processor, such as address generation. In
+\emph{micro-op fusion}, components of one instruction can travel
+together through part of the pipeline. Terminology varies. Always
+specify what the decoder produces, what the scheduler issues and
+what retirement records.
+
+For example, \citet[Vol.~2, pp.~2-4--2-5]{intel2024optimizationv2} describes eligible
+x86 compare or test instructions paired with conditional jumps.
+An x86 arithmetic instruction with a memory operand presents a
+different opportunity. One encoding can still require an address,
+a memory read and an arithmetic result. A combined queue entry
+need not save a memory port or an ALU operation.
+In Arm's Cortex-A78 description, \citet{risson2020a78} also identifies instruction fusion.
+That observation alone gives neither the number of issue grants
+nor the latency of a particular instruction. Counting mnemonics
+across ISAs cannot settle the hardware comparison.
+
+RV32I already expresses a conditional comparison and branch in
+one instruction. For a longer reach,
+RV32I v2.1 \citep[Control Transfer Instructions]{rv32i20260120} describes the opportunity
+to fuse \texttt{lui} or \texttt{auipc} with \texttt{jalr} when
+the first destination, base and link are the same link register
+(\texttt{x1} or \texttt{x5}). A core may execute the pair separately.
+The M extension \cite{rvm20260120} likewise describes sharing work
+for high and low products (\texttt{mulh}, \texttt{mul}) or for quotient
+and remainder (\texttt{div}, \texttt{rem}). The recommended sequences keep source
+order and keep the first destination distinct from both inputs.
+Those examples lie outside the base RV32I experiment.
+
+\paragraph{Give the scheduler a choice.}
+Suppose an independent \texttt{xor} can legally move within a basic
+block. The following alternatives give the same final register
+values on the successful path.
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Separate producer and consumer & Keep the pair together\\
+\midrule
+\texttt{add x4,x1,x2} & \texttt{xor x9,x7,x8}\\
+\texttt{xor x9,x7,x8} & \texttt{add x4,x1,x2}\\
+\texttt{lw x4,0(x4)} & \texttt{lw x4,0(x4)}\\
+\bottomrule
+\end{tabular}
+\end{center}
+The first schedule can fill an otherwise idle cycle on an in-order
+machine. The second gives a matching decoder an opportunity, subject
+to packet boundaries. A compiler must respect dependences, observable
+effects and exception ordering. It can then weigh the benefit of
+adjacency against latency hiding and register pressure.
+
+The LLVM 21.1.8 RISC-V pattern definitions \cite{llvm2118fusion} include tuning choices for
+\texttt{lui} plus \texttt{addi} and \texttt{auipc} plus \texttt{addi}.
+Check widths before borrowing patterns. For example, the indexed
+load rule using \texttt{ld} concerns a 64-bit load. A definition
+alone tells us neither which tuning options were enabled nor which
+pairs survived linking. Count the final program on its actual input.
+
+\paragraph{Estimate the opportunity, then measure the cost.}
+Let $I$ be the number of original instructions retired, $E$ the
+number of eligible adjacent pairs and $F$ the number actually fused.
+For $E>0$, $F/E$ measures the fraction of candidates captured.
+If each disjoint pair saves one operation, the count becomes $I-F$. A hot loop can make one site worth more than
+many cold sites. Even a large $F/I$ may have little effect if another
+resource sets the pace. Check the time ratio
+$(C_{\rm new}/C_{\rm old})(T_{\rm new}/T_{\rm old})$ with measured
+cycles $C$ and matched clock periods $T$. Account for comparators,
+extra state, selection delay and wiring.
+
+\citet[Section~VI and Table~IV]{celio2016fusion} estimated a potential
+5.4\% average reduction in effective operations for RV64G and
+RV64GC on SPECint2006. Their data idioms included opportunities
+for compiler scheduling. The percentage counts potential work
+saved in that study. It predicts neither speedup nor the frequency
+of RV32I calls. Chapter~19 uses a separate set of 22 programs.
+
+\paragraph{Where can an exception occur?}
+Return to the opening example. If the load faults, \texttt{x4}
+must still hold the computed address. Keeping the first result
+and both PCs allows the ROB (Section~\ref{sec:rob}) to retire a
+precise prefix. A design that discards intermediate state would
+need another way to reconstruct it, such as safe unfused replay.
+Compare the failing jump in Table~\ref{tab:fusion_fault} with the
+failing load in Table~\ref{tab:index_fault}. Sections~\ref{sec:call_fusion}
+and~\ref{sec:index_fusion} measure what each design saves.

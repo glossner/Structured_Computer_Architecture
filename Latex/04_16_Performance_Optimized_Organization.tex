@@ -1212,28 +1212,16 @@ The foundational insight of SCISM is to shift dependency analysis and grouping f
 The SCISM architecture achieves over $90\%$ of the performance of an idealized dual-issue superscalar machine while preserving the simple, high-frequency clock cycle and minimal control logic of a scalar pipeline \cite{vassiliadis1994scism}.
 
 
+\input{04_16_fusion}
+
 \subsubsection{Modern Frontiers in Superscalar Dispatch and Execution}\label{sec:modern_superscalar_frontiers}
-\index{macro-op fusion!instruction decoding optimization}
-\index{micro-op fusion!reorder buffer optimization}
 \index{zero-cycle move elimination!register renaming optimization}
 \index{physical register file (PRF)!unified register architecture}
 \index{memory disambiguation!speculative store-to-load forwarding}
 
-Modern high-performance cores (such as the Intel Core microarchitecture \cite{gochman2006intel}, AMD Zen \cite{singh2017zen, suggs2020zen2}, Berkeley BOOM \cite{celio2018boom}, and XiangShan \cite{xiangshan2022micro}) incorporate four advanced techniques that push superscalar execution far beyond the classic Tomasulo and ROB models:
+Modern high-performance cores (such as the Intel Core microarchitecture \cite{gochman2006intel}, AMD Zen \cite{singh2017zen, suggs2020zen2}, Berkeley BOOM \cite{celio2018boom}, and XiangShan \cite{xiangshan2022micro}) differ in how they deploy the following three techniques.
 
-\paragraph{1. Macro-Op and Micro-Op Fusion}
-First deployed commercially in the Intel Core microarchitecture \cite{gochman2006intel} and now pervasive across x86, ARM, and RISC-V processors, \textit{instruction fusion} represents the direct modern commercial evolution of SCISM's compounding principle:
-\begin{itemize}
-    \item \textbf{Macro-Op Fusion}: During the instruction decode stage, hardware logic inspects adjacent architectural instructions and merges compatible pairs into a single internal micro-operation ($\mu$op):
-    \begin{itemize}
-        \item \textit{In x86}: A comparison or test instruction (\texttt{CMP} or \texttt{TEST}) followed by a conditional branch (\texttt{Jcc}) is fused into a single compare-and-branch $\mu$op that is renamed, queued, and executed as a single entity, saving decode bandwidth and ROB entries.
-       
-        \item \textit{In RISC-V}: Common two-instruction sequences are fused by the decoder into single micro-ops. For example, \texttt{lui} (Load Upper Immediate) followed by \texttt{addi} is fused into a single 32-bit constant generation $\mu$op; \texttt{auipc} followed by \texttt{jalr} is fused into a single direct function call; and address calculations followed by memory operations are fused into single indexed load/store operations.
-    \end{itemize}
-    \item \textbf{Micro-Op Fusion}: Merges two sub-operations of a single complex instruction (such as a memory load fused with an ALU arithmetic operation, or a store-address fused with store-data) into a single entry within the Reorder Buffer and issue queue. The fused $\mu$op occupies only a single slot in the ROB, expanding effective ROB capacity and issue bandwidth by $20\%\text{--}30\%$, and splits into separate execution components only at the functional unit issue ports.
-\end{itemize}
-
-\paragraph{2. Zero-Cycle Move Elimination (Zero-Latency Register Renaming)}
+\paragraph{1. Zero-Cycle Move Elimination (Zero-Latency Register Renaming)}
 In classic superscalar execution, register-to-register copy instructions (such as \texttt{mov r1, r2} in x86, or \texttt{add x1, x2, x0} in RISC-V) allocate a reservation station slot, wait for operand availability, occupy an integer ALU for one clock cycle, and broadcast their result over the Common Data Bus.
 
 To eliminate this waste, modern processors implement \textbf{Zero-Cycle Move Elimination} in the register renaming stage \cite{jourdan1999extended}:
@@ -1243,7 +1231,7 @@ To eliminate this waste, modern processors implement \textbf{Zero-Cycle Move Eli
     \item \textbf{Hardware Impact}: The move instruction never enters the reservation stations, consumes zero ALU execution cycles, burns zero dynamic switching power on the execution buses, and has an effective latency of zero cycles.
 \end{itemize}
 
-\paragraph{3. Decoupled Physical Register File (PRF) Architecture vs. Data-Carrying ROB}
+\paragraph{2. Decoupled Physical Register File (PRF) Architecture vs. Data-Carrying ROB}
 An architectural transition occurred between early out-of-order processors of the 1990s and modern processors:
 \begin{itemize}
     \item \textbf{Data-Carrying ROB (Classic Intel P6 / Pentium Pro \cite{papworth1996tuning})}: In the classic Tomasulo + ROB scheme, speculative arithmetic results are written over the CDB directly into storage fields inside the Reorder Buffer entries. When instructions commit, the values are copied from the ROB into the separate Architectural Register File (ARF). Because each ROB entry must physically house wide 32-bit or 64-bit data registers and multi-ported forwarding multiplexers, the wiring capacitance and power dissipation scale rapidly, capping practical ROB capacities to $32\text{--}40$ entries.
@@ -1260,7 +1248,7 @@ An architectural transition occurred between early out-of-order processors of th
 \end{itemize}
 This data-decoupled PRF architecture is what enables modern out-of-order instruction windows to scale to massive dimensions: 512 entries in Intel Golden Cove, 320--448 entries in AMD Zen 4/5 \cite{suggs2020zen2}, and over 630 entries in Apple Silicon, allowing the processor to look ahead across hundreds of instructions to expose latent ILP and hide long-latency memory cache misses.
 
-\paragraph{4. Dynamic Memory Disambiguation and Speculative Store-to-Load Forwarding}
+\paragraph{3. Dynamic Memory Disambiguation and Speculative Store-to-Load Forwarding}
 Because memory addresses are computed dynamically at runtime by Address Generation Units (AGUs), the processor cannot determine whether a memory load instruction conflicts with an older, pending store instruction at decode time. Modern processors manage memory dependencies through \textit{Load and Store Queues (LSQ)}:
 \begin{itemize}
     \item \textbf{Store-to-Load Forwarding}: If a younger load requires data from an older store whose address has already been computed and matches, the data is forwarded directly from the Store Queue entry to the load without waiting for an L1 cache access.
