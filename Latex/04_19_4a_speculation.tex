@@ -163,12 +163,14 @@ The eight intervening cycles, 28 through 35, retire nothing.
 \index{pipeline!branch recovery}
 
 A useful way to choose a pipeline boundary is to trace the logic
-between two registers. Mapping the four-wide, 32-entry core to Nangate45 revealed
-two candidates. With the standard optimization script, the longest
-path began at the completion-array read address and ended at the fetch
-PC. The core had to read results, find the retiring prefix and choose
-a new PC. With a second mapping script, the free-list logic dominated.
-Each of four priority encoders depended on the preceding choice.
+between two registers. Start with the four-wide, 32-entry core.
+A packet can request four new physical names. Each successive
+priority encoder depends on the choice just made. A second long
+chain reads the completion table, finds the retiring prefix and
+chooses the next PC. The matched ASAP7 measurements in
+Section~\ref{sec:asap7_paths} identify the rename map as the
+limiting internal destination before placement. With global wire loads
+a completion read controls the longest register-to-register path.
 
 DeepNyte makes two changes. First, two parallel scans find the first
 two free names from each end of the bitmap. The allocator requires
@@ -388,80 +390,26 @@ these counters.
 
 For an equal instruction count, execution time is proportional to
 $1/(\mathrm{IPC}\,f)$. With $f$ in MHz, the product gives millions of
-instructions per second. IPC comes from RTL simulation. We estimate
-$f$ by mapping the core to typical Nangate45 cells and examining the
-longest constrained setup path. Every design in
-Table~\ref{tab:window_ppa} uses the same fixed ABC mapping script.
-Internal arrays use registers and gates. The data and instruction
-scratchpads, routed wires and clock tree are outside the model.
+instructions per second. IPC comes from RTL simulation. Before
+synthesizing any logic, compute the break-even frequency ratio
+for DeepNyte relative to \texttt{quad32}:
+\[
+  \frac{f_{\rm deep}}{f_{\rm quad32}}
+     = \frac{0.6408}{0.5844} \simeq 1.097 .
+\]
+We need about 9.7\% more clock cycles per second to offset the lost
+instructions per cycle. Which path must improve by this much?
+An external observation pin limits the first build in the ASAP7 mapping.
+Section~\ref{sec:asap7_paths} compares the internal paths with the
+full interface at two stages of implementation.
 
-\begin{table}[htbp]
-\centering
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lrrrrrr@{}}
-\toprule
-Build & Cells & Area ($\mu$m$^2$) & Reg. (ns) & All (ns) & MHz & M inst/s \\
-\midrule
-\texttt{specu} & 60,114 & 121,033 & 2.4809 & 2.9858 & 334.9 & 199.3 \\
-\texttt{pair32} & 92,410 & 195,052 & 2.9833 & 3.5663 & 280.4 & 169.1 \\
-\texttt{quad32} & 125,079 & 247,478 & 5.5788 & 6.1621 & 162.3 & 104.0 \\
-\texttt{quad64} & 206,847 & 425,183 & 8.1883 & 8.8707 & 112.7 & 72.5 \\
-\texttt{deep} & 134,792 & 274,038 & 2.3098 & 2.3098 & 432.9 & 253.0 \\
-\bottomrule
-\end{tabular}
-\caption{Nangate45 (45\,nm) estimates before layout. Reg. covers register-to-register setup. All includes constrained input and output paths. Frequency uses $1000/T_{\rm all}$ with $T_{\rm all}$ in ns. Throughput uses measured geometric mean IPC.}\label{tab:window_ppa}
-\end{table}
-
-To tie \texttt{quad32}, DeepNyte needs a frequency ratio of
-\(0.6408/0.5844\simeq 1.097\).
-With the fixed script, DeepNyte's estimated throughput exceeded
-that of \texttt{quad32} by 143.3\%, at a cost of 10.7\% more cell area.
-The allocation counter is an output on the longest path of
-\texttt{quad32} in this mapping. Even if we consider only register
-endpoints, the estimate changes from 5.5788 to 2.3098~ns.
-
-\paragraph{How sensitive is the answer to the mapper?}
-Table~\ref{tab:window_default} repeats the experiment using the
-longer default optimization sequence. The processor designs, cell
-library, timing constraints and measured IPCs stay the same.
-
-\begin{table}[htbp]
-\centering
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lrrrrrr@{}}
-\toprule
-Build & Cells & Area ($\mu$m$^2$) & Reg. (ns) & All (ns) & MHz & M inst/s \\
-\midrule
-\texttt{specu} & 59,491 & 108,022 & 2.9591 & 2.9591 & 337.9 & 201.1 \\
-\texttt{pair32} & 94,494 & 175,049 & 3.2538 & 3.2538 & 307.3 & 185.3 \\
-\texttt{quad32} & 125,883 & 218,307 & 3.9231 & 3.9231 & 254.9 & 163.3 \\
-\texttt{quad64} & 211,204 & 372,936 & 4.1312 & 4.1528 & 240.8 & 154.9 \\
-\texttt{deep} & 131,082 & 236,459 & 2.8745 & 2.8745 & 347.9 & 203.3 \\
-\bottomrule
-\end{tabular}
-\caption{Nangate45 (45\,nm) estimates with the default ABC sequence before layout. Columns match Table~\ref{tab:window_ppa}. The longest \texttt{quad64} path ends at the instruction output of retirement lane~3.}
-\label{tab:window_default}
-\end{table}
-
-Consider the two four-wide windows first. Enlarging the ROB from
-32 to 64 entries also increases the physical register file from 64 to
-96 names. Mean IPC rose by 0.4\%, but mapped area grew by 70.8\%
-and estimated throughput fell by 5.2\%. More space for waiting
-instructions can make the clock period longer.
-
-Now keep the ROB at 32 entries and change the pipeline.
-The estimated setup times were 3.9231~ns for \texttt{quad32} and
-2.8745~ns for DeepNyte. At the corresponding estimates of 254.9
-and 347.9~MHz, the two designs would sustain 163.35 and 203.31 million
-instructions per second. This gives a throughput ratio of \(1.245\),
-compared with \(2.433\) in Table~\ref{tab:window_ppa}. Under the
-default sequence, cell area grew by 8.3\%. Both mappings predict
-higher throughput for DeepNyte, but the size of that gain depends
-heavily on the mapper. Neither estimate establishes a clock
-frequency for a physical chip. A memory macro, its access time and
-the wires joining the banks to the register file can change the result.
+Increasing the window is a different trade-off. In the four-wide
+core, doubling the ROB from 32 to 64 entries also increases the
+physical register file from 64 to 96 names. Mean IPC rose by about
+0.4\%. In the matched mapping, cell area grew from 20,277 to
+34,879\,$\mu$m$^2$ and the rate estimate fell from 208.7 to
+156.2 million instructions per second. We have no global route for
+the larger window.
 
 All five builds also passed the 40 architectural ELFs described above
 with immediate and variable memory response. Directed tests cover

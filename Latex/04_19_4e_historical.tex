@@ -1,0 +1,97 @@
+\subsection{Historical diagnostics from the earlier mapping runs}
+\label{sec:old_mapping_diagnostics}
+
+The four tables below preserve the original Nangate45 records.
+They used the 45\,nm typical library at 1.1\,V and $25\,^{\circ}$C,
+a \texttt{BUF\_X1} driver, a 10\,ns ideal clock, 50\,ps input
+transitions, zero I/O delays and 5\,fF loads. The tools were Yosys
+0.52 with ABC and OpenSTA 2.0.17. The two mapping sequences used
+different optimization steps. Area sums mapped cell areas.
+There was no placement, clock tree or routed wiring.
+Use the preceding ASAP7 tables for all physical comparisons,
+including the scalar baseline. These archived values cannot be
+converted to ASAP7 by scaling the feature size.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{8pt}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+$W$ & Area ($\mu$m$^2$) & Arrival (ns) & Period (ns) & Ginst/s \\
+\midrule
+1 & 15,592 & 2.7874 & 2.8281 & 0.265 \\
+2 & 25,089 & 3.3565 & 3.3965 & 0.282 \\
+3 & 36,923 & 3.6161 & 3.6567 & 0.281 \\
+4 & 48,348 & 3.5264 & 3.5665 & 0.292 \\
+\bottomrule
+\end{tabular}
+\caption{Historical diagnostic. Nangate45 (45\,nm) in-order estimates before layout. Area sums mapped cell areas. Arrival is the worst-path data arrival time. The final column is measured mean IPC divided by the estimated setup period.}\label{tab:issue_mapping}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Build & Cells & Area ($\mu$m$^2$) & Reg. (ns) & All (ns) & MHz & M inst/s \\
+\midrule
+\texttt{specu} & 60,114 & 121,033 & 2.4809 & 2.9858 & 334.9 & 199.3 \\
+\texttt{pair32} & 92,410 & 195,052 & 2.9833 & 3.5663 & 280.4 & 169.1 \\
+\texttt{quad32} & 125,079 & 247,478 & 5.5788 & 6.1621 & 162.3 & 104.0 \\
+\texttt{quad64} & 206,847 & 425,183 & 8.1883 & 8.8707 & 112.7 & 72.5 \\
+\texttt{deep} & 134,792 & 274,038 & 2.3098 & 2.3098 & 432.9 & 253.0 \\
+\bottomrule
+\end{tabular}
+\caption{Historical diagnostic. Nangate45 (45\,nm) estimates before layout. Reg. covers register-to-register setup. All includes constrained input and output paths. Frequency uses $1000/T_{\rm all}$ with $T_{\rm all}$ in ns. Throughput uses measured geometric mean IPC.}\label{tab:window_ppa}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Build & Cells & Area ($\mu$m$^2$) & Reg. (ns) & All (ns) & MHz & M inst/s \\
+\midrule
+\texttt{specu} & 59,491 & 108,022 & 2.9591 & 2.9591 & 337.9 & 201.1 \\
+\texttt{pair32} & 94,494 & 175,049 & 3.2538 & 3.2538 & 307.3 & 185.3 \\
+\texttt{quad32} & 125,883 & 218,307 & 3.9231 & 3.9231 & 254.9 & 163.3 \\
+\texttt{quad64} & 211,204 & 372,936 & 4.1312 & 4.1528 & 240.8 & 154.9 \\
+\texttt{deep} & 131,082 & 236,459 & 2.8745 & 2.8745 & 347.9 & 203.3 \\
+\bottomrule
+\end{tabular}
+\caption{Historical diagnostic. Nangate45 (45\,nm) estimates with the default ABC sequence before layout. Columns match Table~\ref{tab:window_ppa}. The longest \texttt{quad64} path ends at the instruction output of retirement lane~3.}
+\label{tab:window_default}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Build & Cells & Area ($\mu$m$^2$) & Reg. (ns) & All (ns) & MHz & M inst/s \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Fixed ABC sequence}} \\
+\texttt{specu} & 60,114 & 121,033 & 2.4809 & 2.9858 & 334.9 & 199.3 \\
+\texttt{unified} & 67,608 & 134,675 & 2.4286 & 2.8965 & 345.2 & 208.7 \\
+\texttt{early} & 67,798 & 135,565 & 3.8404 & 3.8404 & 260.4 & 168.5 \\
+\texttt{combined} & 74,199 & 147,893 & 3.6708 & 3.6708 & 272.4 & 179.4 \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Default ABC sequence}} \\
+\texttt{specu} & 59,491 & 108,022 & 2.9591 & 2.9591 & 337.9 & 201.1 \\
+\texttt{unified} & 72,327 & 118,175 & 2.8379 & 2.8379 & 352.4 & 213.0 \\
+\texttt{early} & 65,490 & 119,894 & 4.7124 & 4.7124 & 212.2 & 137.3 \\
+\texttt{combined} & 76,339 & 129,445 & 4.7466 & 4.7466 & 210.7 & 138.8 \\
+\bottomrule
+\end{tabular}
+\caption{Historical diagnostic. Nangate45 (45\,nm) core estimates before layout. The two ABC flows use the
+constraints and columns of Tables~\ref{tab:window_ppa} and
+\ref{tab:window_default}. Compare machines within one flow.}
+\label{tab:control_map}
+\end{table}
+
+% Keep the archived tables ahead of the transition to VLIW.
+\clearpage

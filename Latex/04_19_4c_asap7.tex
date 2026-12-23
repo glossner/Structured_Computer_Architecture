@@ -1,4 +1,4 @@
-% Chapter 19, data revision 1.3.0
+% Chapter 19, data revision 1.4.0
 \section{Which path sets the clock?}
 \label{sec:asap7_paths}
 \index{ASAP7!timing paths}
@@ -22,7 +22,7 @@ on the public adders with a BUFx2 driver and 2\,fF load gave
 The historical numbers remain unverified. Neither comparison tells
 us where the slowest path in a processor ends.
 
-For a controlled experiment we mapped all 18 cores with one fixed ABC
+For a controlled experiment we mapped the first 18 designs with one fixed ABC
 sequence and the same 126-cell ASAP7 RVT library at the typical corner,
 0.70\,V and $25^\circ$C. OpenSTA reads time in ps and capacitance in fF.
 The clock period is 1,000\,ps, chosen to report slack against a common
@@ -123,8 +123,8 @@ give the highest estimated rate in this mapping. Going from three
 to four adds 1.64\% IPC and 33.89\% cell area. The estimated period
 grows by 15.47\%, so throughput falls by about 12\%. These results
 apply to one instruction stream, a single data port and this workload
-mix. A different mapping can change the ranking, as the Nangate45
-control in Table~\ref{tab:issue_mapping} illustrates.
+mix. The historical diagnostic tables at the end of this discussion
+use a different cell library and load.
 
 In the two-slot design the worst internal path starts at a memory-stage
 fault cause and ends at a decode instruction bit. In ReorderNyte
@@ -183,10 +183,8 @@ the selection delay. In both execute-recovery designs the longest
 path starts at an instruction bit in execute and ends in the physical
 register file. Moving the redirect earlier improved IPC, but it also
 put the decision to suppress a younger write in this cycle.
-One possible experiment is to capture the winning branch age before
-applying the kill locally. A killed result must never wake a consumer,
-forward data, issue a store or overwrite a reused physical name.
-That change would require new recovery tests and cycle measurements.
+In Section~\ref{sec:balanced_recovery} we move the age comparisons
+into register read and measure the change.
 
 \subsection{What changes when the cells are placed?}
 \label{sec:asap7_physical}
@@ -202,7 +200,7 @@ with a square floorplan at 32\% utilization. A larger design therefore
 gets a larger square. We keep the timing constraints and the memory
 interfaces fixed.
 
-Figure~\ref{fig:asap7_control_paths} follows the four two-wide
+Figure~\ref{fig:asap7_control_paths} follows the five two-wide
 experiments. The circles show the mapped estimates with cell loads.
 The squares show estimates with interconnect after global routing,
 a propagated clock and the physical buffers inserted along the way.
@@ -213,25 +211,26 @@ The worst path can change endpoints between the two observations.
 \centering
 \begin{tikzpicture}[x=1.62cm,y=0.78cm,font=\small]
 \foreach \x in {1,2,3,4,5,6} {
-  \draw[black!16] (\x,0) -- (\x,4.2);
+  \draw[black!16] (\x,0) -- (\x,5.2);
   \node[below] at (\x,0) {\x};
 }
 \draw (1,0) -- (6,0);
 \foreach \y/\id/\a/\b in {
-  3.65/specu/1.629/3.790,
-  2.65/unified/1.582/3.478,
-  1.65/early/2.969/5.313,
-  0.65/combined/3.116/5.744} {
+  4.65/specu/1.629/3.790,
+  3.65/unified/1.582/3.478,
+  2.65/early/2.969/5.313,
+  1.65/combined/3.116/5.744,
+  0.65/balanced/1.775/3.943} {
   \node[left] at (0.88,\y) {\texttt{\id}};
   \draw[black!55,thick] (\a,\y) -- (\b,\y);
   \fill[blue!65!black] (\a,\y) circle (2.5pt);
   \fill[orange!80!black] (\b-0.047,\y-0.098) rectangle (\b+0.047,\y+0.098);
 }
 \node[below] at (3.5,-0.58) {Estimated setup period (ns)};
-\fill[blue!65!black] (1.25,4.65) circle (2.5pt);
-\node[right] at (1.33,4.65) {Mapped};
-\fill[orange!80!black] (3.05,4.55) rectangle (3.145,4.75);
-\node[right] at (3.18,4.65) {Global route};
+\fill[blue!65!black] (1.25,5.65) circle (2.5pt);
+\node[right] at (1.33,5.65) {Mapped};
+\fill[orange!80!black] (3.05,5.55) rectangle (3.145,5.75);
+\node[right] at (3.18,5.65) {Global route};
 \end{tikzpicture}
 \caption{Estimated period for the complete interface at two stages of
 the ASAP7 flow. The global router plans paths through regions of the
@@ -308,7 +307,7 @@ inputs, including reset. We allowed the inputs to change at the clock
 edge while the clock now takes time to reach its destination.
 For example, the two-slot core has $-7.9$\,ps of slack from reset
 but $+66.7$\,ps on its shortest register-to-register check.
-All twelve global routes have positive internal hold slack in
+All twelve routes in Table~\ref{tab:asap7_global} have positive internal hold slack in
 this corner. A slower clock by itself will not fix a same-edge hold failure.
 Check the external launch clock and minimum input delays before
 deciding where to insert delay cells.

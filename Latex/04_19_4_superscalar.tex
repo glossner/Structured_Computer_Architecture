@@ -162,9 +162,10 @@ QuadReorderNyte and control & Pending PR \#59 & \texttt{03392562b76e} \\
 DeepNyte and mapping scripts & Pending PR \#60 & \texttt{cdb023a582c5} \\
 SpecuNyte issue and recovery & Pending PR \#61 & \texttt{b8abb23f9449} \\
 ASAP7 mapping and routing & Pending PR \#62 & \texttt{b3c8ce52e2da} \\
+Balanced recovery & Pending PR \#63 & \texttt{0d9c8ed47efc} \\
 \bottomrule
 \end{tabular}
-\caption{KryptoNyte sources for Chapter 19, data revision 1.3.0.
+\caption{KryptoNyte sources for Chapter 19, data revision 1.4.0.
 The combined run includes the width experiment.}\label{tab:issue_sources}
 \end{table}
 
@@ -324,45 +325,19 @@ instructions together in only 5,893,504 of 245,823,140 cycles (2.4\%).
 \index{static timing analysis!issue width}
 A wider core reads more operands, compares more register numbers and
 forwards results to more destinations. The quantity of interest for
-a time budget is $N/(CT)$, where $T$ is the clock period. To explore
-sensitivity to $T$, we mapped only the four in-order cores using the
-same library and constraints.
-
-\begin{table}[htbp]
-\centering
-\small
-\setlength{\tabcolsep}{8pt}
-\begin{tabular}{@{}rrrrr@{}}
-\toprule
-$W$ & Area ($\mu$m$^2$) & Arrival (ns) & Period (ns) & Ginst/s \\
-\midrule
-1 & 15,592 & 2.7874 & 2.8281 & 0.265 \\
-2 & 25,089 & 3.3565 & 3.3965 & 0.282 \\
-3 & 36,923 & 3.6161 & 3.6567 & 0.281 \\
-4 & 48,348 & 3.5264 & 3.5665 & 0.292 \\
-\bottomrule
-\end{tabular}
-\caption{Nangate45 (45\,nm) in-order estimates before layout. Area sums mapped cell areas. Arrival is the worst-path data arrival time. The final column is measured mean IPC divided by the estimated setup period.}\label{tab:issue_mapping}
-\end{table}
-
-Yosys 0.52 and ABC mapped the flattened cores using a
-\texttt{BUF\_X1} driver and a 5\,fF load. OpenSTA 2.0.17 used the
-Nangate45 typical library at 1.1\,V and $25\,^{\circ}$C, a 10\,ns
-reference clock, 50\,ps input transitions, zero input and output delay,
-and 5\,fF output loads. All four worst paths ran from register to
-register. Subtracting setup slack from 10\,ns gives the estimated
-period, which includes the endpoint setup constraint. Dividing $G_W$
-by that period in ns gives billions of instructions per second.
-
-In Table~\ref{tab:issue_mapping}, two and three slots give almost
-the same estimated rate despite the higher three-slot IPC. Four slots
-use about 3.1 times the cell area of one. The one-slot design delivers
-the most IPC per unit of mapped area. The slight reversal of path delay
-between three and four slots is specific to this mapping. These
-pre-layout estimates omit memory arrays, scratchpad access time,
-placement, clock distribution and extracted wiring. They establish
-neither timing closure nor a silicon clock frequency. The earlier
-ASAP7 estimates use a different technology.
+a time budget is $N/(CT)$, where $T$ is the clock period. For the
+fourth lane to improve the mean rate, its period can grow by at most
+the ratio of the two IPCs. From the unrounded values we obtain
+\[
+  \frac{T_4}{T_3} < \frac{\mathrm{IPC}_4}{\mathrm{IPC}_3}
+    \simeq 1.0164 .
+\]
+The fourth lane has only a 1.64\% margin. In the matched ASAP7
+mapping in Table~\ref{tab:asap7_suite}, the period grows from
+1,970 to 2,275\,ps. The estimated rate falls from 520.9 to
+458.5 million instructions per second. The third lane is useful
+on this workload mix even after allowing for its cost in time.
+Table~\ref{tab:asap7_global} checks the ranking with wire loads.
 
 \section{Executing out of order while committing in order}\label{sec:reorder_nyte}
 \index{ReorderNyte}\index{reorder buffer}\index{register renaming}
@@ -444,9 +419,9 @@ Its geometric mean IPC was 0.7858, compared with 0.7482 for the
 one-slot in-order machine and 0.9594 for two slots. The small window,
 head-only memory access and control policy limit the comparison. To
 isolate the benefit of scheduling, we would also need a version of
-this same design forced to select in program order. Table~\ref{tab:issue_mapping}
-covers the four Nangate45 in-order controls. The matched ASAP7
-comparison in Section~\ref{sec:asap7_paths} includes ReorderNyte.
+this same design forced to select in program order.
+For the corresponding area and timing estimates, compare the
+one-slot and ReorderNyte rows in Table~\ref{tab:asap7_suite}.
 
 \paragraph{Checking the architectural history.}
 For each image, the four in-order cores and ReorderNyte matched the Spike result
@@ -466,6 +441,8 @@ test cases. It confers no ISA certification.
 \input{04_19_4a_speculation}
 \input{04_19_4b_controls}
 \input{04_19_4c_asap7}
+\input{04_19_4d_balance}
+\input{04_19_4e_historical}
 
 The in-order and out-of-order designs both choose instructions in
 hardware from an ordinary sequential binary. We next consider what
@@ -560,8 +537,10 @@ program and examined how to compare them.
     extra empty retirement cycles on the measured redirect.
     \item Giving both issue ports access to all ready slots raised
     SpecuNyte IPC by 1.57\%. Redirecting at execute gained 8.70\%
-    alone and 10.67\% with global issue. The longer recovery path
-    reduced estimated throughput in both mappings.
+    alone and 10.67\% with global issue. Precomputing recovery
+    masks in register read preserved every measured cycle count.
+    At global routing the estimated rate rose from 114.7 to 167.1
+    million instructions per second. Timing violations remain.
     \item VLIW encodes parallel work in an instruction packet.
 \end{itemize}
 
@@ -805,7 +784,7 @@ $\diamond$
 
 \begin{problem}
 Two processors run the same CoreMark image. From
-Tables~\ref{tab:issue_cycles} and~\ref{tab:issue_mapping}, determine
+Tables~\ref{tab:issue_cycles} and~\ref{tab:asap7_suite}, determine
 how much longer the three-slot clock period can be than the two-slot
 period before the two executions take the same time. Which one wins
 under the mapping assumptions? Can we use the mean IPC to answer
@@ -815,8 +794,10 @@ this question for CoreMark alone?
 Set $909{,}894T_2=813{,}483T_3$. The break-even ratio is
 $T_3/T_2=1.1185$, so the three-slot design can tolerate about
 $11.9\%$ more time per cycle. The estimated ratio is
-$3.6567/3.3965=1.0766$. Thus three slots win for this image even
-though their estimated mean rate across the suite is slightly lower.
+$1{,}970/2{,}003\simeq 0.984$ using the mapped periods in ps.
+The three-slot design needs fewer cycles and has a slightly shorter
+estimated period. With global wire loads its period is longer,
+$3{,}585/3{,}526\simeq1.017$, still below the break-even ratio.
 A mean cannot determine an individual program's speedup.
 $\diamond$
 \end{problem}
@@ -891,5 +872,21 @@ At unchanged IPC, the ratio of the old period to the new period
 is at most $3{,}071/2{,}765 \simeq 1.11$. Check the new worst path,
 including the other observation ports and the new flop. Logic
 sharing and placement can change the path to the rename map, too.
+$\diamond$
+\end{problem}
+
+\begin{problem}
+The balanced core uses the same number of cycles as \texttt{combined}.
+Use the global estimates in Table~\ref{tab:balance_cost} to compute the
+fraction of time saved and the fractional increase in instruction rate.
+Why are the percentages different? Can either tell us whether the
+reset input meets hold?
+
+\textbf{Solution.}
+Elapsed time scales with the period. The saving is
+$1-3{,}942.631/5{,}743.919 \simeq 31.36\%$. Rate scales with the
+reciprocal period, giving $5{,}743.919/3{,}942.631-1\simeq45.69\%$.
+The minimum delay from reset must be checked against the same clock
+edge. Increasing the period leaves that check unresolved.
 $\diamond$
 \end{problem}
