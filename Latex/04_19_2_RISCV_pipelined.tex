@@ -241,15 +241,32 @@ Across the 38 pure \texttt{RV32I} test suites, cumulative execution cycles incre
 %-------------------------------------------------------------------------------------
 \index{ASAP7!methodology}\index{synthesis!ASAP7 7nm RV32I}\index{critical path!RV32I pipeline}
 
-To obtain realistic silicon metrics, all physical implementations in this chapter target the ASAP7 7\,nm FinFET Predictive Process Design Kit (PDK) developed by Arizona State University in collaboration with ARM \cite{clark2016asap7}. ASAP7 models an advanced 7\,nm FinFET technology node with realistic lithographic design rules and physical parasitics:
+The scalar examples use the predictive ASAP7 7\,nm FinFET process
+\cite{clark2016asap7}. Keep three kinds of evidence separate. RTL
+simulation counts cycles. A stage model assigns a time to each cycle.
+Static timing analysis (STA) checks paths in a particular implementation.
+A cycle count can be reproduced even when its assumed period is uncertain.
+
 \begin{itemize}
-    \item \textbf{Standard-Cell Architecture}: We utilize the 7.5-track standard-cell library (\texttt{asap7sc7p5t\_28}) at the Regular $V_t$ (RVT) process corner, operating at nominal supply voltage $V_{dd} = 0.70\,\text{V}$ and junction temperature $T = 25^\circ\text{C}$ (Typical-Typical corner).
-    \item \textbf{Timing Constraints and Driving Capacitance}: Static timing analysis is performed with an output capacitive load constraint of $C_{\text{load}} = 2.0\,\text{fF}$ applied across all primary outputs, reflecting typical local on-chip interconnect loading.
-    \item \textbf{SRAM Memory Array Modeling}: In high-performance embedded SoCs, instruction and data memories are implemented as compiled SRAM macros rather than flip-flop arrays. For our timing closure, memory access latency is modeled with an unbuffered high-density FinFET SRAM access time of $T_{\text{sram}} = 0.500\,\text{ns}$ (500\,ps).
-    \item \textbf{Sequential Register Overhead}: At every synchronous pipeline boundary, physical D flip-flops impose setup time ($t_{\text{setup}} \approx 15\,\text{ps}$), clock-to-Q propagation delay ($t_{\text{cq}} \approx 25\,\text{ps}$), and clock distribution skew margin ($t_{\text{skew}} \approx 15\,\text{ps}$), yielding a constant sequential overhead of $T_{\text{reg\_overhead}} \approx 55\,\text{ps}$.
+    \item The historical synthesis examples specify the 7.5-track
+    \texttt{asap7sc7p5t\_28} RVT library, typical process, 0.70\,V,
+    $25^\circ$C and 2\,fF output load.
+    \item The stage model assumes a 500\,ps SRAM access. The number is
+    a budget for an external memory. The experiment supplies no compiled
+    macro with address, data and clock timing arcs.
+    \item The model allows approximately 15\,ps for setup, 25\,ps for
+    clock-to-Q and 15\,ps for skew. The sum of 55\,ps is a teaching
+    approximation. STA instead evaluates the actual cell arcs at each
+    endpoint under specified clock constraints.
 \end{itemize}
 
-Both the single-cycle and 4-stage pipelined \texttt{RV32I} cores were synthesized to gate-level netlists using \textbf{Yosys} and mapped to ASAP7 standard cells via \textbf{Berkeley ABC}. Table \ref{tab:asap7_rv32i_synthesis} summarizes the physical design metrics, pipeline stage delay decomposition, and benchmark performance comparison for the pure \texttt{RV32I} baseline cores.
+Table~\ref{tab:asap7_rv32i_synthesis} combines earlier Yosys and
+Berkeley ABC cell counts with a four-step delay model. Treat the
+scalar frequencies and elapsed times derived from these stage budgets
+throughout this chapter as estimates. The original constraints and
+endpoint reports are incomplete. Section~\ref{sec:asap7_paths} shows
+how to check a fresh mapping and follow it into physical design.
+The later Nangate45 experiments are separate 45\,nm controls.
 
 \begin{table}[htbp]
 \centering
@@ -305,8 +322,13 @@ The synthesis and performance results of the \texttt{RV32I} baseline in ASAP7 7\
         
         \item \textbf{Decode and Register Read ($T_{\text{decode}}$)}: The instruction decoder decodes opcodes and generates immediates ($0.209\,\text{ns}$), while the dual-read register file retrieves source register values $rs1$ and $rs2$ ($0.283\,\text{ns}$). With control steering, $T_{\text{decode}} = \mathbf{0.540\,\text{ns}}$ (540\,ps).
         
-        \item \textbf{Execute ($T_{\text{execute}}$)}: The 32-bit ALU performs arithmetic, shifting, or comparison ($1.046\,\text{ns}$), followed by branch condition evaluation ($0.120\,\text{ns}$) and pipeline register setup, yielding $T_{\text{execute}} = \mathbf{1.363\,\text{ns}}$ (1,363\,ps). Crucially, the baseline ALU relies on a standard ripple-carry adder (RCA), which exhibits an isolated critical path propagation delay of $1.045\,\text{ns}$ in ASAP7 7\,nm FinFET. Notice that the ripple-carry adder alone has approximately $2\times$ the delay of any other pipeline stage in the entire processor ($1.045\,\text{ns}$ vs.\ $0.550\,\text{ns}$ for Fetch, $0.540\,\text{ns}$ for Decode, and $0.600\,\text{ns}$ for Write-Back). This slow adder represents the primary structural bottleneck unbalancing the pipeline.
-        
+        \item \textbf{Execute ($T_{\text{execute}}$).}
+    The historical model budgets 1.363\,ns for this stage. Its stated
+    1.046\,ns ALU and 0.120\,ns branch delays sum to 1.166\,ns.
+    Even adding the full 55\,ps allowance leaves 142\,ps unexplained.
+    Keep the 1.363\,ns value to reproduce the example, but do not
+    infer a measured critical path from that sum.
+
         \item \textbf{SRAM Data Memory and Write-Back ($T_{\text{sram\_wb}}$)}: For load instructions, the memory address is presented to the data SRAM ($T_{\text{sram}} = 0.500\,\text{ns}$), the retrieved data is multiplexed with ALU and jump results ($0.080\,\text{ns}$), and routed to the register file write port ($0.020\,\text{ns}$ setup), totaling $T_{\text{sram\_wb}} = 0.600\,\text{ns}$ (600\,ps).
     \end{itemize}
     
@@ -333,7 +355,10 @@ The synthesis and performance results of the \texttt{RV32I} baseline in ASAP7 7\
 %*************************************************************************************
 \index{pipeline balancing!adder optimization}\index{carry select adder!pipeline integration}
 
-The critical path of the baseline 4-stage \texttt{RV32I} pipeline is overwhelmingly dominated by the Execute (EX) stage ($T_{\text{execute}} = 1.363\,\text{ns}$). More strikingly, the unoptimized 32-bit ripple-carry adder (RCA) embedded inside the baseline ALU accounts for $1.045\,\text{ns}$ of that latency---nearly \textit{$2\times$ the delay of any other stage} in the entire processor ($T_{\text{fetch}} = 0.550\,\text{ns}$, $T_{\text{decode}} = 0.540\,\text{ns}$, and $T_{\text{sram\_wb}} = 0.600\,\text{ns}$). Because a synchronous pipeline can run no faster than its slowest stage, the slow ripple-carry adder acts as an anchor holding the clock frequency to $733.7\,\text{MHz}$, even though the remaining three-quarters of the machine are physically capable of clocking at $1.67\,\text{GHz}$ ($1 / 0.600\,\text{ns}$).
+In the model, execute takes 1.363\,ns and the other stages each take
+at most 0.600\,ns. The isolated ripple-carry result of 1.045\,ns
+suggests an experiment. If we shorten the adder path, which path
+will then set the clock period?
 
 To eliminate this structural bottleneck, we select the high-performance adder identified in the empirical evaluation conducted in Chapter \ref{chap:perf_opt_logic} (Section \ref{sec:asap7_adders_synthesis}, Table \ref{tab:asap7_adders_comparison}). Among the 32-bit topologies evaluated in ASAP7 7\,nm FinFET technology (Ripple-Carry, Carry Lookahead, Brent-Kung, Kogge-Stone, and Carry-Select), the \textit{Carry-Select Adder (CSelA)} achieves the lowest propagation delay: \textit{519.83\,ps (0.520\,ns)}, delivering a \textit{$2.01\times$ speedup} over the ripple-carry baseline and reaching a standalone frequency of \textit{1.92\,GHz}. In deep-submicron FinFET standard cells, partitioning the 32-bit adder into 4-bit blocks allows speculative dual-carry chains ($C_{\text{in}} = 0$ and $C_{\text{in}} = 1$) to evaluate concurrently in under $120\,\text{ps}$. The block carry selection then ripples through an ultra-fast chain of transmission-gate multiplexers with an average delay of only $35\text{--}40\,\text{ps}$ per block, making it exceptionally fast at the 32-bit width. We therefore choose the Carry-Select Adder to replace the ripple-carry adder in our processor's execution unit.
 
@@ -391,7 +416,12 @@ As shown in Table \ref{tab:balanced_pipeline_delays}, replacing the slow ripple-
 \begin{equation}
 T_{\text{fetch}} \approx 0.550\,\text{ns}, \quad T_{\text{decode}} \approx 0.540\,\text{ns}, \quad T_{\text{execute}} \approx 0.600\,\text{ns}, \quad T_{\text{sram\_wb}} \approx 0.600\,\text{ns}.
 \end{equation}
-Every stage now requires between $0.540\,\text{ns}$ and $0.600\,\text{ns}$. The worst-case pipeline stage delay drops from $1.363\,\text{ns}$ to $0.600\,\text{ns}$, unlocking an operating frequency of \textit{1.67\,GHz}---a \textit{$2.27\times$ frequency increase} over the unoptimized pipeline, and a \textit{$5.09\times$ frequency increase} over the single-cycle FE core ($327.5\,\text{MHz}$).
+The new budget of 0.600\,ns corresponds to 1.67\,GHz in the model.
+It leaves just 15\,ps above the estimated 0.585\,ns adder and
+multiplexer path. That difference cannot accommodate the full 55\,ps
+sequential allowance if both are serial. The 0.786\,ns standalone
+ALU also has a different endpoint. To establish the period we need
+the launch and capture flops, sensitizable logic and routing delay.
 
 This case study proves a fundamental axiom of processor microarchitecture: \textit{optimizing a single critical arithmetic component in the bottleneck stage restores stage equilibrium and doubles the performance of the entire processor}.
 

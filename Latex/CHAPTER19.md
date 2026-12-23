@@ -114,8 +114,9 @@ python3 tests/sim/issue_study/report.py
   adds the in-order mapping estimates from Yosys 0.52 and OpenSTA 2.0.17.
   For each design take the geometric mean of the 22 ratios
   `retired / cycles`. Do not divide the totals to reproduce that mean.
-  The combined FIR and dot product is one image. ReorderNyte was not
-  mapped. No post-layout timing data were collected.
+  The combined FIR and dot product is one image. The original Nangate45
+  (45 nm) control mapped the four in-order cores only. The separate
+  ASAP7 study below includes ReorderNyte.
 
 ## Reproduce the speculative window experiments
 
@@ -229,7 +230,7 @@ first run's per-image counters and retirement digests exactly.
 
 Across the 22 images, geometric mean IPC increased by 1.57% with global
 selection alone, 8.70% with execute recovery alone and 10.67% with both.
-The rerouted control paths also affect the period. The default mapping
+The rerouted control paths also affect the period. The default Nangate45 (45 nm) mapping
 gave 2.8379 ns for global selection and 4.7466 ns with both changes.
 The longest path of the latter runs from execute to the operand-read
 stage. With this mapping, the combined design would need a period at or
