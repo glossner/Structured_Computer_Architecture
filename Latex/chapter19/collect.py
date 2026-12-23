@@ -89,6 +89,8 @@ def main():
             require(f"{digest}  {key}" in expected, f"Unrecognized mapped RTL for {key}")
         if key == "balanced":
             require(runs == load(args.study / "combined.json"), "Recovery counters changed")
+        if key in ("drain5", "drain6", "drain"):
+            require(runs == load(args.study / "drain4.json"), f"Timing change altered D4 events in {key}")
         images = suites[suite]["images"]
         require(runs.keys() == images.keys(), f"Different images for {key}")
         samples = {}

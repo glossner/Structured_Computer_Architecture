@@ -6,6 +6,9 @@ rv32i,btfn,BTFN,1,4,,,scalar,Static prediction
 rv32i,gshare,Gshare,1,4,,,scalar,Dynamic prediction
 rv32i,issue1,In-order 1,1,4,,,width,Fall-through
 rv32i,staged,Staged 1,1,4,,,retiming,Staged bypass / late fault payload
+rv32i,cycle1,S1,1,4,,,window,MEM redirect
+rv32i,cycle2,S2,1,5,,,window,Sliced ALU
+rv32i,cycle,S3,1,5,,,window,EX2 bypass and redirect
 rv32i,issue2,DuoIssueNyte,2,4,,,width,Fall-through
 rv32i,issue3,In-order 3,3,4,,,width,Fall-through
 rv32i,issue4,In-order 4,4,4,,,width,Fall-through
@@ -20,6 +23,13 @@ rv32i,quad32,Quad 32,4,8,32,64,window,Four banks
 rv32i,quad64,Quad 64,4,8,64,96,window,Four banks
 rv32i,deep,DeepNyte,4,10,32,64,window,Four banks / deeper
 rv32i,retimed,Retimed,4,10,32,64,retiming,DeepNyte / registered physical writes
+rv32i,drain1,D1,4,11,32,64,window,Registered cleanup
+rv32i,drain2,D2,4,12,32,64,window,Prefix and wake scan
+rv32i,drain3,D3,4,12,32,64,window,Early ALU wake
+rv32i,drain4,D4,4,12,32,64,window,Segmented PC
+rv32i,drain5,D5,4,12,32,64,window,Banked prediction
+rv32i,drain6,D6,4,12,32,64,window,Local completion
+rv32i,drain,D7,4,12,32,64,window,Branch plan
 zmmul,zfe,Fetch/execute,1,1,,,scalar,Single cycle
 zmmul,znofwd,Split no forwarding,1,4,,,scalar,Split without bypass
 zmmul,zmul,One-step original,1,4,,,scalar,Original with bypass

@@ -147,15 +147,33 @@ PAIRS = (("specu", "unified"), ("specu", "early"), ("specu", "combined"),
          ("quad32", "deep"), ("deep", "retimed"), ("issue1", "staged"))
 
 
+# Each revision changes one or more feedback paths. Compare neighboring
+# trials as well as the selected designs against their original controls.
+TRIALS = (
+    ("staged", "cycle1"),
+    ("cycle1", "cycle2"),
+    ("cycle2", "cycle"),
+    ("staged", "cycle"),
+    ("retimed", "drain1"),
+    ("drain1", "drain2"),
+    ("drain2", "drain3"),
+    ("drain3", "drain4"),
+    ("drain4", "drain5"),
+    ("drain5", "drain6"),
+    ("drain6", "drain"),
+    ("retimed", "drain"),
+)
+
+
 def paired_rows(records):
     """Keep geometric mean rate and time for one pass through the suite distinct."""
-    for base, variant in PAIRS:
+    for base, variant in PAIRS + TRIALS:
         before, after = (records["designs"][k] for k in (base, variant))
         b, a = before["cycles"], after["cycles"]
         require(before["status"] == after["status"] == "completed" and
                 b.keys() == a.keys() == records["suites"]["rv32i"]["images"].keys(),
                 f"Unmatched runs for {base}/{variant}")
-        if variant in ("retimed", "staged"):
+        if variant in ("retimed", "staged") or base in ("drain4", "drain5", "drain6"):
             require(a == b, f"Retiming changed cycle counts for {variant}")
         # Equal instruction counts for each pair cancel in this IPC ratio.
         ipc = D(str(geometric_mean(b[k] / a[k] for k in b)))
@@ -182,6 +200,22 @@ def changes_panel(pairs):
         lines.append(" & ".join(cells) + r" \\")
     return "\n".join(lines + ["}", ""])
 
+
+def trial_panel(totals, records):
+    """Give each candidate its own clock and its own complete cycle count."""
+    lines = [r"% Derived by summary.py.", r"\newcommand{\BudgetRows}{%"]
+    for row in totals:
+        key = row["processor"]
+        if key not in {"staged", "retimed"} and not key.startswith(("cycle", "drain")):
+            continue
+        if key == "retimed":
+            lines.append(r"\midrule")
+        design = records["designs"][key]
+        cells = [row["label"], f"{int(row['cycles']):,}", f"{D(row['geomean_ipc']):.4f}",
+                 f"{period(design, 'r2r'):,.3f}", f"{D(str(design['area_um2'])):,.1f}",
+                 f"{D(row['total_ms']):.3f}"]
+        lines.append(" & ".join(cells) + r" \\")
+    return "\n".join(lines + ["}", ""])
 
 
 def panel(totals, suite):
@@ -227,7 +261,8 @@ def main():
     records = json.loads((HERE / "records.json").read_text())
     cases, totals = compute(profiles, records)
     pairs = list(paired_rows(records))
-    outputs = {"comparisons.csv": csv_text(pairs), "changes.tex": changes_panel(pairs),
+    outputs = {"comparisons.csv": csv_text(pairs), "changes.tex": changes_panel(pairs[:len(PAIRS)]),
+               "trials.tex": trial_panel(totals, records),
                "timing.csv": csv_text(list(timing_rows(records))),
                "execution.csv": csv_text(cases), "summary.csv": csv_text(totals),
                "rv32i.tex": panel(totals, "rv32i"), "zmmul.tex": panel(totals, "zmmul"),
