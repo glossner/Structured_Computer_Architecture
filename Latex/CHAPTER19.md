@@ -174,8 +174,11 @@ loads. The maximum of the constrained paths includes observation pins.
 The register-only path is reported separately. Derive a period estimate
 by subtracting worst slack from 10 ns. Multiply its reciprocal in MHz
 by geometric mean IPC to estimate millions of instructions per second.
-For the mapping sensitivity check, omit `--direct` from both mapping
-and reporting commands. Keep each comparison within one flow.
+For the second table, repeat the five mapping and reporting commands
+without `--direct`. Keep each comparison within one flow. In the default
+mapping the longest constrained path on `quad64` ends at the instruction
+output for the fourth retirement lane. The register-only result excludes
+this output.
 
 ## Recover the cache tables
 

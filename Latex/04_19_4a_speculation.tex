@@ -422,8 +422,37 @@ The allocation counter is an output on the longest path of
 endpoints, the estimate changes from 5.5788 to 2.3098~ns.
 
 \paragraph{How sensitive is the answer to the mapper?}
-Repeating the comparison with the longer default optimization sequence
-gave 3.9231~ns for \texttt{quad32} and
+Table~\ref{tab:window_default} repeats the experiment using the
+longer default optimization sequence. The processor designs, cell
+library, timing constraints and measured IPCs stay the same.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Build & Cells & Area ($\mu$m$^2$) & Reg. (ns) & All (ns) & MHz & M inst/s \\
+\midrule
+\texttt{specu} & 59,491 & 108,022 & 2.9591 & 2.9591 & 337.9 & 201.1 \\
+\texttt{pair32} & 94,494 & 175,049 & 3.2538 & 3.2538 & 307.3 & 185.3 \\
+\texttt{quad32} & 125,883 & 218,307 & 3.9231 & 3.9231 & 254.9 & 163.3 \\
+\texttt{quad64} & 211,204 & 372,936 & 4.1312 & 4.1528 & 240.8 & 154.9 \\
+\texttt{deep} & 131,082 & 236,459 & 2.8745 & 2.8745 & 347.9 & 203.3 \\
+\bottomrule
+\end{tabular}
+\caption{Pre-layout estimates with the default ABC sequence. Columns match Table~\ref{tab:window_ppa}. The longest \texttt{quad64} path ends at the instruction output of retirement lane~3.}
+\label{tab:window_default}
+\end{table}
+
+Consider the two four-wide windows first. Enlarging the ROB from
+32 to 64 entries also increases the physical register file from 64 to
+96 names. Mean IPC rose by 0.4\%, but mapped area grew by 70.8\%
+and estimated throughput fell by 5.2\%. More space for waiting
+instructions can make the clock period longer.
+
+Now keep the ROB at 32 entries and change the pipeline.
+The estimated setup times were 3.9231~ns for \texttt{quad32} and
 2.8745~ns for DeepNyte. At the corresponding estimates of 254.9
 and 347.9~MHz, the two designs would sustain 163.35 and 203.31 million
 instructions per second. This gives a throughput ratio of \(1.245\),
