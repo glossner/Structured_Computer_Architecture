@@ -249,3 +249,13 @@ file digest without changing any measurement.
 | `measurements.json` | `c683be0ec8e29f1105bbee267a5074134fb309ab9d6edccb1b4570e84613f533` |
 | `reorder.json` | `88e3b149f3d333e7a5c6809f0242a4132acecdf581cfb1c61923348748941e45` |
 | `gshare.json` | `605f4f8510cd5f50ce81b9aa247bbc2eb035fbc4f16f0c05f20f0b3198fd85f3` |
+
+## Window run checksums
+
+| Result | SHA-256 |
+|---|---|
+| `specu.json` | `ba6c3d19031eb58e1b5224a6f46af2943647ab81ce2eb7f4c32e39a0ff1babe2` |
+| `pair32.json` | `6c54936a0d8c60e66dea684ab46a3091a2541035f34b5676480fdee241856e59` |
+| `quad32.json` | `c3ac09b5ed6864dceeca080e96f6bcba629f2d90c4ce84e00d1913d1983f4d43` |
+| `quad64.json` | `48b4f521c8b59da11d5b2ab651355295759d570d4df80df3b8767249ff2063e3` |
+| `deep.json` | `629273aa6d5682dfe2e73fb2d7acd1a6deb25e78b714833f85ac487f09d0534a` |
