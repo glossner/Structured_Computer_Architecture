@@ -141,8 +141,8 @@ result check.
 
 \paragraph{Where to find the designs.}
 Table~\ref{tab:issue_sources} distinguishes the source of the printed
-scalar listings from the later experiments. The last two rows identify
-pending KryptoNyte changes by commit. The book's offline copy remains
+scalar listings from the later experiments. The rows marked pending identify
+KryptoNyte proposals by commit. The book's offline copy remains
 at \texttt{textbook-rv32i-v1.0.0}. The accompanying
 \texttt{CHAPTER19.md} gives full revisions, commands and input checks.
 
@@ -157,9 +157,12 @@ Scalar listings & \texttt{textbook-rv32i-v1.0.0} & \texttt{3aca3dba9715} \\
 Dual-issue core & \texttt{duoissuenyte-rv32i-v1.0.0} & \texttt{a56b76e20887} \\
 Width experiment & Pending PR \#56 & \texttt{f744d26efe45} \\
 ReorderNyte and combined run & Pending PR \#57 & \texttt{4899a920d030} \\
+SpecuNyte & Pending PR \#58 & \texttt{9c51016e4d01} \\
+QuadReorderNyte and control & Pending PR \#59 & \texttt{03392562b76e} \\
+DeepNyte and mapping scripts & Pending PR \#60 & \texttt{cdb023a582c5} \\
 \bottomrule
 \end{tabular}
-\caption{KryptoNyte sources for Chapter 19, data revision 1.0.0.
+\caption{KryptoNyte sources for Chapter 19, data revision 1.1.0.
 The combined run includes the width experiment.}\label{tab:issue_sources}
 \end{table}
 
@@ -457,6 +460,8 @@ also exercise dependencies, redirects, wrong-path stores and precise
 faults. The evidence is limited to the implemented environment and
 test cases. It confers no ISA certification.
 
+\input{04_19_4a_speculation}
+
 The in-order and out-of-order designs both choose instructions in
 hardware from an ordinary sequential binary. We next consider what
 changes when the compiler specifies which operations belong together.
@@ -543,7 +548,12 @@ program and examined how to compare them.
     utilization affect the choice of width.
     \item ReorderNyte uses buffer slots as physical names. Independent
     operations can pass a waiting consumer, while commitment remains
-    in program order. VLIW instead encodes parallel work in a packet.
+    in program order.
+    \item SpecuNyte and QuadReorderNyte keep separate speculative and
+    committed register maps. They allow early execution while reserving
+    external stores for commit. DeepNyte adds two stages and pays two
+    extra empty retirement cycles on the measured redirect.
+    \item VLIW encodes parallel work in an instruction packet.
 \end{itemize}
 
 
@@ -815,5 +825,33 @@ instruction until the error is reported. A younger store may have
 computed its address, but only the head can request memory. Discarding
 the younger entries therefore preserves the pre-fault register and
 memory state after all older instructions have retired.
+$\diamond$
+\end{problem}
+
+\begin{problem}
+In Table~\ref{tab:rename_prefix}, suppose \texttt{x6} holds 4 and
+lane 3 encounters an instruction access fault. Which name should
+\texttt{x5} have when the processor reports the fault? How would the
+answer change if the branch were taken?
+
+\textbf{Solution.}
+The branch falls through because 3 differs from 4. The first two
+writes and the branch commit. The processor reports the fault at
+lane 3 with \texttt{x5} mapped to $p_{33}$. On a taken branch, the
+same name survives but the fault disappears with the wrong path.
+$\diamond$
+\end{problem}
+
+\begin{problem}
+The first redirect in Figure~\ref{fig:window_refill} is followed by
+eight empty cycles on one core and ten on the other. By what factor
+must the clock frequency increase to keep the duration of the empty
+cycles unchanged? Does this settle which machine runs a program faster?
+
+\textbf{Solution.}
+Set $8/f_1=10/f_2$. The second clock must run at $10/8=1.25$ times
+the first frequency. This compares only the empty intervals. For a
+complete program we also need the number of redirects and the cycles
+spent doing other work. Compare total cycles divided by frequency.
 $\diamond$
 \end{problem}
