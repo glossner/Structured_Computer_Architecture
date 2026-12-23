@@ -20,8 +20,9 @@ older values and discard an entire wrong path.
 \index{register renaming!physical register file}
 \index{free list}
 
-Consider this four-instruction packet. Assume that the branch is
-predicted to fall through. The physical names in
+Consider a four-wide fetch. The branch in lane 2 is predicted
+\emph{not taken}, so the next sequential instruction fills lane 3
+of the same packet. The physical names in
 Table~\ref{tab:rename_prefix} are illustrative.
 
 \begin{table}[htbp]
@@ -95,7 +96,7 @@ Compare \texttt{pair32} with \texttt{quad32} in
 Table~\ref{tab:window_configs}. We have held the number of entries
 and physical names fixed, but doubled the number of banks and halved
 their depth. The front end fetches up to four consecutive instructions
-from the current PC. A predicted transfer ends the packet. Its unused
+from the current PC. Only a predicted taken transfer ends the packet early. Its unused
 lanes remain empty. Commit can retire a prefix of the head row, but
 cannot fill empty slots from the next row. Thus a nominal 32-entry
 window may contain considerably fewer than 32 instructions.
@@ -144,8 +145,8 @@ Cycle & Selected for issue & Data port & Retired PCs \\
 36 & \texttt{40,34,3c} & idle & \texttt{30,34,38} \\
 \bottomrule
 \end{tabular}
-\caption{Selected cycles of the four-wide, 32-entry
-\texttt{speculation} ELF with delayed memory. PCs are hexadecimal byte
+\caption{Selected cycles of the \texttt{speculation} ELF on QuadReorderNyte
+(\texttt{quad32}) with delayed memory. PCs are hexadecimal byte
 offsets from \texttt{0x80000000}. The load retires on cycle 24 without
 a second data-port request.}
 \label{tab:specu_forward}
@@ -186,8 +187,8 @@ after each complete row.
   \draw[black!15] (\x,-0.45) -- (\x,2.45);
   \node[below] at (\x,-0.48) {\x};
 }
-\node[left] at (0,1.75) {\texttt{quad32}};
-\node[left] at (0,0.55) {\texttt{deep}};
+\node[left] at (-0.12,1.75) {\texttt{quad32}};
+\node[left] at (-0.12,0.55) {\texttt{deep}};
 \foreach \y/\last in {1.75/9,0.55/11} {
   \fill[blue!20] (0.5,\y-0.32) rectangle (\last-0.5,\y+0.32);
   \fill (0,\y) circle (2.1pt);
