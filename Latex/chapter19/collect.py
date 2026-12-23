@@ -81,11 +81,21 @@ def main():
             control = {"staged": {n: v["1"] for n, v in widths.items()},
                        "retimed": load(args.study / "deep.json")}[key]
             require(runs == control, f"Changed counters or retirement streams for {key}")
+        elif source == "smt" and key == "simul1":
+            from smt.physical import RTL
+            require(digest == RTL[key], "Different SimulNyte control elaboration")
+            rows = list(csv.DictReader((HERE / "smt/smt-harts.csv").read_text().splitlines()))
+            solo = [r for r in rows if r["batch"].startswith("copies-") and r["harts"] == "1"]
+            require(len(solo) == len(manifest), "Expected one solo batch of each image")
+            runs = {r["name"]: dict(cycles=int(r["cycles"]), retired=int(r["retired"]),
+                                    result=int(r["result"]), trace=r["trace"]) for r in solo}
+            require({k: r["cycles"] for k, r in runs.items()} == records["drain"]["cycles"],
+                    "Solo SimulNyte timing differs from D7")
         elif source == "window":
             runs = load(args.study / (key + ".json"))
         else:
             raise ValueError(f"Unknown source {source}")
-        if suite == "rv32i":
+        if suite == "rv32i" and source != "smt":
             require(f"{digest}  {key}" in expected, f"Unrecognized mapped RTL for {key}")
         if key == "balanced":
             require(runs == load(args.study / "combined.json"), "Recovery counters changed")
