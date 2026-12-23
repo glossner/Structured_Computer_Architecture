@@ -1,0 +1,258 @@
+% Chapter 19, data revision 1.8.0
+\subsection{Balancing a feedback loop against a cycle budget}
+\label{sec:cycle_budget}
+\index{pipeline!balancing feedback paths}
+\index{critical path!carry selection}
+\index{wakeup!fixed latency}
+
+A processor can have a short clock period and still finish last.
+To see how, give each register path a budget of 666.667\,ps,
+about one cycle at 1.5\,GHz. Keep the same mapped ASAP7 TT cells
+and constraints. For each group of destination registers, find the
+slowest path from \emph{any} launching register. Include clock-to-Q
+and setup. A path that returns to its starting register counts too.
+
+In Staged 1, selecting a forwarded operand can change the high bit
+of the next fetch address. From the select register to the PC, the
+27 logic cells take 928.904\,ps. The launch costs 55.489\,ps and
+setup costs 6.550\,ps. Subtract these two costs from the budget.
+Only 604.628\,ps remains for logic. Moving a single gate is unlikely
+to recover the missing 324.276\,ps.
+
+\paragraph{Try a cut and predict what will stall.}
+In trial S1, decode waits for the producer to reach memory before
+selecting its result. Memory also redirects fetch. A taken branch
+now discards one more instruction. The path into the PC falls to
+506.269\,ps, yet selecting an ALU result still needs 973.757\,ps.
+Across 22 images we spend 36,394,029 cycles waiting on non-load
+data dependencies. The suite takes an estimated 401.403\,ms,
+up from 327.427\,ms. These are durations of an entire run.
+One cycle lasts a fraction of a nanosecond.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Capture group (ps) & Staged 1 & S1 & S2 & S3 \\
+\midrule
+Fetch PC & 991 & 506 & 544 & 584 \\
+Decode packet and valid & 899 & 577 & 588 & 614 \\
+Execution operands & 908 & 521 & 586 & 613 \\
+Partial arithmetic & --- & --- & 599 & 594 \\
+Memory packet & 968 & 974 & 466 & 482 \\
+Register file & 566 & 640 & 557 & 556 \\
+Trap state & 464 & 446 & 446 & 444 \\
+\bottomrule
+\end{tabular}
+\caption{Worst mapped register path to each scalar destination.
+Each column uses one netlist. Compare the maximum with the budget.
+Adding the rows would mix different instructions and paths.}
+\label{tab:scalar_cycles}
+\end{table}
+
+\paragraph{Carry the alternatives across the boundary.}
+S2 splits execution into EX1 and EX2. In EX1 each byte computes
+$a+b$ and $a+b+1$ independently. Each candidate has nine bits.
+EX2 selects the correct candidate for each byte using the carry out
+of the preceding byte. For subtraction, complement $b$ and start
+with carry one. A similar split lets the shifter handle distances
+0--7 in EX1 and whole bytes in EX2. Keep a guard bit above bit 31.
+For a logical right shift by eight, the first shift is zero.
+Losing the guard could turn the second shift into a signed one.
+
+Now every group fits, but an immediate ALU consumer waits two cycles
+and a taken transfer costs four. S3 uses the slack at EX2 to deliver
+the ALU value to decode and the target to fetch one edge earlier.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Instruction in S3 & 1 & 2 & 3 & 4 & 5 \\
+\midrule
+\texttt{addi x1,x0,7} & ID & EX1 & EX2 & MEM & \\
+\texttt{add x2,x1,x1} & & wait & ID & EX1 & EX2 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At edge 3 both source latches take the result from EX2. If an
+older instruction in MEM writes the same register, the younger
+EX2 value wins. A load still needs the acknowledged memory value.
+A blocked transfer holds the pipeline. An older memory fault must
+cancel even the redirecting instruction. Only retirement can change
+the architectural registers or write the scratchpad.
+
+The S3 clock period grows from 598.7325 to 613.7755\,ps relative
+to S2, but the suite drops from 529,309,596 to 415,372,446 cycles.
+Multiplying each count by its own period gives 316.915 and
+254.945\,ms. The critical path now controls whether a decode bit
+holds its value. Three buffers alone take 233.362\,ps on that path.
+The extra boundary costs 312 flops relative to Staged 1. S3 uses
+6.86\% more mapped cell area and completes the suite 22.14\% sooner.
+
+\paragraph{Separate retirement from cleanup.}
+Now consider the four-wide Retimed core. Its ROB head affects
+insertion into the issue queue in 1,140.396\,ps. It also controls
+the scoreboard in 1,133.510\,ps and the rename map in 1,112.085\,ps.
+Cutting just the longest path would save less than 7\,ps.
+
+D1 commits the legal prefix of a row and records whether the
+machine must recover or stop. The next cycle restores the rename
+map and free list from the committed state. That cycle can neither
+retire nor access memory. A younger instruction must never write
+a physical register that recovery could already have reassigned.
+This removes the long queue path. A different path still goes from
+the head through store selection to a completion entry in
+1,066.676\,ps. Splitting the ALU and deferring cleanup increase
+the gap after a misprediction from ten to twelve empty retirement
+cycles. The estimated suite time increases.
+
+D2 prepares a legal prefix during the head read. Stop at the first
+incomplete instruction, or just after a completed memory operation,
+fault or redirect. At commit subtract lanes already consumed.
+Keep a partially retired row. Discard the old snapshot when the
+head advances. A held store supplies a stable copy of its address
+and data. A load can use the nearest older store only if the
+address and byte coverage agree. Otherwise the load waits for
+ordered service. Now the critical path goes through prediction.
+The additional wakeup scan and row bubbles cost more than the
+shorter clock saves.
+
+\paragraph{Restore useful overlap without guessing a load latency.}
+D3 checks both sides of a circular issue bank in parallel. A
+fixed-latency producer announces its destination tag in EX1.
+Sample readiness in EX2, grant when the producer writes back and
+read its result after the write. Check the announcement against
+the actual write mask two cycles later. Cancel outstanding
+announcements during cleanup. Loads give no such promise.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rlp{0.53\linewidth}@{}}
+\toprule
+Cycle & PC offset & Event \\
+\midrule
+15 & \texttt{10, 14} & Store and load issue together. \\
+21--26 & \texttt{10} & The ordered port holds the store. \\
+27 & \texttt{10} & The port acknowledges it. The store retires. \\
+28 & & The next prefix is still in preparation. \\
+29 & \texttt{14} & The load retires with \texttt{x28 = 80002000} without a second transfer. \\
+31 & \texttt{18} & The dependent branch issues. \\
+37 & \texttt{18, 1c} & The branch and its successor retire together. \\
+\bottomrule
+\end{tabular}
+\caption{Selected events in the D6 \texttt{speculation} run with
+variable response latency. PC offsets from \texttt{80000000} and
+data are hexadecimal. Compare the earlier Retimed trace.}
+\label{tab:drain_example}
+\end{table}
+
+\paragraph{Inspect the gates that the mapper chose.}
+D4 moves part of the target calculation into fetch. Combine the PC,
+the lane offset and the displacement into two words by saving the
+carries. Capture byte sums for both carry inputs. Resolve the carries
+and select the first predicted transfer in decode. The path to the
+PC drops from 872.059 to 620.391\,ps. Yet this version is slower.
+The counter lookup maps to a chain of fifteen five-input OR gates
+on the path to a predicted direction bit. Most take about 46\,ps.
+The whole path takes 1,000.408\,ps.
+
+D5 uses the same 64 counters, rotating the wires by a constant
+amount for each lane. Three index bits select within each group of
+eight. Three more select the group. Check every direction against
+the original array read. With the long OR chain gone, it takes
+717.766\,ps for the ROB count to control a decode bit.
+
+\paragraph{Move an enable, then prove when it is valid.}
+D6 computes the \emph{next} capacity decision in parallel with
+updating the counts. Include the push, pop, returned names and
+whether the next packet is valid. A full queue cannot accept a
+new row on the same edge as a pop in this design. Register the
+decision and check it against the old stall equation on every
+cycle. The completion array may capture irrelevant data during
+cleanup. Its valid bit remains clear. A later use requires a fresh
+write. Moving the enable of a payload is safe only if every reader
+obeys the valid bit.
+
+Now the slowest path in D6 runs from a fault code to a predictor
+counter. The general retirement test includes a memory handshake.
+A conditional branch never needs that handshake. Classifying the
+operation while reading the head row makes a narrower test possible.
+
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Design & Head read & Commit decision for one lane \\
+\midrule
+D6 & Capture result & Accepted instruction is a branch \\
+D7 & Mark fault-free branch & Mark set and lane in live prefix \\
+\bottomrule
+\end{tabular}
+\end{center}
+D7 checks that both rules give exactly the same enable on every cycle.
+The new classification takes 375.844\,ps to reach its register.
+The longest path to a counter now takes 600.682\,ps. These two
+numbers belong to successive stages. The mapper added seven flops
+and 6.53\,$\mu\mathrm{m}^2$ relative to D6.
+
+\paragraph{Measure the path that took its place.}
+The issue bank now sets the period. A pending bit selects the PC
+of the operation entering register read. The launch takes 45.172\,ps,
+ten logic cells take 590.475\,ps and setup takes 20.892\,ps.
+Three buffers account for 227.509\,ps of that logic. The largest
+fanout along the mapped path is ten. An observation port that counts
+pending instructions is slightly slower still.
+
+\input{chapter19/trials}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Build & RTL cycles & IPC & Period (ps) & Area ($\mu\mathrm{m}^2$) & Time (ms) \\
+\midrule
+\BudgetRows
+\bottomrule
+\end{tabular}
+\caption{Ten revisions and their two controls on the same 22 images.
+IPC is the geometric mean. Time is the sum of cycles times the
+unrounded register period. Period and cell area are mapped ASAP7
+RVT TT estimates. Compare time within and across the two groups.}
+\label{tab:budget_trials}
+\end{table}
+
+D7 takes 656.5394\,ps internally and 656.6404\,ps including the
+observation port. Only 10.1276\,ps of the internal budget remains.
+S3 has 52.8915\,ps to spare. Both fit this mapped budget. Even
+modest wire or clock delays could change the result. A useful next
+experiment would keep grant selection close to a small bank of
+payload registers and measure it again after placement.
+
+\paragraph{Why does the four-wide design finish later?}
+D4 through D7 have identical cycle counts, retirement streams and
+event counters for every image. In D7 a full ROB blocks dispatch
+in 23.91\% of cycles. In 14.31\% at least two ready operations
+compete for one issue bank. Each redirect leaves thirteen empty
+retirement cycles on average. Across 15,053,569 redirects these
+gaps account for 195,696,397 cycles. These observations can overlap.
+
+Compared with Retimed, D7 needs 18.05\% more cycles but takes
+32.04\% less estimated time. Its cell area falls by 10.85\%.
+Compared with S3, it needs both more cycles and a longer period.
+Four issue slots cannot hide the cost of waiting for the next
+retirement row, a load or the right branch path. The same software
+multiplication routines and inputs run on both machines.
+
+The accompanying \texttt{CHAPTER19.md} links the public changes.
+Compare D4 (\texttt{f1443d8}) with D5 (\texttt{7912c98}) to see the
+two counter lookups. D7 (\texttt{c061ff3}) shows the retirement
+check. Each working version passed 40 architectural cases against
+Spike at both memory settings, including the two fence cases with
+identical loaded bytes. The first D3 priority mask lacked an
+explicit width and failed to elaborate. Only the corrected D3
+appears in the table.

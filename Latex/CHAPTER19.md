@@ -1,4 +1,4 @@
-# Chapter 19 experiment record v1.7.0
+# Chapter 19 experiment record v1.8.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. It leaves the teaching snapshot unchanged.
@@ -25,6 +25,9 @@ give each change relative to its own baseline.
 | One-step multiply repair | [8d1e55fa3cf297c4468c3dbc4a451aca1eb6d49b](https://github.com/Ypologist/KryptoNyte/tree/8d1e55fa3cf297c4468c3dbc4a451aca1eb6d49b/textbook/rv32i) | Pending [PR #64](https://github.com/Ypologist/KryptoNyte/pull/64), independent of #63 |
 | Retimed DeepNyte | [316de8dc7f69a0551566723750716d18170667b4](https://github.com/Ypologist/KryptoNyte/tree/316de8dc7f69a0551566723750716d18170667b4) | Pending [PR #65](https://github.com/Ypologist/KryptoNyte/pull/65), based on #63 |
 | Staged scalar | [e6542a7dfaba0f5498972655e71dca83a0503f52](https://github.com/Ypologist/KryptoNyte/tree/e6542a7dfaba0f5498972655e71dca83a0503f52) | Pending [PR #66](https://github.com/Ypologist/KryptoNyte/pull/66), based on #65 |
+| Scalar trials through S3 | [c36d2608a6cdc7d20af6009355d47234ccfa4959](https://github.com/Ypologist/KryptoNyte/tree/c36d2608a6cdc7d20af6009355d47234ccfa4959) | Pending [PR #67](https://github.com/Ypologist/KryptoNyte/pull/67), based on #66 |
+| DeepNyte through D7 | [c061ff3cc19930b46436ae3a0be64a81de33fd58](https://github.com/Ypologist/KryptoNyte/tree/c061ff3cc19930b46436ae3a0be64a81de33fd58) | Pending [PR #68](https://github.com/Ypologist/KryptoNyte/pull/68), based on #67 |
+| All trial fingerprints and reports | [cf96c53c486a8f6eac3fd42c0d21c43dc986346a](https://github.com/Ypologist/KryptoNyte/tree/cf96c53c486a8f6eac3fd42c0d21c43dc986346a) | Reporting revision of #68 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -366,8 +369,9 @@ delays are zero. Each output has a 2 fF load. The netlist includes
 standard-cell arrays. It excludes external memory and wire RC.
 The 1,000 ps period provides a common reference for setup slack.
 The staged scalar has +9.0570 ps register setup slack at this test point.
-The other 27 netlists have negative slack. Both new variants miss
-the 666.7 ps design goal.
+Both Staged 1 and Retimed miss the 666.667 ps design goal.
+S2, S3 and D7 fit that register budget. Read the exact internal and
+all-path periods in [timing.csv](chapter19/timing.csv).
 
 The [public STA script](https://github.com/Ypologist/KryptoNyte/blob/0d9c8ed47efcd3dd569a5c15def31fdcacfe028f/physical_design/asap7/mapped.tcl)
 writes two reports on the same constrained netlist.
@@ -384,9 +388,10 @@ arithmetic. The [earlier all-path dataset](https://github.com/glossner/Structure
 remains available for comparison. The RTL, netlists, input hashes,
 cycle counts and validation outcomes did not change.
 
-Five builds have stricter interface limits. Instruction inputs drive
+Six builds have stricter interface limits. Instruction inputs drive
 the worst setup paths on `fe` and `zfe`. Allocation event bit 2 is
-the limiting output on `pair32`, `quad32` and `quad64`. The printed
+the limiting output on `pair32`, `quad32` and `quad64`. D7 has a slightly
+slower pending-count output. The printed
 equals sign means the two periods coincide. A system using these ports
 must account for the interface paths, external memory and clock
 distribution before adopting a frequency.
@@ -394,12 +399,12 @@ distribution before adopting a frequency.
 ### Read the numbers
 
 * The RV32I reference is `issue1`, the one-slot version of the width
-  study. The 21 designs each retired 236,802,283 instructions across
+  study. The 31 designs each retired 236,802,283 instructions across
   the same 22 images. Each run starts from reset and stops at the
   first nonzero mailbox store. Each of the five scalar designs was
   replayed twice. The 15 previously reported scalar counts reproduced.
-  Scalar runs check image identity, result and retire count. The 16
-  width and window designs also agree on a retirement digest per image.
+  Scalar runs check image identity, result and retire count. The 26
+  later designs also agree on a retirement digest per image.
 * Use `mapped_r2r_period_ps = 1000 - r2r_slack_ps` and
   `mapped_r2r_MHz = 10^6 / mapped_r2r_period_ps`. The fields
   `mapped_all_period_ps` and `mapped_all_MHz` appear alongside them
@@ -439,13 +444,18 @@ distribution before adopting a frequency.
 
 ### Compare each change with its baseline
 
-The [nine paired rows](chapter19/comparisons.csv) use the exact
+The [21 paired rows](chapter19/comparisons.csv) use the exact
 revisions in the Sources table. For the issue and recovery controls,
 compare `unified`, `early` and `combined` at #61 with `specu` at #58.
 Compare `balanced` at #63 with `combined` at #61. At #59 use `pair32`
 to isolate width and `quad32` to study window size. Use `quad32`
 at #59 for the equally wide, equally sized window in `deep` at #60.
-The last two rows pair `deep` with `retimed` and `issue1` with `staged`.
+The eighth and ninth rows pair `deep` with `retimed` and `issue1` with `staged`.
+
+The other twelve pairs compare neighboring trials and both selected
+variants against their respective controls. The first nine feed the
+earlier percentage table. The feedback section uses `trials.tex` for
+absolute values before and after each change.
 
 These designs passed the 40 architectural comparisons against Spike
 at each memory latency, their directed tests and the 22-image retirement
@@ -459,6 +469,83 @@ minus 100. Rate uses geometric mean IPC times internal MHz. For
 For `quad32` to `deep` the estimated mean rate rises 61.25% and
 estimated suite time falls 38.17% (1.6175× speedup).
 The two statistics give different weights to the long images.
+
+### Replay the 666.667 ps experiments
+
+The [scalar change record](https://github.com/Ypologist/KryptoNyte/blob/c36d2608a6cdc7d20af6009355d47234ccfa4959/physical_design/asap7/CYCLE.md)
+and [DeepNyte change record](https://github.com/Ypologist/KryptoNyte/blob/cf96c53c486a8f6eac3fd42c0d21c43dc986346a/physical_design/asap7/DRAIN.md)
+give the hypotheses, precise Chisel changes, counter definitions, diagrams,
+critical cells, stage budgets and reproduction commands for each revision.
+The [teaching section](04_19_4g_cycle.tex) follows the two feedback loops.
+The original Staged 1 and Retimed rows remain controls.
+Each row below gives the precise elaboration commit, including rejected
+versions. Compare each row with its predecessor in the same family.
+The unnumbered `cycle` and `drain` keys are the final source choices.
+
+| Trial | Key | Chisel revision | What changed |
+|---|---|---|---|
+| S1 | `cycle1` | [c302dc54a5e42489e75b22b505d3e2fc1b1d1ed5](https://github.com/Ypologist/KryptoNyte/commit/c302dc54a5e42489e75b22b505d3e2fc1b1d1ed5) | Delay bypass and redirection until memory |
+| S2 | `cycle2` | [a0d629374bbb3733821a24b580bda990bdb2b717](https://github.com/Ypologist/KryptoNyte/commit/a0d629374bbb3733821a24b580bda990bdb2b717) | Separate byte candidates from carry selection |
+| S3 | `cycle` | [02078bd04dd127c7e7a650a36075aaae24d1ca06](https://github.com/Ypologist/KryptoNyte/commit/02078bd04dd127c7e7a650a36075aaae24d1ca06) | Restore EX2 feedback and test the guard bit |
+| D1 | `drain1` | [dadf1b3e630bd9aa5847f9b0e6a8caae52f7ecb4](https://github.com/Ypologist/KryptoNyte/commit/dadf1b3e630bd9aa5847f9b0e6a8caae52f7ecb4) | Separate cleanup and split execution |
+| D2 | `drain2` | [7f6034f455d97acdf4eacc44b45653f487546350](https://github.com/Ypologist/KryptoNyte/commit/7f6034f455d97acdf4eacc44b45653f487546350) | Plan a retirement prefix and register readiness |
+| D3 | `drain3` | [427f3aa4f33d7edb68eae62e578ecb54a3d08e4a](https://github.com/Ypologist/KryptoNyte/commit/427f3aa4f33d7edb68eae62e578ecb54a3d08e4a) | Use circular priority and announce fixed-latency results |
+| D4 | `drain4` | [f1443d882fd20401eacfc4aebec93ce2621ec772](https://github.com/Ypologist/KryptoNyte/commit/f1443d882fd20401eacfc4aebec93ce2621ec772) | Factor target arithmetic and defer credits |
+| D5 | `drain5` | [7912c983ac4da60d358908e67eab26ca48c31d93](https://github.com/Ypologist/KryptoNyte/commit/7912c983ac4da60d358908e67eab26ca48c31d93) | Index the rotated counter array |
+| D6 | `drain6` | [7aea8786945cd7f4be7ac4f95a74a2cbc6702fb9](https://github.com/Ypologist/KryptoNyte/commit/7aea8786945cd7f4be7ac4f95a74a2cbc6702fb9) | Register the exact next stall condition |
+| D7 | `drain` | [c061ff3cc19930b46436ae3a0be64a81de33fd58](https://github.com/Ypologist/KryptoNyte/commit/c061ff3cc19930b46436ae3a0be64a81de33fd58) | Preclassify fault-free branches in the head read |
+
+The first attempt at D3 could not elaborate the circular priority
+mask. See [the failed patch](https://github.com/Ypologist/KryptoNyte/commit/b10d40bfe3d4b66e4057fcd3f29cee8d381ae587).
+It has no IPC, timing or area row. D3 uses the explicit mask width.
+The additional S3 guard-bit tests are on the same hardware as
+[the bypass change](https://github.com/Ypologist/KryptoNyte/commit/b03a56a814d1d0845bf5102fe91cbd4104cd3b0f).
+Use clean output directories to exclude an unused ALU file from S1.
+The scalar record retains the diagnostic results from the extra input.
+Even an uninstantiated source file can change mapping order.
+
+The ten working builds passed 40 architecture cases at both settings,
+including all 84,054 retirements per setting. Two fence cases have
+identical loaded bytes. For S1, S2, D1 and D2 the 40+40 runs used saved
+Verilator executables with the reference ELFs from the later full gates.
+Each revision also passed the 22-image retirement checks. D4 through
+D7 match on every recorded workload counter and digest. D3 through D7
+ran four directed programs twice, including delayed port completion,
+partial retirement, tag reuse and recovery. For the trace in the text
+use `rtl/DeepNyte/rv32i/target/drain/speculation.6.exec` and the adjacent
+`.trace` file. These are bounded checks for RV32I.
+
+For each trial set `id` as above and follow the linked reproduction
+commands in its own checkout. Keep the original 21 mappings and set
+`ALL` to the parent of `MAPPED` with `MAPPED="$ALL/mapped"` and generated
+RTL in `"$ALL/rtl/$id"`. Set `TOOLS="$K/physical_design/asap7"` where
+`K` is the #68 reporting revision. The full gates for the final designs
+and the commands for verifying the combined report are shown below.
+
+~~~bash
+# Run each pair in its own checkout, with the same reference study.
+tests/sim/check_issue.sh cycle
+JOBS=6 python3 tests/sim/issue_study/cycle.py
+tests/sim/check_window.sh drain
+JOBS=6 python3 tests/sim/issue_study/window.py drain
+# Use the mapped directories and measurement JSON from the ten checkouts.
+export ASAP7_OUT="$MAPPED" CYCLE="$ALL/rtl/cycle" DRAIN="$ALL/rtl/drain"
+export TRIALS="$ALL/rtl"
+"$TOOLS/study.sh" check
+python3 "$TOOLS/report.py" "$MAPPED" "$ASAP7_LIB" --lef "$LEF" \
+  --study "$STUDY" --balanced --retimed --staged --cycle --drain --trials
+for id in drain5 drain6 drain; do cmp "$STUDY/drain4.json" "$STUDY/$id.json"; done
+~~~
+
+The original study variables through `RETIMED` and `STAGED` must point
+at the historical inputs. Do not regenerate an old row from a later
+copy of shared Scala. Keep the native picosecond units. The command
+`python3 "$TOOLS/budget.py" "$MAPPED/$id" "$WORK/stages/$id"` times
+all register launches into each disjoint capture group and verifies
+the unrestricted register report. Use a fresh destination. S3 and D7
+both fit 666.667 ps at the mapped register boundary. The pending-count
+output is 0.1010 ps slower on D7. Neither result includes routed
+parasitics, clock distribution or external memory delay.
 
 ### Check the two retimed datapaths
 
@@ -561,11 +648,11 @@ coverage excludes the separate privileged trap tests.
 
 First reproduce the experiments above with the documented revisions,
 toolchain and library. Use these absolute paths without spaces. `K` is
-a KryptoNyte checkout at `e6542a7dfaba0f5498972655e71dca83a0503f52`.
+a KryptoNyte checkout at `cf96c53c486a8f6eac3fd42c0d21c43dc986346a`.
 `STUDY` contains the 22-image manifest, binaries, `measurements.json`
 and the ReorderNyte and speculative JSON files through `balanced.json`,
-plus `retimed.json` and `staged.json`.
-`MAPPED` contains the 21 matching ASAP7 report directories from
+plus `retimed.json`, `staged.json` and the ten feedback trial JSONs.
+`MAPPED` contains the 31 matching ASAP7 report directories from
 `study.sh`. Set `ASAP7_LIB` to the verified TT Liberty file and `LEF`
 to `asap7sc7p5t_28_R_1x_220121a.lef`. Set `WORK` to a new empty scratch
 directory. Keep the original runs and generated files separate.
@@ -625,7 +712,7 @@ cmp "$WORK/records.json" "$here/records.json"
 
 The collector verifies port constraints, timing units, mapped netlist
 hashes, cell areas and path classes. It checks the scalar elaborations
-against their simulated RTL fingerprints, and the 21 RV32I mappings
+against their simulated RTL fingerprints, and the 31 RV32I mappings
 against the public revision manifest. The seven additional netlists and
 their setup and hold reports also reproduced on a second mapping.
 We repeated static timing analysis on the 25 original mapped netlists
@@ -788,3 +875,18 @@ file digest without changing any measurement.
 | `unified.json` | `c5c16a660928d081888a1c9317ae21ac68e2eb7e16d5e89a088bb9ebea8f40aa` |
 | `early.json` | `1c560defe8ee1d0cc63e95d4b3dc6b662045307415489f4eb665cd7dc848c7a5` |
 | `combined.json` | `77229f9098993c2d8cc1a4fdc53fba05915ed555d87df444d24ae1c6214b78ad` |
+
+## Feedback trial checksums
+
+| Result | SHA-256 |
+|---|---|
+| `cycle1.json` | `3c65dbd41a318623fc193612473c8268349ee6bed63587f05c65b639132ef8d7` |
+| `cycle2.json` | `8954a721a00f2c2404b8c4d35db199a529d27dbecaeeeaa0b1e5471bc0e55657` |
+| `cycle.json` | `22729c0865e5d5f36596e6ef2352e4acb67f9dc903c32fa540887751ac3972b3` |
+| `drain1.json` | `fc680f3f3e1818f3b916bd06e195615028330694006d6c492fcd61ab6bca5f22` |
+| `drain2.json` | `7e99dfb8d0391c93e10bcb0570061e42a26f3c0487bbd5c9c06e7d2416a1a325` |
+| `drain3.json` | `dc1ad0633468e1f538bce4eaddf143fc50b32809b27c9208445d208c51acb55c` |
+| `drain4.json` | `9aa6d48f49c75931e7ecc90fd6494dc281df460951705fa7568b0c789f40f8c1` |
+| `drain5.json` | `9aa6d48f49c75931e7ecc90fd6494dc281df460951705fa7568b0c789f40f8c1` |
+| `drain6.json` | `9aa6d48f49c75931e7ecc90fd6494dc281df460951705fa7568b0c789f40f8c1` |
+| `drain.json` | `9aa6d48f49c75931e7ecc90fd6494dc281df460951705fa7568b0c789f40f8c1` |
