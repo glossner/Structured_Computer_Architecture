@@ -19,10 +19,11 @@ All clocks here are \emph{mapped, pre-layout estimates}.
 Yosys 0.52 and ABC mapped each core, including its arrays, to
 ASAP7 RVT TT at 0.70\,V and $25\,^\circ$C. OpenSTA 3.1.0 used
 an ideal 1,000\,ps clock, 50\,ps input transitions, zero I/O delays
-and 2\,fF output loads. The worst setup slack $s_d$ in ps includes
-all constrained paths, even observation pins. Every design missed
-the target. The external scratchpad contributes no delay.
-Section~\ref{sec:asap7_paths} treats placement and routing separately.
+and 2\,fF output loads. Let $s_d$ be the worst register-to-register
+setup slack in ps. Both tables use this clock (Reg.) for performance.
+All includes the ports. Both columns give MHz and $=$ indicates
+the same period. The external scratchpad contributes no delay.
+Section~\ref{sec:asap7_physical} illustrates wire and clock effects.
 
 For $C_{di}$ measured cycles on design $d$ and image $i$ we obtain
 \[
@@ -39,15 +40,16 @@ $1.255\times$.
 Each successful run of \texttt{dsp\_bench.bin} retired 804 instructions
 and stored 1,809. The one-step pipeline failed the test in
 Section~\ref{sec:one_step_check}. Its clock describes the faulty
-circuit and cannot establish an execution time.
+circuit. For fetch/execute, the input path limits the full interface
+to 408.2\,MHz. Even this assumes an immediate instruction response.
 
 \begin{table}[H]
 \centering
 \small
-\setlength{\tabcolsep}{6pt}
-\begin{tabular}{@{}lrrrrrrrr@{}}
+\setlength{\tabcolsep}{4.6pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
 \toprule
-Zmmul core & $W$ & $D$ & IPC & MHz & Cycles & $\mu$s & Rel. & Speedup \\
+Zmmul core & $W$ & $D$ & IPC & Reg. & All & Cycles & $\mu$s & Rel. & Speedup \\
 \midrule
 \MultiplyRows
 \bottomrule
@@ -85,14 +87,15 @@ counts through the first nonzero result store. The file
 Each design retired 236,802,283 instructions.
 
 IPC is the geometric mean of 22 ratios $I_i/C_{di}$. Rate multiplies
-that mean by the same row's MHz to give millions of instructions per
+that mean by the row's Reg. clock in MHz to give millions of instructions per
 second. Time $t_d=\sum_i t_{di}$ counts each image once, so longer
 programs carry more weight. For reference $r$, relative time is
 $t_d/t_r$ and speedup $S=t_r/t_d$.
 
-Of the four in-order widths, three slots give the shortest total
-time. The fourth saves cycles but lengthens the period. Fetch/execute
-assumes both external memories respond in the same cycle at zero delay.
+Three slots give the shortest total time among the four in-order
+widths. The fourth saves cycles but lengthens the period.
+For fetch/execute, Pair 32 and both Quad builds, the full interface
+cannot sustain the internal estimate even with zero I/O delays.
 
 \paragraph{Reading the configurations.}
 $D$ ends at writeback for SpecuNyte and QuadReorderNyte and at
@@ -106,16 +109,17 @@ to register read.
 \begin{table}[H]
 \centering
 \small
-\setlength{\tabcolsep}{6pt}
-\begin{tabular}{@{}lrrrrrrrrr@{}}
+\setlength{\tabcolsep}{4.6pt}
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
 \toprule
-RV32I core & $W$ & $D$ & ROB & IPC & MHz & Rate & ms & Rel. & $S$ \\
+RV32I core & $W$ & $D$ & ROB & IPC & Reg. & All & Rate & ms & Rel. & $S$ \\
 \midrule
 \RiscvSuiteRows
 \bottomrule
 \end{tabular}
 \caption{Cumulative RV32I comparison. Geometric mean RTL IPC,
-mapped ASAP7 clocks over all paths and estimated time for one suite.
-In-order 1 is the reference. Dashes indicate inapplicable fields.}
+mapped ASAP7 TT register-to-register MHz (Reg.) and time for one
+suite relative to In-order 1. All includes I/O. An equal sign means
+the periods coincide. Dashes indicate inapplicable fields.}
 \label{tab:cumulative_rv32i}
 \end{table}
