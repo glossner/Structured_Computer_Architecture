@@ -92,6 +92,72 @@ holds its value. Three buffers alone take 233.362\,ps on that path.
 The extra boundary costs 312 flops relative to Staged 1. S3 uses
 6.86\% more mapped cell area and completes the suite 22.14\% sooner.
 
+\paragraph{Precise synchronous exceptions at retirement.}
+\index{exceptions!precise retirement}
+\index{pipeline!exception handling}
+What if a store faults after its successor has already started?
+Section~\ref{sec:rob} explains the history of precise interrupts.
+For a synchronous exception, draw a line immediately \emph{before}
+the faulting instruction in program order. All older instructions on
+the correct path retire. Neither the faulting instruction nor any
+younger instruction changes architectural registers or memory.
+
+In S3, EX2 can detect a misaligned word store when aligned accesses
+are required. It sends the cause and address to MEM, which suppresses
+the request. An aligned store can still fail at the memory port.
+In both cases MEM takes the exception at the retirement boundary.
+The test in Table~\ref{tab:s3_precise_store} ends with
+\mbox{\texttt{sw x2,8(x2)}} and \mbox{\texttt{sw x1,0(x0)}} in that order.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rll@{}}
+\toprule
+Cycle & S3 pipeline event & Instruction retired \\
+\midrule
+4 & Write 5 to \texttt{x1} & \texttt{addi x1,x0,5} \\
+6 & Write 6 to \texttt{x1} & \texttt{addi x1,x1,1} \\
+8 & First store in EX1 & \texttt{add x2,x1,x1} \\
+9 & EX2 forms address $12+8=20$ & None \\
+10--12 & MEM holds the request, \texttt{ready=0}, \texttt{error=1} & None \\
+13 & MEM samples \texttt{ready=1}, \texttt{error=1} & None \\
+\bottomrule
+\end{tabular}
+\caption{Selected cycles of the S3 \texttt{SuperscalarSpec} store
+fault at \texttt{02078bd}. Cycle 0 is the first cycle after reset.
+The core samples the error only on a completed handshake.}
+\label{tab:s3_precise_store}
+\end{table}
+
+At edge 13, \texttt{stop} suppresses \texttt{wb.valid}. The trap
+records PC \texttt{0x8000000c}, cause 7 (store access fault) and
+\texttt{tval} 20, the byte address. The test requires exactly
+instructions 0, 1 and 2 to retire, in order. Its assertion
+\texttt{stores.isEmpty} means zero successful writes. One request
+completed, but the memory model must leave every byte unchanged
+on an error response. The younger store never reaches the port.
+An older MEM fault also cancels a younger EX2 redirect. Conversely, a successful taken branch
+advances to MEM and squashes a younger store or fetch fault.
+
+D7 can finish instructions out of order. At the head of the
+reorder buffer, a lane that requests memory, retires or reports a
+fault must satisfy \texttt{!live(j)(head) || accept(j)} for every
+older lane $j$. Each older instruction still present must retire
+on that very edge. In the \texttt{DrainSpec} test \texttt{split}
+at \texttt{c061ff3}, the older store writes 7 to address 0 in cycle 22. The store at PC
+\texttt{0x80000008} faults at address 4 in cycle 30. The third store
+never requests the port. Cleanup in cycle 31 permits neither a
+request nor a retirement. The first write survives. In the companion
+\texttt{partialFault} test a branch issues alongside an older load.
+When the load faults, the branch cannot redirect fetch and the
+younger store cannot reach memory.
+
+These RV32I cores report the trap and halt. The interface supplies
+no privileged trap handler, trap CSRs or return from a trap.
+The RV32I DSP image uses software multiplication. The separate
+Zmmul experiment tests hardware multiplication on other cores.
+
 \paragraph{Separate retirement from cleanup.}
 Now consider the four-wide Retimed core. Its ROB head affects
 insertion into the issue queue in 1,140.396\,ps. It also controls

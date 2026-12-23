@@ -6,7 +6,9 @@ The [final comparison](#reproduce-and-extend-the-final-processor-tables)
 combines measured cycles with mapped ASAP7 TT register-to-register
 setup periods. The [path data](chapter19/timing.csv) also identify
 the worst paths including I/O. [Paired comparisons](chapter19/comparisons.csv)
-give each change relative to its own baseline.
+give each change relative to its own baseline. The [precise exception
+examples](#replay-the-precise-exception-examples) add a cycle-by-cycle
+check of which instructions actually retire.
 
 ## Sources
 
@@ -546,6 +548,79 @@ the unrestricted register report. Use a fresh destination. S3 and D7
 both fit 666.667 ps at the mapped register boundary. The pending-count
 output is 0.1010 ps slower on D7. Neither result includes routed
 parasitics, clock distribution or external memory delay.
+
+### Replay the precise exception examples
+
+Teaching revision v1.8.1 adds a [retirement trace](04_19_4g_cycle.tex)
+to the v1.8.0 data. Section `sec:rob` in [Chapter 16](04_16_Performance_Optimized_Organization.tex)
+gives the history. Use fresh copies of the public sources. Set `K` to a
+KryptoNyte repository containing both trial commits.
+
+~~~bash
+set -eo pipefail
+scratch=$(mktemp -d)
+mkdir "$scratch/s3" "$scratch/d7"
+git -C "$K" archive 02078bd04dd127c7e7a650a36075aaae24d1ca06 \
+  rtl/DuoIssueNyte/rv32i textbook/rv32i/src | tar xf - -C "$scratch/s3"
+git -C "$K" archive c061ff3cc19930b46436ae3a0be64a81de33fd58 \
+  rtl/{DuoIssueNyte,SpecuNyte,DeepNyte}/rv32i textbook/rv32i/src | tar xf - -C "$scratch/d7"
+(cd "$scratch/s3/rtl/DuoIssueNyte/rv32i" &&
+  sbt 'testOnly scabook.riscv.SuperscalarSpec -- -z "partitioned scalar"' \
+      'testOnly scabook.riscv.CycleSpec')
+(cd "$scratch/d7/rtl/DeepNyte/rv32i" && sbt 'testOnly scabook.riscv.DrainSpec')
+~~~
+
+The tests check the architectural outcome. For the printed cycle numbers,
+sample the following signals in the scratch **test** files before the
+indicated clock steps and repeat the sbt commands. Both loops count from
+zero after reset. Count transfers only on `valid && ready`. Only a
+successful store changes the model's memory.
+
+**S3.** In [SuperscalarSpec](https://github.com/Ypologist/KryptoNyte/blob/02078bd04dd127c7e7a650a36075aaae24d1ca06/rtl/DuoIssueNyte/rv32i/src/test/scala/scabook/riscv/SuperscalarSpec.scala#L73-L100)
+insert this after `if (pcs.nonEmpty) groups += pcs` and before `clock.step()`.
+
+~~~scala
+if (memError && faultIndex == 3)
+  println(s"S3 c=$cycles issued=${value(io.issued)} retire=$pcs req=$req ready=${high(io.mem.ready)} error=${high(io.mem.error)} addr=${bits._1}")
+~~~
+
+The store issues in cycle 7. Follow the valid bits `xv`, `yv` and `mv`
+in [RiscvCycle](https://github.com/Ypologist/KryptoNyte/blob/02078bd04dd127c7e7a650a36075aaae24d1ca06/rtl/DuoIssueNyte/rv32i/src/main/scala/scabook/riscv/RiscvCycle.scala#L29-L93)
+to place it in EX1, EX2 and MEM in cycles 8, 9 and 10. The stage names
+follow from these transitions. The interface log shows the three
+retirement indices 0, 1 and 2 in cycles 4, 6 and 8. The assertion
+`groups.flatten.toSeq == (0 until faultIndex).filterNot(skipped)`
+requires exactly the ordered, correct-path prefix, including instructions
+that write no register. The address stays 20 through cycles 10–13.
+Only cycle 13 has a completed response. The separate misaligned
+`sw x1,2(x0)` case uses the [EX2 check](https://github.com/Ypologist/KryptoNyte/blob/02078bd04dd127c7e7a650a36075aaae24d1ca06/rtl/DuoIssueNyte/rv32i/src/main/scala/scabook/riscv/SlicedExecute.scala#L92-L103)
+with `byteWindow=false`. It reports cause 6 and address 2. The taken
+`beq` case skips both a store and an injected fetch error.
+
+**D7.** [DrainSpec](https://github.com/Ypologist/KryptoNyte/blob/c061ff3cc19930b46436ae3a0be64a81de33fd58/rtl/DeepNyte/rv32i/src/test/scala/scabook/riscv/DeepSpec.scala#L8)
+runs [WindowChecks](https://github.com/Ypologist/KryptoNyte/blob/c061ff3cc19930b46436ae3a0be64a81de33fd58/rtl/SpecuNyte/rv32i/src/test/scala/scabook/riscv/SpeculationSpec.scala#L143-L225).
+In its `run` loop, just before `dut.clock.step()` followed by
+`if (redirect)`, log the two cases below.
+
+~~~scala
+if (config.drain && (errorAt == 1 || (errorAt == 0 && requestDelay == 9))) {
+  val retired = io.retire.filter(r => high(r.valid)).map(r => index(value(r.pc)))
+  val issued = (0 until width).filter(i => (value(e.issueMask) & (1 << i)) != 0)
+    .map(i => index(value(e.issuePc(i))))
+  println(s"D7 case=$faultAt c=$cycle issue=$issued retire=$retired req=$req accepted=$accepted error=${high(io.mem.error)} addr=${bits._1} redirect=$redirect")
+}
+~~~
+
+In `split` (case 2) the store responses occur in cycles 22 and 30.
+The two requests have byte mask 15 and addresses 0 and 4. Only the first
+writes 7. The second reports cause 7 and `tval=4`. The [head checks](https://github.com/Ypologist/KryptoNyte/blob/c061ff3cc19930b46436ae3a0be64a81de33fd58/rtl/SpecuNyte/rv32i/src/main/scala/scabook/riscv/RiscvSpeculative.scala#L263-L280)
+require every older live lane to retire before or with a lane that
+requests memory, retires or faults. In `partialFault` (case 1) the
+load and its younger branch issue together in cycle 6. The older
+`addi` retires in cycle 12. The load fails in cycle 21. The
+younger branch never redirects and the younger store never issues a
+memory request. These are directed tests of the RV32I halt-and-report
+interface, separate from the DSP multiplier comparisons.
 
 ### Check the two retimed datapaths
 
