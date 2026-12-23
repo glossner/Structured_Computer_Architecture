@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## Chapter 19 experiment revision 1.2.0 - 2026-12-23
+
+### Added
+- [Chapter 19](Latex/CHAPTER19.md) compares global issue selection,
+  execute-time branch recovery and both changes together on the same
+  two-wide RV32I processor. A cycle diagram and a worked problem show
+  why the choice of retirement endpoints matters.
+- Per-image cycles, bank pressure, recovery intervals and two comparable
+  cell mappings explain why the highest measured IPC and highest
+  estimated throughput occur on different builds. The proposed code
+  commits and run digests are recorded separately from the teaching pin.
+
+---
+
 ## Chapter 19 experiment revision 1.1.0 - 2026-12-23
 
 ### Added
