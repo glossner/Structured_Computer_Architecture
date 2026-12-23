@@ -10,7 +10,8 @@ import subprocess
 SCALARS = dict(fe="rv32i_unpipelined", nofwd="rv32i_pipelined_nofwd", pipe="rv32i_pipelined",
                btfn="rv32i_pipelined_btfn", gshare="rv32i_pipelined_gshare")
 ZMMUL = dict(zfe="zmmul_unpipelined", znofwd="zmmul_pipelined_pipemul_nofwd",
-             zmul="zmmul_pipelined", zpipe="zmmul_pipelined_pipemul",
+             zmul="zmmul_pipelined", zmulfix="zmmul_pipelined",
+             zpipe="zmmul_pipelined_pipemul",
              zbtfn="zmmul_pipelined_pipemul_btfn", zgshare="zmmul_pipelined_pipemul_gshare")
 DSP = dict(sha256="927f904a5a9e15c8fc420fbf59dd4172973ae6136b9a30e5259e3695042556cb",
            tohost=0x80001000, expected=1809, retired=804, limit=500000)
@@ -29,8 +30,13 @@ def fingerprint(rtl):
     return sha256(lines.encode()).hexdigest()
 
 
+def directory(args, design):
+    root = args.repaired_synth if design == "zmulfix" else args.synth
+    return root / (SCALARS | ZMMUL)[design]
+
+
 def build(args, design):
-    rtl = args.synth / (SCALARS | ZMMUL)[design]
+    rtl = directory(args, design)
     expected = (args.code / "physical_design/asap7/inputs.sha256").read_text().splitlines()
     if design in SCALARS:
         require(f"{fingerprint(rtl)}  {design}" in expected, f"Unmatched mapped RTL for {design}")
@@ -80,7 +86,7 @@ def check_multiply(sims, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("synth", "code", "study", "images", "out"):
+    for name in ("synth", "repaired-synth", "code", "study", "images", "out"):
         parser.add_argument("--" + name, type=lambda p: Path(p).absolute(), required=True)
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()
@@ -92,6 +98,13 @@ def main():
         binary = (args.images if name in ("rv32i_bench", "dsp_bench") else args.study) / (name + ".bin")
         require(sha256(binary.read_bytes()).hexdigest() == ref["sha256"], f"Image mismatch for {name}")
         inputs[name] = binary
+    # Match all shared controls before comparing the proposed revision.
+    for key in ("fe", "nofwd", "pipe", "btfn", "gshare", "zfe", "zpipe", "zbtfn", "zgshare"):
+        control = (SCALARS | ZMMUL)[key]
+        require(fingerprint(args.synth / control) == fingerprint(args.repaired_synth / control),
+                f"Changed control RTL: {key}")
+    require(fingerprint(directory(args, "zmul")) != fingerprint(directory(args, "zmulfix")),
+            "Use separate original and repaired one-step elaborations")
     sims = {key: build(args, key) for key in SCALARS | ZMMUL}
 
     check_multiply(sims, args.out)
@@ -119,7 +132,7 @@ def main():
         for name, design, metrics in pool.map(run, jobs):
             results[design][name] = metrics
     for design, rows in results.items():
-        (args.out / design / "rtl.sha256").write_text(fingerprint(args.synth / (SCALARS | ZMMUL)[design]) + "\n")
+        (args.out / design / "rtl.sha256").write_text(fingerprint(directory(args, design)) + "\n")
         (args.out / (design + ".json")).write_text(json.dumps(rows, sort_keys=True, indent=2) + "\n")
     print(f"Verified {len(jobs)-1} completed runs and reproduced one timeout.")
 
