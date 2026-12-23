@@ -144,7 +144,7 @@ def timing_rows(records):
 # Compare each variant with its own control on the same 22 images.
 PAIRS = (("specu", "unified"), ("specu", "early"), ("specu", "combined"),
          ("combined", "balanced"), ("pair32", "quad32"), ("quad32", "quad64"),
-         ("quad32", "deep"))
+         ("quad32", "deep"), ("deep", "retimed"), ("issue1", "staged"))
 
 
 def paired_rows(records):
@@ -155,6 +155,8 @@ def paired_rows(records):
         require(before["status"] == after["status"] == "completed" and
                 b.keys() == a.keys() == records["suites"]["rv32i"]["images"].keys(),
                 f"Unmatched runs for {base}/{variant}")
+        if variant in ("retimed", "staged"):
+            require(a == b, f"Retiming changed cycle counts for {variant}")
         # Equal instruction counts for each pair cancel in this IPC ratio.
         ipc = D(str(geometric_mean(b[k] / a[k] for k in b)))
         clock = period(before, "r2r") / period(after, "r2r")
