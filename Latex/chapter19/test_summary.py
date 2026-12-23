@@ -17,6 +17,16 @@ class SummaryTests(unittest.TestCase):
     def compute(self, records=None):
         return summary.compute(PROFILES, deepcopy(records or RECORDS))
 
+    def test_call_evidence(self):
+        data = summary.call_tables.read()
+        self.assertEqual(summary.call_tables.render(RECORDS, data), (SUMMARY_DIR / "calls.tex").read_text())
+        for table, key in (("suite", "trace"), ("controls", "fusedCalls"), ("census", "jalr"),
+                           ("timing", "r2r"), ("stages", "comb_ps")):
+            broken = deepcopy(data)
+            broken[table][-1][key] = "-1"
+            with self.subTest(table=table), self.assertRaises(ValueError):
+                summary.call_tables.render(RECORDS, broken)
+
     def test_smt_evidence(self):
         data = summary.smt_tables.read()
         self.assertEqual(summary.smt_tables.render(RECORDS, data), (SUMMARY_DIR / "smt.tex").read_text())
@@ -52,7 +62,7 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(summary.period(RECORDS["designs"]["staged"], "r2r"), D("990.9430"))
 
     def test_retiming_rejects_one_changed_cycle(self):
-        for variant in ("staged", "retimed", "drain5", "drain6", "drain"):
+        for variant in ("staged", "retimed", "drain5", "drain6", "drain", "fusion", "fusion2"):
             records = deepcopy(RECORDS)
             records["designs"][variant]["cycles"]["coremark"] += 1
             with self.assertRaisesRegex(ValueError, "Retiming changed"):
