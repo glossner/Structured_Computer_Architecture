@@ -1021,11 +1021,29 @@ Their test names suggest two different implementations.
 To distinguish them, set the parameter explicitly and execute
 \texttt{mul x3,x1,x2} followed by \texttt{addi x3,x3,1} with
 $x1=6$ and $x2=7$. We expect to store 43. The four-stage
-one-step build stored 1, even with four intervening no-ops.
+one-step build in the pinned snapshot stored 1, even with four
+intervening no-ops.
 The ALU produced a product, but the writeback and bypass multiplexers
 selected the zero output of the absent second multiplier stage.
 The DSP image did not complete within 500,000 cycles.
-Table~\ref{tab:cumulative_zmmul} records this failure separately.
+
+\paragraph{Which unit supplies the product?}
+Fetch/execute and the one-step pipeline use the same ALU design.
+The opcode tells the ALU which product to form. A different question
+controls writeback. Does a second multiplier stage exist to supply
+this result? The proposed repair asserts the split-result select only
+when that stage exists. Otherwise the EX result follows the normal
+ALU path through forwarding, register writeback and the bypass into
+decode. The split multiplier is unchanged.
+
+This distinction gives us three tests. With no gap the add needs
+the forwarded product. One no-op exercises writeback to decode.
+Four no-ops let the add read the register file. All three now store
+43, with forwarding either enabled or disabled. The repaired design
+also matches Spike on the four multiply programs, including all
+three choices of signedness for the upper half.
+Table~\ref{tab:cumulative_zmmul} keeps the failed run and the new
+measurement separate.
 
 Table~\ref{tab:dsp_kernel_speedup_evolution} preserves the earlier
 stage model. Its one-step rows assume the same cycle counts as
