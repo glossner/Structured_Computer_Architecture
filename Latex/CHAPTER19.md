@@ -1,4 +1,4 @@
-# Chapter 19 experiment record v1.0.0
+# Chapter 19 experiment record v1.1.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. It leaves the teaching snapshot unchanged.
@@ -12,8 +12,11 @@ The source of each result matters when repeating the experiments.
 | Original two-slot core | [a56b76e20887a9803390ea3cddc3fa820b0a95a7](https://github.com/Ypologist/KryptoNyte/tree/a56b76e20887a9803390ea3cddc3fa820b0a95a7/rtl/DuoIssueNyte/rv32i) | Released `duoissuenyte-rv32i-v1.0.0` |
 | Four in-order widths and cache replay | [f744d26efe45b7bc8c0bc763674a387890eea704](https://github.com/Ypologist/KryptoNyte/tree/f744d26efe45b7bc8c0bc763674a387890eea704) | Pending [PR #56](https://github.com/Ypologist/KryptoNyte/pull/56) |
 | ReorderNyte and combined repeat | [4899a920d0303e5a6ae09b2787bf0e43403c1b37](https://github.com/Ypologist/KryptoNyte/tree/4899a920d0303e5a6ae09b2787bf0e43403c1b37) | Pending [PR #57](https://github.com/Ypologist/KryptoNyte/pull/57), based on #56 |
+| SpecuNyte | [9c51016e4d010c0374fcd05278c86ec09d9d7b3a](https://github.com/Ypologist/KryptoNyte/tree/9c51016e4d010c0374fcd05278c86ec09d9d7b3a) | Pending [PR #58](https://github.com/Ypologist/KryptoNyte/pull/58), based on #57 |
+| Two-wide control and both QuadReorderNyte configurations | [03392562b76e91dd9e7a100db808c515cab01f3b](https://github.com/Ypologist/KryptoNyte/tree/03392562b76e91dd9e7a100db808c515cab01f3b) | Pending [PR #59](https://github.com/Ypologist/KryptoNyte/pull/59), based on #58 |
+| DeepNyte and matched mapping scripts | [cdb023a582c52edf470fd624a53d2b08c81e7dce](https://github.com/Ypologist/KryptoNyte/tree/cdb023a582c52edf470fd624a53d2b08c81e7dce) | Pending [PR #60](https://github.com/Ypologist/KryptoNyte/pull/60), based on #59 |
 
-Use the combined revision for **all five designs**. The original two-slot
+Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
 are reproducibility references. They are separate from the version
 selected by [the book's lock file](../RTL/Chisel/kryptonyte-rv32i.lock.json).
@@ -50,7 +53,7 @@ the comparison below runs in software.
 
 ## Reproduce the combined run
 
-Use a separate checkout at the combined KryptoNyte commit above.
+Use a separate checkout at the #57 KryptoNyte commit above.
 Follow the [RV32I test prerequisites](https://github.com/Ypologist/KryptoNyte/blob/4899a920d0303e5a6ae09b2787bf0e43403c1b37/rtl/DuoIssueNyte/rv32i/README.md)
 and the [study build instructions](https://github.com/Ypologist/KryptoNyte/blob/4899a920d0303e5a6ae09b2787bf0e43403c1b37/rtl/DuoIssueNyte/rv32i/STUDY.md).
 Keep `BOOK` from the previous step and set the following absolute paths.
@@ -60,7 +63,7 @@ Keep `BOOK` from the previous step and set the following absolute paths.
 | `ORIGINAL` | Original benchmark archive with `bench.ld`, `binaries`, `coremark` and `dhrystone`. Source rebuilds require this external archive. |
 | `EMBENCH` | Clean [Embench-IoT 1.0 tree at 0466a18e4f6b47e19598d7c6ba72916d54b68f65](https://github.com/embench/embench-iot/tree/0466a18e4f6b47e19598d7c6ba72916d54b68f65) |
 | `PICOLIBC` | Picolibc 1.8.10 with headers and `lib/rv32i/ilp32` |
-| `LIBERTY` | [Nangate45 typical library](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/7c931f87e6721e37d180ea049f6812710115e21e/flow/platforms/nangate45/lib/NangateOpenCellLibrary_typical.lib) used for the in-order mapping |
+| `LIBERTY` | [Nangate45 typical library](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/7c931f87e6721e37d180ea049f6812710115e21e/flow/platforms/nangate45/lib/NangateOpenCellLibrary_typical.lib) used for both mapping experiments |
 
 The [build script](https://github.com/Ypologist/KryptoNyte/blob/4899a920d0303e5a6ae09b2787bf0e43403c1b37/tests/sim/issue_study/build.py)
 checks Clang, LLD and llvm-objcopy 21.1.8. Use the RV32I libgcc from
@@ -112,6 +115,67 @@ python3 tests/sim/issue_study/report.py
   `retired / cycles`. Do not divide the totals to reproduce that mean.
   The combined FIR and dot product is one image. ReorderNyte was not
   mapped. No post-layout timing data were collected.
+
+## Reproduce the speculative window experiments
+
+The three proposed changes share the same integer decoder, ALU, memory
+adapter and stored inputs as the original run. Use the #60 commit for
+the combined harness. To reproduce the exact original RTL build of a
+configuration, generate `specu` at #58, `pair32`, `quad32` and `quad64`
+at #59 and `deep` at #60. Use the #60 mapping scripts with these
+generated files. The scalar book lock stays at its existing release.
+
+Run from the KryptoNyte root after the original manifest and baseline
+streams have been generated. Preserve the ignored study directory when
+switching revisions in a dedicated experimental checkout.
+
+```sh
+for name in specu pair32 quad32 quad64 deep
+do
+  tests/sim/check_window.sh "$name"
+  python3 tests/sim/issue_study/window.py "$name"
+  tests/sim/issue_study/map_window.sh "$name" --direct
+  python3 tests/sim/issue_study/report_window.py "$name" --direct
+done
+```
+
+Each gate runs Verilator lint and checks the same 40 RV32I ELFs against
+Spike, first with immediate response and again with a delay starting
+at six cycles and then cycling from one through six and zero. Four more
+ELFs run at both latencies. The worked trace comes from
+`rtl/QuadReorderNyte/rv32i/target/quad32/speculation.6.exec` and
+`rtl/DeepNyte/rv32i/target/speculation.6.exec`. Prefix recovery, concurrent
+wakeup, name reuse, alignment, errored transfers and wrong-path stores
+also have directed Chisel tests. These are environment-specific checks.
+
+The benchmark runner uses immediate, byte-addressable scratchpad memory.
+It checks the input hash, result and retirement count for each image.
+The SHA-256 covers all seven 32-bit words per retirement in order on
+the little-endian host. The fields are PC, instruction, destination,
+write value, memory address, store mask and store data. A forwarded
+load still contributes its effective address. The reference stream is
+the one-wide RTL run validated against Spike counts and results.
+
+For each image divide retired instructions by measured cycles. Give each
+image equal weight when taking the geometric mean. For event fractions
+sum the raw counters across images **before** dividing by total cycles.
+A redirect includes an indirect jump predicted sequentially. Subtract
+one from the cycle difference between a redirect and the next retirement
+to count empty cycles. The predictor trains only from committed branches.
+
+The matched `--direct` tables use the same fixed
+[ABC script](https://github.com/Ypologist/KryptoNyte/blob/cdb023a582c52edf470fd624a53d2b08c81e7dce/tests/sim/issue_study/window.abc)
+for all five. The Yosys 0.52 flow flattens the core, implements internal
+arrays in gates and flip-flops, and maps to Nangate45 typical. The
+script hashes the network structurally, maps and buffers it. It omits
+the longer default optimization sequence. OpenSTA 2.0.17 uses a 10 ns
+ideal clock, 0.05 ns input transition, zero I/O delays and 5 fF output
+loads. The maximum of the constrained paths includes observation pins.
+The register-only path is reported separately. Derive a period estimate
+by subtracting worst slack from 10 ns. Multiply its reciprocal in MHz
+by geometric mean IPC to estimate millions of instructions per second.
+For the mapping sensitivity check, omit `--direct` from both mapping
+and reporting commands. Keep each comparison within one flow.
 
 ## Recover the cache tables
 
