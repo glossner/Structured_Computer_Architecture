@@ -1,0 +1,186 @@
+% Chapter 19 experiment record v1.11.0
+\input{chapter19/indexed}
+\section{Can a load reuse the preceding sum?}
+\label{sec:index_fusion}
+\index{indexed load!instruction fusion}
+\index{macro-op fusion!precise exceptions}
+
+The call hardware found no pairs in our 22 images. Before adding
+more hardware, let us follow the advice of
+Section~\ref{sec:instruction_fusion} and count the work. On the
+unmodified D7, examine adjacent retirements with consecutive PCs.
+Require a real dependence and two nonzero destination registers.
+Count a site once for each distinct producer PC in its image. Count
+a dynamic pair every time execution passes through that site and
+its consumer. The two rankings differ.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Producer, consumer & Sites & Dynamic & Overwrites\\
+\midrule
+\IndexCensusRows
+\bottomrule
+\end{tabular}
+\caption{Opportunities in 236,802,283 RV32I retirements. Sites
+include only executed pairs. Overwrites counts pairs that write
+the same destination twice. Indented rows are subsets. A sequence
+of three instructions can contribute to two rows.}
+\label{tab:index_census}
+\end{table}
+
+The scaled address case shifts left by one to three bits and
+adds a distinct nonzero register to the shifted value. For the
+indexed load, both ADD source registers must be nonzero and the
+sum must be the base of a byte, halfword or word load. Among the
+equal shifts, 277,952 logical pairs extract the low 16 bits and
+99,081 arithmetic pairs sign-extend them.
+
+\paragraph{Choose a restriction that removes work.}
+With zero displacement, the sum already is the byte address.
+This covers 86.3\% of the dependent ADD and load pairs. A
+nonzero displacement would require another addition. Restricting
+the two destinations to be equal would discard 559,114 useful
+candidates. We therefore allow both of the following cases.
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Replace the address & Keep the address\\
+\midrule
+\texttt{add x4,x1,x2} & \texttt{add x4,x1,x2}\\
+\texttt{lw x4,0(x4)} & \texttt{lw x5,0(x4)}\\
+\bottomrule
+\end{tabular}
+\end{center}
+Both instructions must be live in the same four-word packet.
+An instruction fetch fault blocks matching. A jump into the second
+word encounters an ordinary load. The \texttt{indexed} option
+enables this experiment alone. The control is the same single-hart
+D7, with call fusion off on both machines.
+
+\clearpage
+\subsection{Save an issue grant and preserve both retirements}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}l p{0.30\linewidth} p{0.43\linewidth}@{}}
+\toprule
+Boundary & D7 & D7 index\\
+\midrule
+Reservation & Two decoded words & Test adjacent words. Hold the match
+through rename on the same enables.\\
+Dispatch & Two pending entries & Keep two destinations and ROB slots.
+Queue the ADD. Save a load descriptor.\\
+Execution & ADD wakes a load that issues later & ADD writes its own
+result. The load needs no issue grant.\\
+Head read & Read both completions & Read the sum from the preceding
+slot as the load address.\\
+Retirement & Check in order & Retire the ADD once. The load waits
+for the ordered port and may fault.\\
+\bottomrule
+\end{tabular}
+\caption{The four-wide, 32-entry D7 retains its 64 physical names
+and twelve stages through completion read. Commit follows.}
+\label{tab:index_boundaries}
+\end{table}
+
+At dispatch the descriptor is ready, but the load value is still
+busy. The head cannot pass an unfinished ADD. If the port stalls
+after that ADD retires, the sum remains in the partially retired
+row. A folded load waits for older stores to complete and bypasses
+the speculative forwarding path. A successful response releases
+its dependents. A redirect clears younger live entries.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rlll@{}}
+\toprule
+Cycle & PC suffix & Successful access & Load access fault\\
+\midrule
+21 & \texttt{0c} & Store 77 at address 8 & Same\\
+23 & \texttt{10} & ADD writes 8 to \texttt{x4} & Same\\
+27 & \texttt{14} & LW writes 77 to \texttt{x4} & No write\\
+28 & \texttt{14} & --- & Halt, cause 5, address 8\\
+35 & \texttt{18} & Consumer retires & Squashed\\
+43 & \texttt{1c} & Store to address 12 & Squashed\\
+\bottomrule
+\end{tabular}
+\caption{Delayed responses in \texttt{IndexedPrecisionSpec}.
+PC suffixes are hexadecimal offsets from \texttt{0x80000000}. The fault leaves the stored
+word and the intervening address visible.}
+\label{tab:index_fault}
+\end{table}
+
+The test checks that the ADD appears exactly once and the younger
+store makes no request on the faulting run. With sum 10, strict
+alignment reports cause 4 at cycle 24 without requesting the word.
+If the older store fails, neither member retires. This educational
+halt interface implements synchronous fault reporting. Privileged
+handler entry and asynchronous interrupts remain outside the model.
+
+\clearpage
+\subsection{When is a saved grant worth a cycle?}
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Core & Groups & Grants & Cycles & IPC & $\mu$m$^2$ & ms\\
+\midrule
+\IndexSuiteRows
+\bottomrule
+\end{tabular}
+\caption{One pass over the 22 images. Groups subtract one per
+retired fold. Grants include speculative work. IPC divides total ISA
+retirements by total cycles. Area and time use mapped ASAP7 TT.}
+\label{tab:index_suite}
+\end{table}
+
+Of 1,039,023 eligible pairs, 736,475 share a grant (70.88\%).
+The 302,548 others span packets. Fetch remains at 346,423,979
+enabled cycles. Retired groups fall by 0.311\% and cycles by
+0.362\%. Thirteen programs improve and nine tie.
+In \texttt{crc32} all 175,104 occurrences of one pair miss the
+packet test. Dhrystone folds all 20 pairs yet saves zero cycles.
+In \texttt{edn}, 356,488 folds save 845,072 cycles.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+& & & & \multicolumn{3}{c}{D7} & \multicolumn{3}{c}{D7 index}\\
+\cmidrule(lr){5-7}\cmidrule(l){8-10}
+Test & ISA & Pairs & Folds & Cycles & IPC & $\mu$s & Cycles & IPC & $\mu$s\\
+\midrule
+\IndexLoopRows
+\bottomrule
+\end{tabular}
+\caption{Separate directed programs with no added memory waits.
+ISA and Pairs apply to both cores. Only D7 index folds pairs.}
+\label{tab:index_loop}
+\end{table}
+
+Chain uses a loaded offset to form the next address. Its first
+two pairs retire on cycles 21/25 and 33/37 on D7. With address
+reuse the same four records appear on 21/21 and 29/29. Saving
+one grant shortens a dependence on the next trip around the loop.
+Stream folds twice as many pairs but saves just six cycles. Its
+independent loads still take turns at one port. With variable waits
+Chain takes 4,044 and 3,146 cycles respectively, Stream 9,812 and
+9,806. These tests are separate from the suite.
+
+\paragraph{Would we keep it?}
+Head bank capture grows from 401.86 to 478.18\,ps. The match and
+descriptor paths take 390.12 and 453.20\,ps. Issue selection still
+sets the register period at 656.5394\,ps (1,523.14\,MHz). The
+all-path limit is 656.6404\,ps. Both use the mapped assumptions
+of Section~\ref{sec:cpu_cumulative}. The extra 1,814 flops and
+logic cost 7.02\% in area for 1.178\,ms of estimated time saved. We keep D7 as the
+control. The next experiment also leaves fusion disabled.
+
+Proposed PR \#72, revision \texttt{a370ba8563f4}, passed 40 Spike comparisons
+per core at both memory settings, all 22 retirement digests and
+12 directed kernel runs.

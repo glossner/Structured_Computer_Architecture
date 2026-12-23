@@ -1,8 +1,10 @@
-# Chapter 19 experiment record v1.10.0
+# Chapter 19 experiment record v1.11.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. The [call experiment](#replay-the-d7-call-experiment)
-tests two implementation choices on unchanged executables.
+tests two implementation choices on unchanged executables. The
+[indexed-load experiment](#replay-the-d7-indexed-load-experiment)
+then chooses a dependent data pair using the original D7 traces.
 The [SMT experiment](#replay-simulnyte) adds a
 separate concurrent comparison. It leaves the teaching snapshot unchanged.
 The [final comparison](#reproduce-and-extend-the-final-processor-tables)
@@ -36,6 +38,7 @@ check of which instructions actually retire.
 | SimulNyte and reference tests | [ac8ed3cf21798bf77bdd26d6871f969902bec94a](https://github.com/Ypologist/KryptoNyte/tree/ac8ed3cf21798bf77bdd26d6871f969902bec94a) | Pending [PR #69](https://github.com/Ypologist/KryptoNyte/pull/69), based on #68 |
 | SimulNyte measurements | [d24730626f61327635bdbbe1ccb16a15d9a96756](https://github.com/Ypologist/KryptoNyte/tree/d24730626f61327635bdbbe1ccb16a15d9a96756) | Pending [PR #70](https://github.com/Ypologist/KryptoNyte/pull/70), based on #69 |
 | D7 control-transfer fusion, F1 and F2 | [b4cf8f09a1acbdfcf9b0a52f549e44e23a4b69ed](https://github.com/Ypologist/KryptoNyte/tree/b4cf8f09a1acbdfcf9b0a52f549e44e23a4b69ed) | Pending [PR #71](https://github.com/Ypologist/KryptoNyte/pull/71), based on #68 |
+| D7 indexed-load fusion | [a370ba8563f48f5fc7e0ff58330d4e63d11dd81c](https://github.com/Ypologist/KryptoNyte/tree/a370ba8563f48f5fc7e0ff58330d4e63d11dd81c) | Pending [PR #72](https://github.com/Ypologist/KryptoNyte/pull/72), based on #71 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -415,9 +418,83 @@ done
 
 [The table generator](chapter19/call_tables.py) verifies identities,
 counts, per-image metrics, path groups and exact control pairings.
-The cumulative tables now contain 43 configurations with 41 mappings,
+Version 1.10.0 contains 43 configurations with 41 mappings,
 two unmeasured entries and 755 image cases. The original one-step
 multiply timeout remains the only incomplete case.
+
+## Replay the D7 indexed-load experiment
+
+Revision v1.11.0 connects [instruction fusion in Chapter 16](04_16_fusion.tex)
+to [a second experiment](04_19_4j_indexed.tex). A linked call pair was
+absent from the 22 images. Count adjacent dependent data operations
+on exactly those retirements before choosing a different optimization.
+The same four-wide D7 control is used throughout. No SMT or call option
+is active in this comparison.
+
+* [The dynamic census](https://github.com/Ypologist/KryptoNyte/commit/d351157215fc85529eee2f74cdd6ea08640f6213)
+  checks stream length and digest before accepting a count. The
+  [242 rows](chapter19/indexed/census.csv) are eleven overlapping
+  classifications per image. Sites are distinct producer PCs in pairs
+  actually executed. This is not a scan of all linked instructions.
+  [Synthetic records](https://github.com/Ypologist/KryptoNyte/commit/b23b2f520ecdbec44e548d003c1055390a1b64d1)
+  cover adjacency, dependence and classification boundaries.
+* [The Chisel change](https://github.com/Ypologist/KryptoNyte/commit/dfd2a8d79f24a87c6c370adaad6475cff86de53c)
+  adds `Window.indexed` to `RiscvSpeculative.scala`. `IndexedPair.encoding`
+  and `indexedPairs` test the two words during reservation and retain
+  the decision across rename. Instead of a second pending issue bit,
+  `indexedSlots` stores one descriptor for each possible load lane
+  per row. `indexedHead` and `plan` reuse the preceding completion
+  data at the head. The earlier ADD keeps its separate physical tag.
+  [The simulator](https://github.com/Ypologist/KryptoNyte/commit/82dd4e73777584e442c6cb4dbefdd417b1cede58)
+  observes `indexedRetired` only on a successful load commitment.
+  The [suite](chapter19/indexed/suite.csv) includes actual speculative
+  grants, enabled fetch edges, architectural retirements and retired
+  groups. Across all runs ISA IPC uses 236,802,283 instructions per
+  design. Use the sum of cycles for the aggregate ratio and the
+  geometric mean of the 22 individual IPCs for the end table.
+* [The precise retirement test](https://github.com/Ypologist/KryptoNyte/commit/de1271824c65a3d10a258751695bc7318c58465b)
+  drives delayed memory, same and distinct destinations, strict and
+  byte-window accesses, faults, reset and squash. To reproduce the
+  printed edges run `sbt 'testOnly *IndexedPrecisionSpec'` in
+  `rtl/DeepNyte/rv32i`. Compare `loadError`, `misaligned` and
+  `storeError` with the successful same-destination run.
+  [Three purpose-built kernels](https://github.com/Ypologist/KryptoNyte/commit/0ae3adf0249fd516aa952e75a0e943719fefd9a7)
+  check the surviving grants and Spike streams. Compare the first
+  four records at PC suffixes 20, 24, 28 and 2c in
+  `index_chain.0.{drain,indexed}.trace`. The [twelve tests](chapter19/indexed/controls.csv)
+  are separate from every cumulative result.
+  [Named assembly objects](https://github.com/Ypologist/KryptoNyte/commit/a370ba8563f48f5fc7e0ff58330d4e63d11dd81c)
+  make the ELF file symbols reproducible. Three clean builds with
+  GNU RISC-V GCC 14.2.0 gave identical whole-file digests. The old
+  random temporary names changed no loaded bytes or trace events.
+* Compare the [two mappings](chapter19/indexed/timing.csv) and
+  [82 endpoint group maxima](chapter19/indexed/stages.csv). The
+  shared critical path from `pending_1[2]` to `read_1_u_decoded_op_pc[0]`
+  takes 45.1719 + 590.4751 + 20.8924 ps, including 227.5086 ps of
+  buffers in the middle term. The maximum fanout on the path is ten.
+  Both all-path reports show `pending_2[3]` to `events_pending[4]`.
+  At 656.5394 ps register to register the suite saves 1.178 ms.
+  The 7.02% cell-area cost keeps the change optional.
+
+Follow the [exact commands and tools](https://github.com/Ypologist/KryptoNyte/blob/a370ba8563f48f5fc7e0ff58330d4e63d11dd81c/physical_design/asap7/INDEXED.md#reproduce)
+in a separate build with a fresh `scratch` path. Keep the original
+D7 cycle-study JSON without the instrumentation fields. The
+[report](https://github.com/Ypologist/KryptoNyte/commit/604564f28a0675ea3872e3ddcc3b45924fcb0adf)
+emits five small CSVs. From the book root compare them and add only
+the extra mapped design to the collector.
+
+```bash
+for file in Latex/chapter19/indexed/*.csv; do
+  cmp "$file" "$scratch/tables/$(basename "$file")"
+done
+ln -s "$scratch/mapped/indexed" "$MAPPED/indexed"
+```
+
+[The checker](chapter19/indexed_tables.py) verifies the new and
+baseline images, trace hashes, control signatures, cycle counts,
+stage budgets, area and time. The cumulative data cover 44 profiles,
+42 mappings and 777 program cases. Two profiles lack measurements.
+The original multiplier timeout remains visible in the 777 cases.
 
 ## Replay SimulNyte
 
@@ -561,9 +638,9 @@ arithmetic. The [earlier all-path dataset](https://github.com/glossner/Structure
 remains available for comparison. The RTL, netlists, input hashes,
 cycle counts and validation outcomes did not change.
 
-Seven single-thread builds have stricter interface limits. Instruction inputs drive
+Eight single-thread builds have stricter interface limits. Instruction inputs drive
 the worst setup paths on `fe` and `zfe`. Allocation event bit 2 is
-the limiting output on `pair32`, `quad32` and `quad64`. D7 has a slightly
+the limiting output on `pair32`, `quad32` and `quad64`. D7 and D7 index have a slightly
 slower pending-count output. SimulNyte 1 is limited at a retirement data pin. The printed
 equals sign means the two periods coincide. A system using these ports
 must account for the interface paths, external memory and clock
@@ -572,11 +649,11 @@ distribution before adopting a frequency.
 ### Read the numbers
 
 * The RV32I reference is `issue1`, the one-slot version of the width
-  study. The 34 designs each retired 236,802,283 instructions across
+  study. The 35 designs each retired 236,802,283 instructions across
   the same 22 images. Each run starts from reset and stops at the
   first nonzero mailbox store. Each of the five scalar designs was
   replayed twice. The 15 previously reported scalar counts reproduced.
-  Scalar runs check image identity, result and retire count. The 29
+  Scalar runs check image identity, result and retire count. The 30
   later designs also agree on a retirement digest per image.
 * Use `mapped_r2r_period_ps = 1000 - r2r_slack_ps` and
   `mapped_r2r_MHz = 10^6 / mapped_r2r_period_ps`. The fields
@@ -617,7 +694,7 @@ distribution before adopting a frequency.
 
 ### Compare each change with its baseline
 
-The [25 paired rows](chapter19/comparisons.csv) use the exact
+The [26 paired rows](chapter19/comparisons.csv) use the exact
 revisions in the Sources table. For the issue and recovery controls,
 compare `unified`, `early` and `combined` at #61 with `specu` at #58.
 Compare `balanced` at #63 with `combined` at #61. At #59 use `pair32`
@@ -630,8 +707,9 @@ variants against their respective controls. The first nine feed the
 earlier percentage table. The feedback section uses `trials.tex` for
 absolute values before and after each change. Pair 22 compares D7
 with the one-hart SMT control on the same instruction stream.
-The final three compare F1 with D7, F2 with D7 and F2 with F1.
-All three use the original 22 images. The call control is separate.
+Pairs 23 to 25 compare F1 with D7, F2 with D7 and F2 with F1.
+Pair 26 compares D7 index with D7. All use the original 22 images.
+Call and indexed-load controls have separate tables.
 
 These designs passed the 40 architectural comparisons against Spike
 at each memory latency, their directed tests and the 22-image retirement
@@ -902,9 +980,10 @@ a KryptoNyte checkout at `d24730626f61327635bdbbe1ccb16a15d9a96756`.
 and the ReorderNyte and speculative JSON files through `balanced.json`,
 plus `retimed.json`, `staged.json` and the ten feedback trial JSONs.
 `MAPPED` contains the 31 matching ASAP7 report directories from
-`study.sh`, the verified `simul1` directory from the SMT experiment
-and `fusion` and `fusion2` from #71, 34 in total. Keep the six checked
-SMT files and the five call data files under `Latex/chapter19`.
+`study.sh`, the verified `simul1` directory from the SMT experiment,
+`fusion` and `fusion2` from #71 and `indexed` from #72, 35 in total. Keep the six checked
+SMT files, five call data files and five indexed-load data files under
+`Latex/chapter19`.
 Set `ASAP7_LIB` to the verified TT Liberty file and `LEF`
 to `asap7sc7p5t_28_R_1x_220121a.lef`. Set `WORK` to a new empty scratch
 directory. Keep the original runs and generated files separate.
