@@ -161,9 +161,10 @@ SpecuNyte & Pending PR \#58 & \texttt{9c51016e4d01} \\
 QuadReorderNyte and control & Pending PR \#59 & \texttt{03392562b76e} \\
 DeepNyte and mapping scripts & Pending PR \#60 & \texttt{cdb023a582c5} \\
 SpecuNyte issue and recovery & Pending PR \#61 & \texttt{b8abb23f9449} \\
+ASAP7 mapping and routing & Pending PR \#62 & \texttt{b3c8ce52e2da} \\
 \bottomrule
 \end{tabular}
-\caption{KryptoNyte sources for Chapter 19, data revision 1.2.0.
+\caption{KryptoNyte sources for Chapter 19, data revision 1.3.0.
 The combined run includes the width experiment.}\label{tab:issue_sources}
 \end{table}
 
@@ -464,6 +465,7 @@ test cases. It confers no ISA certification.
 
 \input{04_19_4a_speculation}
 \input{04_19_4b_controls}
+\input{04_19_4c_asap7}
 
 The in-order and out-of-order designs both choose instructions in
 hardware from an ordinary sequential binary. We next consider what
@@ -875,5 +877,19 @@ giving six empty cycles. The two cycles saved by starting the refill
 early overlap the end of the branch's own execution and retirement.
 At width two those six empty cycles contain twelve unused retirement
 slots. A slot and a cycle are different units.
+$\diamond$
+\end{problem}
+
+\begin{problem}
+A change registers the allocation counter of \texttt{quad32}.
+Assume an unchanged register-to-register path and no new longer path.
+Using Table~\ref{tab:asap7_suite}, bound the speedup from this change
+alone. Which assumption would you test first?
+
+\textbf{Solution.}
+At unchanged IPC, the ratio of the old period to the new period
+is at most $3{,}071/2{,}765 \simeq 1.11$. Check the new worst path,
+including the other observation ports and the new flop. Logic
+sharing and placement can change the path to the rename map, too.
 $\diamond$
 \end{problem}
