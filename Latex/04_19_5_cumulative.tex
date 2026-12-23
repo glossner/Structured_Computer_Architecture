@@ -1,5 +1,5 @@
 % Keep this section, including the RV32I table, after the final problem.
-% To add a processor, follow CHAPTER19.md and regenerate the three table bodies.
+% To add a processor, follow CHAPTER19.md and regenerate the table bodies.
 \clearpage
 \input{chapter19/rv32i}
 \input{chapter19/zmmul}
@@ -20,9 +20,10 @@ Yosys 0.52 and ABC mapped each core, including its arrays, to
 ASAP7 RVT TT at 0.70\,V and $25\,^\circ$C. OpenSTA 3.1.0 used
 an ideal 1,000\,ps clock, 50\,ps input transitions, zero I/O delays
 and 2\,fF output loads. Let $s_d$ be the worst register-to-register
-setup slack in ps. Both tables use this clock (Reg.) for performance.
-All includes the ports. Both columns give MHz and $=$ indicates
-the same period. The external scratchpad contributes no delay.
+setup slack in ps. We use the register clock (Reg.) to estimate time.
+The column labeled All includes ports. Both frequencies are in MHz.
+An equal sign means the periods coincide. The external scratchpad
+contributes no delay.
 Section~\ref{sec:asap7_physical} illustrates wire and clock effects.
 
 For $C_{di}$ measured cycles on design $d$ and image $i$ we obtain
@@ -76,6 +77,80 @@ Core & $W$ & $D$ & Configuration & IPC & MHz / time \\
 \end{center}
 
 \clearpage
+\subsection{Equal work across one, two and four harts}
+\label{sec:cumulative_smt}
+
+SimulNyte runs four copies of each of the 22 RV32I images.
+For $H$ harts we measure one simultaneous batch per image and
+count its duration $4/H$ times. This gives 88 jobs and 947,209,132
+retired instructions per row. IPC here divides that total by the
+sum of batch cycles. The next page uses one job per image.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4.6pt}
+\begin{tabular}{@{}rrrrrrrrrr@{}}
+\toprule
+$H$ & $W$ & $D$ & ROB & IPC & Reg. & All & Cycles & ms & Speedup \\
+\midrule
+\SmtWorkRows
+\bottomrule
+\end{tabular}
+\caption{SimulNyte totals. $W$ is shared issue width, $D$ counts
+stages through completion read and ROB counts all reserved entries.
+Mapped ASAP7 TT register and all-path frequencies are in MHz.
+Time uses the register period. Speedup is relative to one hart.}
+\label{tab:simul_work}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+$H$ & $\mu$m$^2$ & MIPS & MIPS/mm$^2$ & Used & Mixed & Contested & Worst \\
+\midrule
+\SmtCostRows
+\bottomrule
+\end{tabular}
+\caption{Area is mapped cell area. Used is the percent of issue
+slots granted. Mixed and Contested give percentages of cycles with
+multiple winning harts and with a denied nominee, respectively.
+Worst is the maximum individual service-time slowdown.}
+\label{tab:simul_cost}
+\end{table}
+
+A four-hart core gains $2.41\times$ in throughput at $3.82\times$
+the area. Throughput per unit area falls. Copies of the same image
+often request the same lanes. On the four-copy DSP run only three
+cycles mix harts, yet an idle cycle in one stream can still serve
+another. Different programs mix more frequently.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+List & 1 hart & 2 harts & 4 harts & IPC & Mixed & $J$ & Worst & Speedup \\
+\midrule
+\SmtMixRows
+\bottomrule
+\end{tabular}
+\caption{Four distinct jobs per list. The first three times are in
+ms. The remaining columns describe four harts. Mixed is in percent.
+$J$ and Worst use the definitions in Section~\ref{sec:simul_service}.
+Each speedup uses the time of the same list on one hart.}
+\label{tab:simul_mixes}
+\end{table}
+
+Compute includes the four programs in Table~\ref{tab:simul_jobs}.
+Control combines branching and table lookups. Data combines two
+cryptographic kernels with list and image processing. Varied pairs
+CoreMark with \texttt{crc32}, then \texttt{nettle-aes} with
+\texttt{nsichneu}. The complete lists, individual times and
+retirement digests accompany the chapter in \texttt{chapter19/smt/}.
+
+\clearpage
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 
@@ -91,14 +166,14 @@ $t_d=\sum_i t_{di}$. Relative time is $t_d/t_r$ and speedup $S=t_r/t_d$
 for reference $r$.
 
 $W$ is issue width. Depth $D$ for the speculative cores ends at
-writeback or, for DeepNyte, the completion read. Commit follows.
+writeback or, for DeepNyte and SimulNyte, the completion read. Commit follows.
 ReorderNyte uses ROB tags. Other windows use $32+\mathrm{ROB}$ names.
 Section~\ref{sec:cycle_budget} defines S1--S3 and D1--D7.
 
 \begin{table}[H]
 \centering
 \footnotesize
-\renewcommand{\arraystretch}{0.93}
+\renewcommand{\arraystretch}{0.90}
 \setlength{\tabcolsep}{4.3pt}
 \begin{tabular}{@{}lrrrrrrrrrr@{}}
 \toprule

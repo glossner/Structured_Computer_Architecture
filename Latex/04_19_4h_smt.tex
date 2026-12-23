@@ -1,0 +1,310 @@
+% Chapter 19, experiment record v1.9.0
+\input{chapter19/smt}
+\section{Simultaneous multithreading with four issue slots}
+\label{sec:simulnyte}
+\index{simultaneous multithreading}
+\index{SimulNyte}
+\index{hart!resource sharing}
+
+Suppose a four-wide processor can issue only one instruction from a
+thread. An older load has yet to return, and three consumers need its
+result. Making the machine eight-wide leaves seven slots idle. Could
+another thread supply three independent operations \emph{on this edge}?
+
+The barrel design in Section~\ref{riscvMultithreading} interleaves
+threads over time. TetraNyte and OctoNyte use four and eight thread
+contexts, respectively. In \emph{simultaneous multithreading} (SMT),
+instructions from different threads can enter different execution
+lanes together. A hardware thread, or \emph{hart}, has its own
+architectural state. Each hart still observes one sequential program.
+
+\subsection{Where to put the arbiter}
+
+Start with D7 in Section~\ref{sec:cycle_budget}. Each of its four
+banks nominates the oldest ready instruction in that bank. SimulNyte
+replicates the window and keeps four execution lanes. If $H$ harts
+request lane 2, a rotating priority selects one of those nominees.
+Lane 3 makes its own decision. A loser stays ready. The winner's hart
+selects the operands at register read. Its local tag and valid bits
+follow the operation through EX1 and EX2 and qualify completion.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Resource & $H=1$ & $H=2$ & $H=4$ & Policy \\
+\midrule
+Fetch words per clock & 4 & 4 & 4 & One packet for one hart \\
+Issue and execution lanes & 4 & 4 & 4 & One grant per bank \\
+Retire slots per clock & 4 & 4 & 4 & One hart's ready prefix \\
+Data transfers per clock & 1 & 1 & 1 & Hold owner until reply \\
+\midrule
+ROB slots & 32 & 64 & 128 & Eight rows per hart \\
+Physical registers & 64 & 128 & 256 & Private maps and free lists \\
+Two-bit predictor counters & 64 & 128 & 256 & Private training \\
+\bottomrule
+\end{tabular}
+\caption{Total capacities of one SimulNyte. Load and store ordering
+uses each hart's ROB entries. The private quotas cannot be lent.}
+\label{tab:simul_resources}
+\end{table}
+
+Each hart has its own PC, 32 architectural registers and recovery
+state. Another hart cannot fill its queue. Priority advances on
+service, so an eligible request can lose at most $H-1$ successive
+turns. A turn may last many clocks if a memory request stalls.
+There is no bound in clocks without a bound on response time.
+
+What becomes scarce? Across the 22 four-copy batches, fetch
+requests lost arbitration on 50.81\% of active hart-cycles and
+commit requests on 21.57\%. A full ROB accounted for 9.38\%,
+down from 23.91\% with one hart. These conditions can overlap.
+Each extra hart adds storage, so this comparison also changes the
+total number of instructions that can wait for execution.
+
+\clearpage
+\subsection{Who owns the result?}
+\label{sec:simul_trace}
+\index{exceptions!per-hart retirement}
+
+Figure~\ref{fig:simul_issue} shows actual grants after a reset with
+work in flight. On cycle 16, hart 2 wins lane 1 and hart 0 wins
+lane 3. On cycle 17, hart 0 wins lane 1 while hart 2 wins lanes
+0, 2 and 3. A single rotating selector for an entire issue packet
+could never produce either row.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1.30cm,y=0.50cm,font=\small]
+\node[anchor=east] at (-0.62,1) {Cycle};
+\foreach \i in {0,...,3} \node at (\i,1) {Lane \i};
+\node[anchor=west] at (3.75,1) {Retirement and control};
+\foreach \row/\cyc/\a/\b/\c/\d/\msg in {
+0/13/2/2/2/2/{H0 retires its addi},
+1/14/3/3/3/3/{H1 retires addi and branch},
+2/15/0/0/0/0/{H1 redirects, H2 retires addi},
+3/16/--/2/--/0/{H3 retires word 0},
+4/17/2/0/2/2/{H0 waits for its store},
+5/18/--/2/--/--/{H3 has stopped},
+6/19/0/0/0/0/{H0 still owns the port}} {
+  \node[anchor=east] at (-0.62,-\row) {\cyc};
+  \node[anchor=west] at (3.75,-\row) {\msg};
+  \foreach \owner [count=\i from 0] in {\a,\b,\c,\d} {
+    \edef\who{\owner}
+    \def\idle{--}
+    \ifx\who\idle
+      \node[fill=black!4,minimum width=1.22cm,minimum height=0.43cm] at (\i,-\row) {--};
+    \else
+      \ifcase\who\def\tint{blue!16}\or\def\tint{orange!23}\or
+      \def\tint{teal!20}\or\def\tint{violet!16}\fi
+      \node[fill=\tint,minimum width=1.22cm,minimum height=0.43cm] at (\i,-\row) {H\who};
+    \fi
+  }
+}
+\end{tikzpicture}
+\caption{Four harts share four execution lanes. Dashes mean idle.
+A grant permits speculative work. The corresponding instruction
+can still be squashed. Source is \texttt{IsolationSpec} at
+\texttt{ac8ed3cf2179}.}
+\label{fig:simul_issue}
+\end{figure}
+
+\paragraph{Take a fault in one thread.}
+The precise state of Section~\ref{sec:rob} now has a boundary
+\emph{per hart}. H0 retires an older \texttt{addi} that puts 11 in
+\texttt{x1}. Its store to address zero waits on cycles 17--23.
+The interface holds the owner, address, byte mask and data stable.
+The response on cycle 24 signals a store access fault. No byte is
+written. H0 records PC \texttt{0x80000004}, cause 7 and address zero.
+Its store and both younger memory operations never retire. Cleanup
+discards H0's remaining work. An independent fetch error has already
+stopped H3.
+
+\paragraph{Let the other threads finish.}
+H2 stores 33 on cycle 25 and reads it on cycle 27. H1's branch
+skips a store. H1 stores 22 on cycle 30 and reloads it on cycle 32.
+Both use local address zero. The scratchpad key is the pair
+$(\text{hart},\text{byte address})$. The test asserts the two successful
+writes, the two distinct returned values, the exact retire sequences
+and the four final trap records. A lost tag would make one of the
+loads observe the wrong word.
+
+The educational interface stops the faulting hart. It supplies no
+privileged handler or CSR trap sequence. These private regions let us
+check architectural isolation. They do not model shared-memory
+coherence or conceal delays caused by another hart.
+
+\clearpage
+\subsection{Measuring throughput and the cost to one job}
+\label{sec:simul_service}
+\index{fairness!normalized progress}
+
+Launch four different programs together. Stop counting a hart's
+cycles when its terminal store succeeds. It then leaves the competition.
+If hart $h$ retires $I_h$ instructions in $C_h$ cycles, the batch
+ends at $C_{\max}=\max_h C_h$. Thus
+\[
+ \mathrm{IPC}_h=I_h/C_h,\qquad
+ \mathrm{IPC}_{\rm batch}=\frac{\sum_h I_h}{C_{\max}}.
+\]
+Adding the individual IPCs gives a misleading rate when some harts
+finish early.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rlrrrr@{}}
+\toprule
+Hart & Program & Cycles & Added cycles & IPC & Slowdown \\
+\midrule
+\SmtJobRows
+\bottomrule
+\end{tabular}
+\caption{The four-hart compute mix. Added cycles are relative to
+running alone on SimulNyte 1. Slowdown uses estimated service time
+with each machine's own mapped register period.}
+\label{tab:simul_jobs}
+\end{table}
+
+H3 finishes first and suffers the largest slowdown. Its short
+solo time makes 1,675,696 extra cycles expensive. H0 determines
+the batch duration. Dividing 26,803,246 retired instructions by
+17,292,621 clocks gives 1.550 aggregate IPC.
+
+For a job taking $C_h^0$ clocks alone, define normalized progress
+$p_h=C_h^0/C_h$. Write $T_1$ and $T_H$ for the one-hart and shared
+clock periods. We can ask two different questions.
+\[
+ J=\frac{(\sum_h p_h)^2}{H\sum_h p_h^2},\qquad
+ \text{slowdown}_h=\frac{C_h T_H}{C_h^0 T_1}.
+\]
+Jain's fairness index $J$ reaches one when the relative progress
+values agree. On four copies of \texttt{statemate}, $J$ rounds to
+1.0000. Yet the slowest copy took $2.204\times$ its solo time.
+Compare the worst individual slowdown with batch speedup in
+Table~\ref{tab:simul_mixes}.
+
+\paragraph{Control the work.}
+The one-hart machine runs the four jobs in sequence. The two-hart
+machine runs the first pair, waits for both, then starts the next
+pair. The four-hart machine runs one batch. Sum the measured batch
+durations. This models a barrier with no launch cost. It excludes
+reset and host simulation time. A different job order can change the
+long tail of a pair. Each row uses the same binaries and order.
+
+\clearpage
+\subsection{When the critical path crosses a hart boundary}
+\label{sec:simul_timing}
+
+Does the cost come from selecting operands or from deciding who
+may retire? Start with the launch and capture registers, as in
+Section~\ref{sec:cycle_budget}. Table~\ref{tab:simul_stage} shows why
+adding an execution stage would miss the limiting path.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+Harts & Grant & Operands & Commit state & Trap & Write & All paths \\
+\midrule
+\SmtStageRows
+\bottomrule
+\end{tabular}
+\caption{Worst time to each register family in ps, including
+clock-to-Q and setup. The last column includes the ports.
+Each column gives a separate maximum from mapped ASAP7 RVT TT
+analysis.}
+\label{tab:simul_stage}
+\end{table}
+
+With four harts, a bit in H2 discards a stale head snapshot.
+That bit changes the retirement grant and hence the input to
+H3's registered load writeback. It controls selection across harts.
+H3 receives only its own data. The mapped register path includes
+clock-to-Q, combinational delay and setup, in that order.
+\[
+  44.36\ {\rm ps}\quad+\quad848.77\ {\rm ps}\quad+\quad18.81\ {\rm ps}
+       \quad=\quad911.94\ {\rm ps}.
+\]
+The middle term covers 24 combinational cells, including 205.41\,ps
+of buffering. The issue-grant path takes only 653.44\,ps. A separate
+grant stage might help, but the owner must remain stable while a
+memory request waits. A stale candidate must be checked again after
+recovery. Any extra cycles must be charged to the design.
+
+If we include the ports, retirement data bit 16 sets a limit of
+1,009.72\,ps. This exceeds the 1,000\,ps constraint by 9.72\,ps.
+A system using that interface must account for the longer path.
+
+\paragraph{What was actually checked?}
+With only H0 enabled, each build matched D7 on 40 RV32I architectural
+ELFs with immediate and variable replies. With two and four active
+harts we rotated independent programs, checking each signature and
+retirement stream against Spike, including store masks reconstructed
+from its log. Together with directed runs this covered 1,516,644
+retirements. These tests exercise a defined subset of behavior.
+
+For performance, the same 22 software-multiply images run with a
+private 4\,MiB byte window per hart and one shared data port. All
+202 jobs in 94 launches reproduced the output and D7 retirement
+digest. The one-hart build also matched every D7 cycle count.
+Its mapped register period grew from 656.54 to 695.35\,ps, so
+one pass takes an estimated 344.81\,ms instead of 325.56\,ms.
+Tables~\ref{tab:simul_work}--\ref{tab:simul_mixes} summarize the
+results. The proposed sources are KryptoNyte PR~\#69
+(\texttt{ac8ed3cf2179}) and PR~\#70 (\texttt{d24730626f61}).
+The release used for the scalar listings is unchanged.
+
+\clearpage
+\subsection{Power, energy and useful work}
+\label{sec:simul_activity}
+\index{energy!per completed job}
+
+Four copies can finish sooner and use more energy per copy.
+For a limited comparison we recorded the input and output ports at
+each clock edge and replayed two programs on the mapped gates.
+Every observed output matched the RTL on every measured cycle.
+The replay counts changes between settled values on consecutive
+clocks. It supplies a switching rate and a fraction of time high
+for each cell output and non-clock input.
+
+OpenSTA combined those activities with the cell library's internal,
+switching and leakage models. For this calculation alone, use a
+common 500\,MHz reference, or 2\,ns per clock, below the mapped
+interface limits of all three designs. At fixed clock period $T$,
+estimated energy per copy is $P C_{\max}T/H$, where $P$ is the
+estimated power of the entire mapped core during the batch.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrr@{}}
+\toprule
+Harts & FIR and dot product & Dhrystone 2.1 \\
+\midrule
+\SmtEnergyRows
+\bottomrule
+\end{tabular}
+\caption{Estimated nJ per completed copy at 500\,MHz. Both jobs
+use RV32I software multiplication. The calculation divides batch
+energy equally among identical copies.}
+\label{tab:simul_energy}
+\end{table}
+
+For example, four copies of the DSP kernel complete in 12,382
+cycles. The estimated 55.769\,mW gives
+\[
+ (0.055769\ \mathrm{W})(12{,}382)(2\ \mathrm{ns})/4
+       \simeq 345.3\ \mathrm{nJ}.
+\]
+The two-hart estimate falls slightly on Dhrystone and rises on
+the DSP kernel. The estimates exclude switching glitches, clock
+distribution, extracted wires and the external scratchpads. Two
+examples cannot establish the energy efficiency of the suite.
+
+\paragraph{A design question.}
+Suppose we can remove 100\,ps from the four-hart register period
+by staging the retirement grant. At what increase in cycles would
+the gain disappear? At equal time, the new cycle count can be
+$911.94/811.94\simeq 1.123$ times the old one. This gives a budget
+of about 12.3\% additional cycles, provided no other path limits
+the clock. Table~\ref{tab:simul_stage} gives a reason to doubt the
+last assumption.
