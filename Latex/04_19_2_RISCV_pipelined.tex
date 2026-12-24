@@ -2454,6 +2454,16 @@ the measurement interval.
 \caption{Two-way L1 caches. Horizontal ticks give the capacity of each cache in KiB. Each step doubles the capacity.}\label{fig:riscv_symmetric_cache_cpi}
 \end{figure}
 
+% Keep each short calculation with its answer, next to the measurement.
+\newcommand{\RVWorked}[2]{%
+  \par\smallskip\begingroup
+  \setlength{\fboxsep}{5pt}\setlength{\fboxrule}{0.45pt}%
+  \noindent\fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+  \small\setlength{\parindent}{0pt}%
+  \textbf{Question.} #1\par\smallskip
+  \textbf{Answer.} #2\end{minipage}}%
+  \par\endgroup\smallskip}
+
 \subsection{What does a second cache level buy?}\label{riscvL2Hierarchy}
 \index{multi-level cache}\index{L2 cache}\index{Embench-IoT!cache evaluation}
 Keep the two-way 4\,KiB instruction and data caches. Let their misses
@@ -2468,6 +2478,12 @@ For $M_1>0$, this hierarchy saves cycles when $M_2/M_1<0.90$.
 In short runs the extra lookup can actually hurt. All 59 Dhrystone
 misses also miss in L2, raising CPI from 1.5699 to 1.6126. On CoreMark,
 336 of 376 miss again. The saving is just 240 cycles.
+
+\RVWorked{CoreMark finds 40 of its 376 misses in L2. Why does the
+model save only 240 cycles?}
+{The 40 hits avoid $40\times100=4{,}000$ cycles of memory service.
+Every lookup costs ten cycles, including the 336 that miss.
+The net saving is $4{,}000-376\times10=240$ cycles.}
 
 \paragraph{A new Embench-IoT 1.0 baseline.}
 We rebuilt all 19 programs, including \texttt{minver}, with the

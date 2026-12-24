@@ -219,14 +219,19 @@ Both variants miss the 666.667\,ps engineering target. These are
 matched ASAP7 RVT TT mapped estimates before layout, with the
 constraints in Section~\ref{sec:cpu_cumulative}.
 
-\paragraph{Which machine should we keep?}
 All three need 495,877,773 cycles on the original suite. Each uses
 346,423,979 fetch edges and 423,109,793 issue grants. Aggregate IPC
-is 0.47754. The geometric mean of the 22 IPCs is 0.4641. F2 costs
-5.93\% more area and 7.34\% more estimated time than D7. Even on
-the dense loop, cycle savings of 9.24\% and 7.67\% leave F1 slower.
-F2 reduces estimated time by 2.57\% and 0.89\%, respectively.
-Keep D7 for the suite and use the two variants to study fusion.
+is 0.47754. The geometric mean of the 22 IPCs is 0.4641.
+
+\RVWorked{Would you enable F2 after seeing 1,024 pairs fold in
+the unrelaxed call loop?}
+{For that loop, $21.8962/21.3334=1.026$ gives a small speedup.
+With relaxation the saving falls to 0.89\%. The 22 programs have
+zero eligible pairs. F2 costs 5.93\% more area and 7.34\% more
+estimated time there. Keep D7 for that workload.}
+
+Even in the dense loop, cycle savings of 9.24\% and 7.67\% leave
+F1 slower at its own clock.
 
 The proposed source in PR \#71, revision \texttt{b4cf8f09a1ac},
 includes \texttt{FusionPrecisionSpec}. Each core passed the 40 Spike

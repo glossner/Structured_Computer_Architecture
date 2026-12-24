@@ -163,14 +163,18 @@ ISA and Pairs apply to both cores. Only D7 index folds pairs.}
 \label{tab:index_loop}
 \end{table}
 
-Chain uses a loaded offset to form the next address. Its first
-two pairs retire on cycles 21/25 and 33/37 on D7. With address
-reuse the same four records appear on 21/21 and 29/29. Saving
-one grant shortens a dependence on the next trip around the loop.
-Stream folds twice as many pairs but saves just six cycles. Its
-independent loads still take turns at one port. With variable waits
-Chain takes 4,044 and 3,146 cycles respectively, Stream 9,812 and
-9,806. These tests are separate from the suite.
+Chain uses a loaded offset to form the next address. The first
+two pairs retire on cycles 21/25 and 33/37 on D7 and on 21/21
+and 29/29 with address reuse.
+
+\RVWorked{Which saves more clocks, the 256 folds in Chain or
+the 512 in Stream?}
+{Chain saves $3{,}271-2{,}373=898$. A result starts the next
+iteration. Stream saves $7{,}501-7{,}495=6$. Its independent loads
+still take turns at one port.}
+
+With variable waits Chain takes 4,044 and 3,146 cycles respectively,
+Stream 9,812 and 9,806. Both tests are separate from the suite.
 
 \paragraph{Would we keep it?}
 Head bank capture grows from 401.86 to 478.18\,ps. The match and

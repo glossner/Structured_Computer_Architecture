@@ -181,6 +181,8 @@ A wider exit cannot make a consumer ready before its producer.
 \clearpage
 \subsection{Why doubling peak retirement saves so little time}
 \label{sec:d7_retire_work}
+\setlength{\intextsep}{6pt}
+\renewcommand{\arraystretch}{0.93}
 
 \begin{table}[H]
 \centering\footnotesize
@@ -192,21 +194,24 @@ Design & Build & Images & RTL cycles & Total IPC & GM IPC & ms & Speedup \\
 \RetireRunsRows
 \bottomrule
 \end{tabular}
-\caption{Total IPC divides totals. GM weights programs equally.
-Time sums cycles times each design's register period. Speedup
-divides D7 time by candidate time on identical images. The 22-image
-row adds the original binary-only FIR/dot program to the 21 O1
-builds. Only the 21 source builds have an O3 counterpart.}
+\caption{Total IPC pools all runs. GM weights programs equally.
+Speedup divides D7 time by candidate time. The 22-image row adds
+the archival FIR/dot binary to 21 O1 builds. Only those 21 have O3 builds.}
 \label{tab:d7_retire_suite}
 \end{table}
 
-Each design retired 236,802,283 instructions on the original suite,
-236,795,772 on paired O1 and 232,590,208 on O3. Both variants matched
-the D7 result and complete retirement digest for every image. Each
-design also passed 40 RV32I ELF comparisons with Spike, then the same
-40 with variable waits. Stream uses the fewest cycles yet takes
-14.85\% longer on the original suite. Sustained saves 1.54\% in
-estimated time for 8.18\% more area. What absorbed the gain?
+Counts match at 236,802,283 (22), 236,795,772 (O1) and 232,590,208
+(O3). Both variants match every D7 result and retirement digest.
+All three pass the 40 Spike tests with and without variable waits.
+
+\RVWorked{Stream has higher IPC than Sustained. Which completes
+the original 22 programs first?}
+{Sustained. Its $486{,}878{,}624\times658.3630$ ps gives 320.54\,ms.
+Stream takes $485{,}433{,}967\times770.2801$ ps, or 373.92\,ms.
+Both retire the same instructions. Stream takes 14.85\% longer than D7.}
+
+Sustained saves 1.54\% in estimated time for 8.18\% more area.
+What absorbed the gain?
 
 \begin{table}[H]
 \centering\footnotesize
@@ -228,12 +233,10 @@ with the head in flight, 17,339,815 waiting for a snapshot and
 9,871,370 as extra cycles with some retirement. The net saving is
 8,999,149 cycles. Full groups fall from 13,894,124 to 7,118,616.
 
-Sustained has no stalls for lack of names. A full ROB alone blocks
-dispatch on 25.86\% of cycles. Four or more instructions are eligible
-on 11.10\%, but four issue on only 2.68\%. These counts overlap
-the table. The largest loss remains 15,053,569 redirects at 13
-cycles each. Try changing prediction alone next, holding recovery,
-retirement and the images fixed. Measure both the redirect count
-and the new clock period.
+Sustained never runs out of names. ROB blocking alone takes
+25.86\% of clocks. Four are eligible on 11.10\% but four issue
+on just 2.68\%. These counts overlap the table. Try prediction
+next. Hold recovery and retirement fixed and price both the
+15,053,569 redirects at 13 clocks apiece and the new clock period.
 \endgroup
 \clearpage
