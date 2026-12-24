@@ -1,0 +1,297 @@
+% Chapter 19 experiment record v1.14.0
+\input{chapter19/targets}
+\begingroup\normalfont
+\section{Predicting the next instruction address}
+\label{sec:d7_targets}
+\index{branch target buffer}\index{return-address stack}
+\index{DeepNyte!branch recovery}
+
+Suppose a subroutine has two callers. One call should return to address
+$A$, the other to $B$. The same \texttt{jalr} ends the subroutine on
+both visits. A table indexed by the return instruction's PC can recognize
+that instruction perfectly and still supply the wrong address every time
+the callers alternate. What information is missing?
+
+\paragraph{Where did the issue slots go?}
+First consider the original 22 images. Classify four slots per edge.
+Set aside cleanup, then count the entries waiting for issue. Of these,
+let $e$ be the number eligible after the registered readiness test,
+capped at four. A nonempty waiting set can have $e=0$. With $e>0$,
+$4-e$ slots lack candidates. If the four banks grant $g$ instructions,
+$e-g$ more slots are lost to bank placement.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& D7 slots & \% & Sustained slots & \% \\
+\midrule
+\TargetSlotsRows
+\bottomrule
+\end{tabular}
+\caption{Every issue slot counted once. Excess grants equal all
+grants less useful retirements over the run, including discarded
+work and work still in flight at the stopping point.}
+\label{tab:d7_slots}
+\end{table}
+
+The retirement gaps in Section~\ref{sec:d7_retirement} overlap these
+counts. Adding them would charge some cycles twice. A change in prediction
+can affect several rows together by keeping useful instructions in flight.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Control & Executions & Sites & Pairs & Multiple & Hottest eight \\
+\midrule
+\TargetKindsRows
+\bottomrule
+\end{tabular}
+\caption{Retired transfers on the original 22 images. A site is an
+image and PC. Pairs count distinct site and target combinations.
+Multiple counts sites with several targets. For a conditional, count
+the encoded destination only. The last column sums executions.}
+\label{tab:d7_sites}
+\end{table}
+
+D7 learns conditional direction with 64 two-bit counters updated at
+commit. Its 5,222,171 missed taken branches and 6,963,635 false taken
+predictions give 80.113\% accuracy. It computes direct targets from the
+PC and displacement. All direct \texttt{jal} predictions were correct.
+D7 predicts sequential execution for every \texttt{jalr}, so each causes
+a redirect. Altogether there are 15,053,569 redirects, or 63.57 per
+thousand retired instructions.
+
+\clearpage
+\subsection{Does a larger target buffer help?}
+
+A \emph{branch target buffer} (BTB) remembers the most recent target at a
+site. Here only indirect jumps use the table. Index it by the low bits of
+the word PC. Check the remaining bits before using an entry. At resolution
+compare the predicted address with the actual target. A matching tag
+answers which instruction we found. Only the second comparison tells us
+whether the prediction was right.
+
+\paragraph{Size the table from the trace.}
+Start empty on each image. Read before updating in retirement order.
+The reuse distance is the number of distinct intervening indirect jump
+sites. The first visit is compulsory. On a subsequent miss, a distance
+at least as large as the total capacity means a fully associative
+least-recently-used table would also miss. Count that miss as capacity
+and the other misses as conflicts. Classify stale targets separately.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+Entries & Ways & First & Capacity & Conflict & Stale & Correct & \% \\
+\midrule
+\TargetSizesRows
+\bottomrule
+\end{tabular}
+\caption{Cold replay of 2,867,763 indirect transfers. Entries count
+both ways together. Correct percentage includes misses in the denominator.
+The five event counts in each row sum to the same number.}
+\label{tab:d7_sizes}
+\end{table}
+
+Just 27 sites account for 90\% of indirect transfers. At 32 direct-mapped
+entries the replay has exhausted the capacity misses. Doubling the number
+of ways at this size buys 7,732 correct destinations. Even a 1,024-entry
+direct-mapped table gains only 19,576. We select 32 entries, each with a
+valid bit, 25 tag bits and 30 target bits, or 1,792 bits before read ports
+and prediction history.
+
+\paragraph{From trace to circuit.}
+The replay updates immediately. The hardware waits for acceptance and
+registers the training write. For these images, hits and stale targets
+nevertheless agree per program. In \texttt{cubic}, just 1,844 of 470,595
+hits deliver the correct address. In \texttt{matmult-int}, 377,596 of
+377,692 do. A tag hit rate alone would hide this difference.
+
+The supplement repeats each trace warm and records a separate experiment
+admitting all taken transfers under oracle direction. Neither replay
+measures speculative accesses or hardware execution time.
+
+\clearpage
+\subsection{Remember the caller}
+
+A \emph{return-address stack} (RAS) saves the return PC on a call.
+The next return predicts the most recently saved PC. The two callers
+at the start of this section now supply their own destinations. RISC-V
+uses the link register numbers \texttt{x1} and \texttt{x5} as hints.
+In this implementation a canonical return is a zero-offset
+\texttt{jalr} through a link register with destination \texttt{x0}.
+A coroutine transfer between different link registers can pop and push.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Depth & Original 22 & O1 21 & O3 21 \\
+\midrule
+\TargetNestingRows
+\bottomrule
+\end{tabular}
+\caption{Dynamic returns by logical hint depth just before the return.
+The paired columns omit the binary-only DSP image. Logical depth can
+exceed the number of physical entries.}
+\label{tab:d7_depth}
+\end{table}
+
+Why do only 123 returns find an empty eight-entry stack when 2,550
+occur above depth eight? A full push drops the \emph{oldest} link.
+The deepest calls can still return correctly. The losses appear later
+during the unwind, 120 at depth three, two at depth two and one at depth
+one, all in \texttt{sglib-combined}. Four entries give 8,301 empty
+returns on the original set. Sixteen remove the last 123 in replay.
+We implement eight and check the actual predictions against the stream.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+& BTB hits & Stale & RAS hits & Stale & JALR miss & Bxx miss & MPKI \\
+\midrule
+\TargetEventsRows
+\bottomrule
+\end{tabular}
+\caption{Hardware on the original 22. A stale prediction counts as a
+hit and a miss at resolution. MPKI counts all redirects per thousand
+retirements. Both prefers the stack and uses the BTB as fallback.}
+\label{tab:d7_prediction}
+\end{table}
+
+Fetch can run ahead of commit. Only the winning prediction in an
+advancing packet changes the speculative stack. A held packet cannot
+push twice. A second copy tracks retired link actions. Cleanup restores
+that copy, including the redirecting jump. Even a stack hit requires
+exact target validation. The directed test that overwrites a link
+produces a stale return, although no such case occurs in the table.
+
+\clearpage
+\subsection{Fewer cycles can take longer}
+
+In BTB-D, decode tests the instruction type alongside the tag, chooses
+the first predicted transfer and drives the PC. BTB-F moves the type
+test across the fetch register. The flag travels with the held packet.
+Both placements produce identical counters for all 43 runs. In BTB-D
+the longest path runs from an instruction bit to the PC. In BTB-F the
+path moves to the table read from PC bit 2 to a registered tag.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+& Fetch & BTB & Stack & ROB & Reg. & All & $\mu\mathrm{m}^2$ \\
+\midrule
+\TargetPathsRows
+\bottomrule
+\end{tabular}
+\caption{Matched ASAP7 RVT TT setup estimates in ps and mapped cell
+area. The first four columns group paths by capture register.
+Reg. covers all register pairs. All includes the interface.}
+\label{tab:d7_target_paths}
+\end{table}
+
+Both combines BTB-F and the stack. Compared with RAS alone, Both
+saves 158,002 cycles on the original 22, but its speculative stack
+update takes 756.04\,ps. RAS alone returns the bottleneck to ROB
+completion. Ahead adds early address selection to RAS.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Design & Inputs & Cycles & Total IPC & GM IPC & ms & Speedup \\
+\midrule
+\TargetRunsRows
+\bottomrule
+\end{tabular}
+\caption{Simulated cycles, ratio of totals, geometric mean IPC and
+estimated time. Each speedup uses Sustained on the same inputs.
+Orig. has 236,802,283 retirements. O3 has 232,590,208 on 21 images.}
+\label{tab:d7_target_runs}
+\end{table}
+
+Compute time as the sum of cycles times that design's own register
+period. The 658.3630\,ps Sustained baseline uses the same 0.70\,V,
+$25\,^{\circ}$C, 2\,fF mapped flow. External memory and routed wires
+are excluded. BTB-F improves nine original programs yet raises total
+time by 2.21\%. RAS alone reduces total time by 7.57\%.
+
+\clearpage
+\subsection{How early can the front end use a correction?}
+\label{sec:d7_ahead}
+
+Ahead registers writeback corrections and parks the first selected
+address on the instruction port. No word there is valid for decode.
+An older delayed branch can still disagree. On ordered cleanup compare
+all 32 address bits and resample the words and faults only for a match.
+An older trap takes priority. No speculative hint authorizes a store.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& First park & Retire miss & Cleanup & Issue & Resume & Empty \\
+\midrule
+\TargetTimelineRows
+\bottomrule
+\end{tabular}
+\caption{Edges in the directed speculative ELF with memory waits.
+The branch at offset \texttt{0x40} issues on 17. The corrected group
+starts at \texttt{0x30}. Resume means its first retirement.}
+\label{tab:d7_target_timeline}
+\end{table}
+
+Although the address is present 18 cycles before cleanup, the packet
+can start only one cycle sooner. The following identity holds on each
+image. The reduction in recovery gaps equals the number of matching
+hints and accounts for the entire reduction in cycles.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Set & Match & Other PC & Absent & Gap saved & Other saved & Total saved \\
+\midrule
+\TargetHintsRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+Ahead beats RAS on 19 of 22 original images and 18 of 21 at O3.
+The cycle savings in \texttt{crc32}, \texttt{nettle-aes} and
+\texttt{nettle-sha256} do not cover the longer period.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Set & Mean live & Two live & Two issue & Two WB & None ready & Gap \\
+\midrule
+\TargetOverlapRows
+\bottomrule
+\end{tabular}
+\caption{Ahead. Mean live counts conditional or indirect ROB entries
+awaiting completion. Other columns are percentages. Two means at least
+two. Live and WB exclude cleanup. Issue includes direct jumps. Issue,
+pending work with none eligible and recovery gaps use all cycles.}
+\label{tab:d7_overlap}
+\end{table}
+
+Four control transfers issue together on 2,552 original cycles. Yet
+fetch follows at most one taken prediction per packet. The window already
+spans several basic blocks. An incomplete entry may even have calculated
+its direction before WB. To use a correction earlier, the machine needs
+a way to restore a speculative prefix while still allowing an older
+fault or branch to cancel the new work.
+\endgroup
+\clearpage

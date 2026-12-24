@@ -154,26 +154,27 @@ retirement digests accompany the chapter in \texttt{chapter19/smt/}.
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 
-Every design retired 236,802,283 instructions on Dhrystone 2.1,
-CoreMark 1.0, FIR plus dot and all 19 Embench-IoT 1.0 programs.
-All use one thread, software multiplication, 4\,MiB of direct memory
-and one data port. Individual times are in \texttt{chapter19/execution.csv}.
+\begingroup\small
+Each core retires 236,802,283 instructions on Dhrystone 2.1, CoreMark 1.0,
+FIR plus dot and 19 Embench-IoT 1.0 programs. All use one thread,
+software multiplication, 4\,MiB of direct memory and one data port.
+See \texttt{chapter19/execution.csv} for individual times.
 
-IPC is the geometric mean of 22 ratios $I_i/C_{di}$. Rate is IPC
-times Reg. MHz in millions of instructions per second. For one pass
-$t_d=\sum_i t_{di}$. Relative time is $t_d/t_r$ and speedup $S=t_r/t_d$
-for reference $r$.
+IPC is the geometric mean of 22 ratios $I_i/C_{di}$. Rate is IPC times
+Reg. MHz in MIPS. For one pass $t_d=\sum_i t_{di}$. Relative time is
+$t_d/t_r$ and speedup $S=t_r/t_d$ for reference $r$.
 
-$W$ is issue width. Depth $D$ for the speculative cores ends at
-writeback or, for DeepNyte and SimulNyte, the completion read. Commit follows.
-ReorderNyte uses ROB tags. D7 sustained uses 80 names.
-Other windows use $32+\mathrm{ROB}$. See Sections~\ref{sec:cycle_budget},
-\ref{sec:call_fusion}, \ref{sec:index_fusion} and~\ref{sec:d7_retirement}.
+$W$ gives issue width. Speculative depth $D$ ends at WB or, for DeepNyte
+and SimulNyte, completion read. Commit follows. ReorderNyte uses ROB tags.
+D7 sustained and its target variants use 80 names. Other windows use
+$32+\mathrm{ROB}$ (Sections~\ref{sec:cycle_budget}, \ref{sec:call_fusion},
+\ref{sec:index_fusion}, \ref{sec:d7_retirement} and~\ref{sec:d7_targets}).
+\par\endgroup
 
 \begin{table}[H]
 \centering
 \footnotesize
-\renewcommand{\arraystretch}{0.77}
+\renewcommand{\arraystretch}{0.68}
 \setlength{\tabcolsep}{4.3pt}
 \begin{tabular}{@{}lrrrrrrrrrr@{}}
 \toprule

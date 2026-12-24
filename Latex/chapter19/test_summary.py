@@ -17,6 +17,19 @@ class SummaryTests(unittest.TestCase):
     def compute(self, records=None):
         return summary.compute(PROFILES, deepcopy(records or RECORDS))
 
+    def test_target_evidence(self):
+        data = summary.target_tables.read()
+        outputs = summary.target_tables.render(RECORDS, data)
+        for name, contents in outputs.items():
+            self.assertEqual(contents, (SUMMARY_DIR / name).read_text())
+        for table, key in (("suite", "trace"), ("suite", "rasWrong"), ("timing", "r2r"),
+                           ("stages", "comb_ps"), ("baseline", "conditional"), ("depth", "returns"),
+                           ("sweep", "hits"), ("sites", "targets"), ("slots", "bank_slots"),
+                           ("window", "resolved0"), ("steering", "saved"), ("redirect", "resumed")):
+            broken = {**data, table: data[table][:-1]+[{**data[table][-1], key: "-1"}]}
+            with self.subTest(table=table), self.assertRaises(ValueError):
+                summary.target_tables.render(RECORDS, broken)
+
     def test_retirement_evidence(self):
         data = summary.retirement_tables.read()
         outputs = summary.retirement_tables.render(RECORDS, data)
