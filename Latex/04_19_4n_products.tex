@@ -1,0 +1,53 @@
+\section{What limits a four-wide machine?}
+\label{sec:d7_account}
+\index{instruction-level parallelism!accounting for unused slots}
+\index{multiplication!throughput and dependence latency}
+
+\subsection{A filter that speeds up as IPC falls}
+\label{sec:fir_d7}
+Take 1,027 fixed samples and form 1,024 outputs. The four coefficients
+are read at run time in this C implementation. The loop computes eight
+consecutive outputs per iteration. For one set of coefficients,
+\[
+    y_i=2x_{i+3}-x_{i+2}+3x_{i+1}-2x_i .
+\]
+Build the same source with Clang 21.1.8 at \texttt{-O1} for RV32I
+and RV32I with Zmmul. Compare the kernel from just after its call
+retires through its return. Check all 1,024 stored outputs.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Implementation & Instructions & Cycles & IPC & Period (ps) & Time ($\mu$s)\\
+\midrule
+D7, software & 450,738 & 483,248 & 0.933 & 656.5394 & 317.271\\
+D7, shared & 9,999 & 25,515 & 0.392 & 1,497.0916 & 38.198\\
+D7, local C & 9,999 & 24,874 & 0.402 & 658.3029 & 16.375\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The first change replaces 428,032 instructions in the software helper,
+including 139,264 conditional branches, with 4,096 hardware products.
+Other generated code changes too. IPC falls from 0.933 to 0.392.
+Even with a longer clock period, estimated time falls from 317.3 to
+38.2\,$\mu$s. The unit of useful work is an output sample.
+With initialization and validation included, the corresponding times
+are 342.490 and 95.705\,$\mu$s. Keep both intervals separate.
+
+The local C row uses a \emph{four-stage} pipeline in each bank.
+Using the same Zmmul image isolates the hardware comparison.
+Its small cycle saving accounts for very little of the change from
+38.198 to 16.375\,$\mu$s. The mapped clock is the larger factor.
+All clock estimates in this section use the matched ASAP7 TT
+register-to-register boundary defined in the cumulative comparison.
+
+\paragraph{Remove the loads to ask a different question.}
+Preload the repeating samples and four coefficients in registers.
+Each version now retires 4,096 products and 3,072 adds in its kernel.
+A serial sum of four products for each output spans 5,380 clocks on C
+(1.33234 IPC). Interleaving four independent accumulators spans
+3,583 clocks (2.00056 IPC). Both spans include the first and last
+kernel retirement clocks. The compiled C kernel still has 0.402 IPC.
+It must fetch its operands, maintain the loop and store the outputs.
+These three measurements answer different questions.

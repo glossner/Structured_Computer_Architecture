@@ -183,6 +183,9 @@ TRIALS = (
     ("sustained", "stack"),
     ("stack", "ahead"),
     ("sustained", "ahead"),
+    ("ahead", "checkpoint"),
+    ("checkpoint", "prefix"),
+    ("ahead", "prefix"),
 )
 
 
@@ -194,7 +197,7 @@ def paired_rows(records):
         require(before["status"] == after["status"] == "completed" and
                 b.keys() == a.keys() == records["suites"]["rv32i"]["images"].keys(),
                 f"Unmatched runs for {base}/{variant}")
-        if (variant in ("retimed", "staged", "simul1", "fusion", "fusion2") or
+        if (base == "checkpoint" or variant in ("retimed", "staged", "simul1", "fusion", "fusion2") or
                 (base, variant) == ("btb", "btbif") or base in ("drain4", "drain5", "drain6")):
             require(a == b, f"Retiming changed cycle counts for {variant}")
         # Equal instruction counts for each pair cancel in this IPC ratio.
