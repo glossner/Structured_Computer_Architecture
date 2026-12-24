@@ -28,6 +28,13 @@ class SummaryTests(unittest.TestCase):
             with self.subTest(table=key, field=field), self.assertRaises(ValueError):
                 module.render(RECORDS, broken)
 
+    def test_physical_names(self):
+        self.check_new_tables(summary.names_tables, (
+            ("cadence", "cycles"), ("trace", "free"), ("trace", "allocated"),
+            ("guards", "prf_with_row_space"), ("guards", "prf_and_rob"),
+            ("suite", "waw"), ("suite", "trace"), ("suite", "group4"),
+            ("timing", "r2r"), ("stages", "period_ps")))
+
     def test_d7_calibration_and_accounting(self):
         self.check_new_tables(summary.audit_tables, (
             ("traces","trace_sha256"), ("conservation","issue_load_RAW"),
