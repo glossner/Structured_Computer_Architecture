@@ -36,6 +36,13 @@ class SummaryTests(unittest.TestCase):
             ("rank","rank_1"), ("attribution","saved_cycles"), ("bounds","latFour_cycles"),
             ("fir","cycles"), ("stages","setup_ps"), ("suite","repairs")))
 
+    def test_observed_issue_and_commit(self):
+        self.check_new_tables(summary.throughput_tables, (
+            ("cadence", "grant0"), ("cadence", "commit1"), ("cadence", "ack"),
+            ("edges", "grants"), ("loss", "cycles0"), ("harts", "commit0"), ("shared", "trace"),
+            ("stages", "period_ps"), ("timing", "overall"),
+            ("suite", "result"), ("suite", "cycles"), ("suite", "trace")))
+
     def test_product_cohorts_and_timing(self):
         self.check_new_tables(summary.product_tables, (
             ("timing","r2r"), ("stages","setup_ps"), ("flow/stages","comb_ps"),
