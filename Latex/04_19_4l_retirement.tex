@@ -1,0 +1,239 @@
+% Chapter 19 experiment record v1.13.0
+\input{chapter19/retirement}
+\begingroup\normalfont
+\section{Can four instructions retire on every cycle?}
+\label{sec:d7_retirement}
+\index{DeepNyte!retirement bandwidth}
+\index{reorder buffer!row reuse}
+
+Suppose rows A and B of the reorder buffer (ROB) are both complete.
+On cycle 13 the commit logic consumes A. What should the preceding stage
+read on that same cycle? D7 reads A again. On cycle 14 it must throw away
+that copy or it could write the same result twice. It reads B on 14 and
+retires it on 15. Can we read B on 13 without giving up precise exceptions?
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l*{12}{r}@{}}
+\toprule
+Cycle & 13 & 14 & 15 & 16 & 17 & 18 & 19 & 20 & 21 & 22 & 23 & 24 \\
+\midrule
+\RetireTraceRows
+\bottomrule
+\end{tabular}
+\caption{Retired instructions on consecutive edges of the independent
+ADDI test in Section~\ref{sec:d7_ilp}. A zero counts a whole idle edge.
+The two new designs keep the four issue lanes and eight four-slot rows.}
+\label{tab:d7_edges}
+\end{table}
+
+\paragraph{First attempt (Stream).}
+Let \texttt{pop} mean that all remaining instructions of the current
+row leave on this edge. Use it to select the address for the next
+snapshot. Read the data, branch information and eligibility bits from
+the same row. When rereading a partial row, mask off the instructions
+just accepted. Applying that mask to a new row would lose instructions.
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Design & Address sampled now & Register feeding commit \\
+\midrule
+D7 & head & [data, eligible prefix] \\
+Stream & head $+$ current \texttt{pop} & [data, eligible prefix] \\
+Sustained & head $+$ registered \texttt{promised} & [data, eligible prefix, promise] \\
+\bottomrule
+\end{tabular}
+\end{center}
+Address addition wraps modulo eight. Stream gives seven consecutive
+full retirements, then stalls. In the 32,768-ADDI test, Stream stalls for
+4,680 cycles for lack of physical names. A writer reserves a name at cycle 3.
+After it retires at 13, a registered return makes the old name
+reusable at 15. Four writers per cycle need $4(15-3)=48$ spare names.
+Stream has only $64-32=32$.
+
+\paragraph{Second attempt (Sustained).}
+Give the machine 80 names and use the existing snapshot register
+to carry a guarantee. Outside cleanup, set \texttt{promised} for
+a nonempty row whose live instructions are all complete and none
+can stop the prefix. A memory access, redirect or fault precludes
+this guarantee. The next address now depends on a registered bit.
+An unexpected pop still costs a discarded sample. These changes
+are measured together.
+
+\clearpage
+\subsection{Reusing a row safely}
+\label{sec:d7_reuse}
+
+When the ROB is full, the tail and head addresses are equal. To accept
+a new row every cycle we must sometimes overwrite the row that is
+retiring. The old data already reside in the snapshot. A promised
+row may be replaced if all its live lanes retire and no pending issue
+can refer to it. Both pointers advance and occupancy stays at eight.
+The incoming row gets its own live and pending bits.
+
+\paragraph{The invariant.}
+Every accepted instruction is the next architectural instruction,
+exactly once. The promise authorizes an early read and reuse of space.
+Only actual acceptance updates the committed map and releases old names.
+The RTL asserts that a promise implies a pop without cleanup and that
+full-buffer replacement covers the old live set. This works because
+the retirement sink always accepts ordinary results. An external
+ready signal that could fall after sampling would break the proof.
+
+\paragraph{A row that cannot make the promise.}
+In \texttt{speculation.S}, a store at \texttt{0x80000010} and the
+following load issue on cycle 15. The store waits on cycles 21--26.
+It transfers exactly once on 27. The forwarded load retires at 29
+without a second request. Its consumer issues at 31. A branch and
+a NOP finish the row at 37. All three designs agree through this edge.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Design & Row at $+32$ & Row at $+48$ & Branch at $+64$ & Cleanup \\
+\midrule
+D7 & 39 & 41 & 43 & 44 \\
+Stream & 38 & 39 & 40 & 41 \\
+Sustained & 38 & 39 & 40 & 41 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Entries are cycle numbers. The three instruction addresses are byte
+offsets from \texttt{0x80000000}. A misprediction in the final lane
+can leave Stream holding an already sampled successor. Recovery masks
+that sample and discards the stale read made during cleanup.
+
+\paragraph{Test the dangerous edge.}
+After one turn of the ROB, put a store in each possible lane in
+turn. Delay its response, then return an error. The test checks
+the faulting PC, cause 7 and address zero. Every older write must
+appear in order, neither store may change memory, and the younger
+store must never request address four. A second test places a taken branch
+in each lane and checks that the skipped store never issues a request. These are concrete checks of the
+retirement rule in Section~\ref{sec:rob}. The educational interface
+reports a trap and halts. It supplies no privileged handler or
+asynchronous interrupt mechanism.
+
+\clearpage
+\subsection{Which path sets the clock?}
+\label{sec:d7_retire_clock}
+
+Stream puts the pop decision, the address selection and the row
+read on one combinational path. A late decision about the current
+row can delay the whole processor. Measure that cost before interpreting
+the instruction count in Table~\ref{tab:d7_edges}.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Design & Eligible & Data & Queue & Grant & Result & Period & Area \\
+\midrule
+\RetireTimingRows
+\bottomrule
+\end{tabular}
+\caption{Longest mapped register paths in ps into the snapshot
+eligibility and data registers, dispatch queue, issue grant and
+completion storage. Each column is a separate maximum. Period is
+the worst register path in the design. Area is summed cell area
+in $\mu\mathrm{m}^2$.}
+\label{tab:d7_retire_sta}
+\end{table}
+
+D7's limiting path feeds an issue grant. In Stream the path from
+\texttt{recovering} to \texttt{done\_3} crosses 20 logic levels
+and misses the 666.667\,ps target. Registering the guarantee takes
+that decision out of the row address path. The guarantee itself
+takes 496.08\,ps. The limit moves to a 17-level path from result
+data into completion storage. Its budget in ps is approximately
+$55.96$ clock-to-Q, $583.70$ logic and $18.71$ setup.
+
+We map each design at ASAP7 RVT TT, 0.70\,V and $25\,^{\circ}$C, with an
+ideal 1,000\,ps clock, zero I/O delays, 50\,ps input transitions
+and 2\,fF output loads. Register periods give 1,523.14, 1,298.23
+and 1,518.92\,MHz respectively. Including the interface changes
+only D7, to 656.6404\,ps (1,522.90\,MHz). These pre-layout estimates
+use flops and logic for storage and exclude routed parasitics.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Design & 4,096 & 32,768 & IPC & Streak & Long ($\mu$s) & RAW \\
+\midrule
+\RetirePeakRows
+\bottomrule
+\end{tabular}
+\caption{The first two columns count cycles including startup and
+the mailbox. IPC divides 28,672 more ADDIs by the extra cycles.
+Streak counts consecutive four-retirement edges. Long uses the
+register period. RAW counts cycles for 64 dependent increments.}
+\label{tab:d7_retire_peak}
+\end{table}
+
+Sustained retires all 32,768 independent additions on cycles 13
+through 8,204 inclusive. The dependent chain saves only one cycle.
+A wider exit cannot make a consumer ready before its producer.
+
+\clearpage
+\subsection{Why doubling peak retirement saves so little time}
+\label{sec:d7_retire_work}
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Design & Build & Images & RTL cycles & Total IPC & GM IPC & ms & Speedup \\
+\midrule
+\RetireRunsRows
+\bottomrule
+\end{tabular}
+\caption{Total IPC divides totals. GM weights programs equally.
+Time sums cycles times each design's register period. Speedup
+divides D7 time by candidate time on identical images. The 22-image
+row adds the original binary-only FIR/dot program to the 21 O1
+builds. Only the 21 source builds have an O3 counterpart.}
+\label{tab:d7_retire_suite}
+\end{table}
+
+Each design retired 236,802,283 instructions on the original suite,
+236,795,772 on paired O1 and 232,590,208 on O3. Both variants matched
+the D7 result and complete retirement digest for every image. Each
+design also passed 40 RV32I ELF comparisons with Spike, then the same
+40 with variable waits. Stream uses the fewest cycles yet takes
+14.85\% longer on the original suite. Sustained saves 1.54\% in
+estimated time for 8.18\% more area. What absorbed the gain?
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+First matching condition & D7 cycles & \% & Sustained cycles & \% \\
+\midrule
+\RetireIdleRows
+\bottomrule
+\end{tabular}
+\caption{All cycles on the original 22 images, classified once
+in the order shown. See Section~\ref{sec:d7_accounting}.}
+\label{tab:d7_retire_idle}
+\end{table}
+
+Looking sooner often finds an unfinished instruction or a shorter
+prefix. Of 60,410,755 fewer discards, 24,200,421 cycles reappear
+with the head in flight, 17,339,815 waiting for a snapshot and
+9,871,370 as extra cycles with some retirement. The net saving is
+8,999,149 cycles. Full groups fall from 13,894,124 to 7,118,616.
+
+Sustained has no stalls for lack of names. A full ROB alone blocks
+dispatch on 25.86\% of cycles. Four or more instructions are eligible
+on 11.10\%, but four issue on only 2.68\%. These counts overlap
+the table. The largest loss remains 15,053,569 redirects at 13
+cycles each. Try changing prediction alone next, holding recovery,
+retirement and the images fixed. Measure both the redirect count
+and the new clock period.
+\endgroup
+\clearpage
