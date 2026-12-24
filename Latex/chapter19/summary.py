@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import call_tables
 import indexed_tables
+import retirement_tables
 import smt_tables
 from statistics import geometric_mean
 
@@ -170,6 +171,9 @@ TRIALS = (
     ("drain", "fusion2"),
     ("fusion", "fusion2"),
     ("drain", "indexed"),
+    ("drain", "stream"),
+    ("drain", "sustained"),
+    ("stream", "sustained"),
 )
 
 
@@ -278,6 +282,7 @@ def main():
                "execution.csv": csv_text(cases), "summary.csv": csv_text(totals),
                "rv32i.tex": panel(totals, "rv32i"), "zmmul.tex": panel(totals, "zmmul"),
                "unmeasured.tex": panel(totals, "")}
+    outputs.update(retirement_tables.render(records, retirement_tables.read()))
     for name, text in outputs.items():
         path = HERE / name
         if args.check:
