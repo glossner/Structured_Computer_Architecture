@@ -49,6 +49,16 @@ sums the gap between capped eligibility and actual grants. Its
 65,563,868 missing grants mean 13.47 slots per hundred clocks,
 or 3.37\% of all issue slots. A single clock can lose several.
 Table~\ref{tab:d7_slots} accounts for the remaining issue slots.
+
+\paragraph{Follow the dependency.}
+At least four operations are eligible on 11.10\% of clocks,
+but four issue on only 2.68\%. If two ready operations share a
+bank, another selector could help. If both wait for a load,
+changing selectors buys nothing yet. A load has to reach the
+ordered port or receive forwarded data. The result must then
+wake its consumers in time for selection. Count an operation
+with two missing inputs once, using a fixed priority for the
+first blocking condition.
 \clearpage
 
 \subsection{Locate the loss in the program}
@@ -135,9 +145,15 @@ Gshare 1,024 saves 3.64\% of D7 cycles. It would have to fit below
 the extra table ports nor the logic to combine several updates.
 Even a better hit rate can be misleading. On CoreMark, Gshare 256
 reduces conditional misses from 15,431 to 12,240, yet cycles rise
-from 1,597,517 to 1,607,106. Which misses remain matters.
-An earlier correct fetch can expose a data dependence. Packet
-boundaries and predictor training times can change too.
+from 1,597,517 to 1,607,106. An earlier correct fetch
+can expose a data dependence. Packet boundaries and predictor
+training times can change too.
+
+At 13 clocks per correction, the 12,185,806 conditional misses
+account for 158,415,478 empty clocks. With perfect direction the
+D7 replay saves 201,203,776 clocks in total. The other 42,788,298
+are the net change outside those gaps. This is why a ledger of where time went and an
+experiment that changes the schedule answer different questions.
 \clearpage
 
 \subsection{Decide which repairs to keep}
@@ -148,7 +164,7 @@ For each real circuit choose a control with the same work.
 A candidate with $C_1$ cycles beats a control with $C_0$ cycles
 and period $T_0$ if its own period is below $T_0 C_0/C_1$.
 The following table uses measured Verilator cycles and the common
-mapped ASAP7 TT register boundary. The first three numerical columns
+mapped ASAP7 TT register boundary. Cycles and limits
 use the original 22 images. Limit is the break-even period in ps.
 
 \begin{center}\footnotesize
