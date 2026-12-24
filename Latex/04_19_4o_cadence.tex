@@ -1,0 +1,455 @@
+% Observed grants, stalls and useful retirement in the same RV32I images.
+\begingroup\normalfont
+\input{chapter19/throughput}
+\section{Where did the next issue group go?}
+\label{sec:issue_cadence}
+\index{instruction issue!measuring sustained width}
+\index{register renaming!physical register credits}
+
+A machine grants four instructions on clock 7. How many will retire
+on clock 14? The width alone cannot tell us. Follow a stream from
+rename to issue and finally to retirement. The first empty group at
+each boundary is a clue to the cause of the next one.
+
+\subsection{Use the same instruction stream at every width}
+
+Rotate the destination of \texttt{addi rd,x0,imm} through registers
+x1 to x31. No instruction reads a preceding result. End with the
+same three instructions to signal completion. Run 4,096 additions,
+then 32,768. Subtracting the short time removes most of the fill
+and drain cost. For one hart, compute
+\[
+  I_{\rm inc}=\frac{32{,}768-4{,}096}{C_{32768}-C_{4096}} .
+\]
+For width three the difference spans 9,558 clocks. The different
+remainders account for the small deviation from three. Count the
+longest uninterrupted run of full groups as a second check.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+ & & & \multicolumn{2}{c}{Full streak} & \multicolumn{4}{c}{Elapsed clocks}\\
+Machine & $W$ & $I_{\rm inc}$ & Issue & Retire & RAW & Load & Wait & Taken\\
+\midrule
+\CadenceRows
+\bottomrule
+\end{tabular}
+\caption{RTL measurements. The streak columns count clocks in the
+long independent run. RAW chains 64 additions. Load repeats a word
+load and its consumer 64 times. Wait varies the port delay from zero
+to six clocks. Taken skips 32 stores to the completion mailbox.}
+\label{tab:cadence_cores}
+\end{table}
+
+The in-order machines from one through four slots, ReorderNyte,
+SpecuNyte and both Quad windows all sustain their nominal widths.
+They can fetch, allocate and issue enough work on this stream.
+A chain asks a different question. The in-order bypass feeds the
+next addition promptly. The speculative queues must also wake and
+select a consumer. Doubling Quad's ROB cannot shorten that path.
+
+\subsection{Start with the D7 recurrence}
+
+In the D7 issue accounting of Section~\ref{sec:d7_account}, 44.3\%
+of all slots reach the test for a missing source other than a load
+and fail it. Shorten the time to reuse a fixed-latency result.
+Start from Ahead so that both trials inherit the successive-row
+commit path, early address steering, eight return entries, 80 names,
+32 ROB entries and the same single data port. Keep the 12 stages
+through the completion snapshot.
+
+\begin{center}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Clocks after grant & 0 & 1 & 2 & 3 & 4\\
+\midrule
+Producer & Grant & Read & EX1 & EX2 & WB\\
+Ahead announces & & & Yes & & \\
+Relay announces & Yes & & & & \\
+Tag matches & & Yes & & & \\
+Ahead consumer & & & & & Grant\\
+Relay or Tag consumer & & & Grant & Read & EX1\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At clock 3 the read stage matches each operand's physical name
+against EX2 and WB destinations. It saves the selection with the
+file read. At clock 4 the EX2 producer has reached WB. Its result
+can enter the consumer's first execute stage directly. If the
+consumer lost arbitration for one clock, it needs the previous
+WB value instead. A register holding that value covers the second
+case. Older results come from the file.
+
+A load can wait indefinitely. Neither trial announces it early.
+Recovery cancels outstanding announcements and suppresses stale
+writes. Assertions compare the promised destination masks with the
+actual writes. Forwarding a value gives the consumer no permission
+to retire or store early.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Chain & \multicolumn{4}{c}{First four grants} & First retire & Finish\\
+\midrule
+Ahead & 7 & 11 & 15 & 19 & 13 & 266\\
+Relay and Tag & 7 & 9 & 11 & 13 & 13 & 140\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The first result takes the same time. The 63 intervals between
+additions each shrink by two clocks. Their sum explains all 126
+clocks saved. In contrast, the load/use probe saves only two clocks
+in total.
+
+\paragraph{Move the comparison, keep the latency.}
+Relay clears the destination's busy bit from the winning grant.
+Selection now drives a scoreboard update in the same cycle. Tag
+registers the winning name first. While looking up each source's busy
+bit, it compares that source with all four registered destinations.
+A match bridges the extra clock until the scoreboard catches up.
+The selection order and the data bypass are unchanged.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Capture family & Ahead & Relay & Tag & Budget\\
+\midrule
+Scoreboard & 556.13 & 845.42 & 556.09 & 666.67\\
+Grant & 619.27 & 692.35 & 630.01 & 666.67\\
+Partial ALU & 561.70 & 663.83 & 664.16 & 666.67\\
+Completion & 660.47 & 679.48 & 679.48 & 666.67\\
+\bottomrule
+\end{tabular}
+\caption{Worst mapped register path per destination family in ps,
+including clock-to-Q and setup. The engineering budget corresponds
+to 1.5\,GHz. These alternatives use the same STA constraints.}
+\label{tab:cadence_paths}
+\end{table}
+
+Relay's pending bit drives arbitration and then a busy bit in
+$44.36+792.59+8.47=845.42$\,ps. Tag removes that limit. Its
+longest path now runs from a result register into a completion
+entry in $48.57+612.20+18.71=679.48$\,ps. Both paths have peak
+fanout ten. The same number of loads on the busiest net can hide
+very different amounts of logic. Tag still exceeds its budget
+by 12.82\,ps.
+
+\subsection{When the physical names run out first}
+
+Go back to the ten-stage DeepNyte. Its two head snapshots already
+allow successive commits. Deep and its registered-write version,
+Retimed, exhibit a different pattern. In the long run they sustain
+seven full groups, then lose one. Here are successive edges from
+Retimed, before the shortfall repeats.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+Clock & 11 & 12 & 13 & 14 & 15 & 16 & 17 & 18 & 19\\
+\midrule
+Occupied ROB rows & 6&6&5&5&5&5&5&5&6\\
+Name shortage & 1&0&0&0&0&0&0&0&1\\
+Grants & 4&4&0&4&4&4&4&4&4\\
+Retirements & 4&4&4&4&4&4&4&0&4\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At clock 11 two of eight ROB rows remain free. But each packet of
+four writers needs four physical names. Rename has reserved names
+for packets still on the way to the ROB. Of 64 names, 32 cover
+the current architectural map. Eight packets can use up the rest
+before the first returns become available. A shortage at 11 leaves
+issue empty at 13 and retirement empty at 18.
+
+\emph{Credit} gives Retimed one more packet of names. A pool of 68
+needs seven-bit physical tags instead of six. The ROB and release
+rules stay fixed. A blocked-port test holds up the oldest operation,
+exercises all 36 spare names, checks overlapping allocation and
+release, and rejects a second allocation for a held packet. The
+long run loses all 1,170 name stalls and saves 1,170 clocks.
+On this stream, looking at the issue block code at clock 13 alone
+would have blamed an empty queue.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Grants} & \multicolumn{5}{c}{Retirements}\\
+Machine & Clocks & 0 & 4 & 0 & 1 & 2 & 3 & 4\\
+\midrule
+\CadenceCountRows
+\bottomrule
+\end{tabular}
+\caption{Clocks with each group size on the long independent stream.
+The omitted one-, two- and three-grant bins are 1, 0 and 1 clocks
+respectively in every row. Every run retires 32,771 instructions.
+Speculative grants include the unfinished tail.}
+\label{tab:cadence_bins}
+\end{table}
+
+\subsection{A full machine can hide an idle hart}
+
+SimulNyte shares four execution lanes across harts
+(Section~\ref{sec:simulnyte}). Its original local snapshots have
+D7's alternating retirement pattern. Two harts can fill each
+other's gaps. The problem returns when only one job remains.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Clock &13&14&15&16&17&18&19&20\\
+\midrule
+Simul, one active &4&0&4&0&4&0&4&0\\
+Solo, one active &4&4&4&4&4&4&4&4\\
+Either, two active &4&4&4&4&4&4&4&4\\
+Owner with two &0&1&0&1&0&1&0&1\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The first three rows count retirements on a two-context machine.
+The last identifies the hart at the commit port. Other streams
+can mix harts at issue even though only one hart commits each clock.
+
+A ready hart can lose arbitration. It cannot promise a pop just
+because its next row is ready. In \emph{Solo} the active set can
+only shrink between resets. Once one hart remains, a nonempty,
+complete row free of memory operations, redirects and faults can
+guarantee its pop. Sample its successor while retiring it. If the
+last ordinary grant just removed the sampled row, discard that
+stale copy before making a new promise. Assertions check ownership,
+the sampled row and the actual pop. A transition test parks one
+hart, wraps the survivor's ROB repeatedly, then returns a store
+fault after several waits. The store and its suffix must have no
+architectural effect.
+
+Solo budgets 80 physical names per hart in place of 64. With one
+active hart on any of the three configurations, the long run falls
+from 16,398 clocks to 8,209. With two or four active harts both
+designs already sustain four in aggregate. They take 16,402 or
+32,788 clocks respectively. On the four-context machines three
+active harts also sustain four, taking 24,597 clocks. Adding contexts to this shared machine
+does not multiply the issue width.
+
+\subsection{Count lost slots without counting a clock twice}
+
+For a width $W$ and $C$ clocks, let $g_t$ denote the grants on
+clock $t$ and let $N$ denote retired instructions. On the unfused
+programs here,
+\[
+ WC = N + \left(\sum_t g_t-N\right) + \sum_t(W-g_t).
+\]
+The middle term includes wrong-path work and the unfinished tail.
+The last term counts slots nobody used. Try the taken-branch probe
+on Tag. It retires 37 instructions, including setup and the mailbox
+sequence. It grants 913. Of $4\times431=1{,}724$ slots, 876 go to
+extra instructions and 811 are unused.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{Issue slots} & \multicolumn{2}{c}{Empty commit clocks}\\
+Core & Clocks & Retired & Extra & Unused & After correction & Each\\
+\midrule
+\CadenceBranchRows
+\bottomrule
+\end{tabular}
+\caption{Thirty-two taken \texttt{beq} instructions, each skipping
+an observable store. The last two columns count empty clocks between
+a retiring correction and the next retirement, in total and per
+correction. These clocks overlap the slot accounting.}
+\label{tab:cadence_branch}
+\end{table}
+
+Unified selection alone leaves Specu's result unchanged. Early
+recovery alone saves the same 64 clocks as Combined. On this
+probe the two-clock reduction in each of 32 gaps explains the
+entire saving.
+
+The four execution lanes do not provide four predicted taken
+targets per packet. Ahead saves one empty clock per correction
+relative to D7. Tag keeps that interval. ReorderNyte instead
+holds up younger dispatch at a control transfer. Its short run of
+71 clocks with no speculative redirects says little about prediction
+accuracy.
+
+The direct-memory load/use test illustrates another limit.
+In-order four blocks for load use on 64 clocks. The head-ordered
+port makes a load wait even if a younger consumer has an otherwise
+free issue lane. In Tag, the ROB-full flag is often a consequence.
+The first reported reason is a full ROB on 484 of 560 clocks.
+Those clocks account for 1,786 unused slots, since some still
+issue other work. Delaying the 65 transfers, including the final
+store, adds 196 clocks. Doubling the ROB, changing issue priority
+or speeding up integer bypass cannot eliminate the wait for
+the data itself.
+
+\subsection{Do the changes repay their cost?}
+\label{sec:cadence_cost}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Machine & Register ps & All ps & Register MHz & Cells & Area ($\mu$m$^2$)\\
+\midrule
+\CadencePathRows
+\bottomrule
+\end{tabular}
+\caption{Matched mapped ASAP7 RVT TT estimates at 0.70\,V and
+25\,$^\circ$C with 2\,fF loads. All includes I/O. Register periods
+drive the time comparison. There is no clock tree or routed wiring.}
+\label{tab:cadence_map}
+\end{table}
+
+Credit moves the worst path from head-to-queue to head-to-completion.
+The latter takes $51.91+1{,}095.97+20.98=1{,}168.86$\,ps. To break
+even, Credit must save more than
+$1-1{,}140.3964/1{,}168.8634\simeq2.44\%$ of the control's clocks.
+Retimed 64 is a fresh elaboration of the existing Retimed row.
+The generated files differ in hash. All original event counts,
+the area, period and limiting endpoints reproduce.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Machine & Images & Cycles & Total IPC & GM IPC & Time (ms) & Speedup\\
+\midrule
+\CadenceTimeRows
+\bottomrule
+\end{tabular}
+\caption{One hart. Each 22-image row uses the original images.
+Each 21-image row uses the separate \texttt{-O3} builds. Total IPC
+is $\sum I_i/\sum C_i$. GM gives each program equal weight. Speedup
+uses the same images on Retimed 64, Ahead or Simul 1, respectively.
+The data supplement also pairs the same 21 source-backed programs
+at both compiler settings.}
+\label{tab:cadence_time}
+\end{table}
+
+Credit offers a caution about stall counts. On the original suite,
+the name-shortage flag falls from 26,715,221 to 9,352,257 clocks.
+The full-ROB flag rises from 163,823,391 to 175,049,597. These flags
+can overlap. Allowing rename to get farther ahead does little for
+the oldest operation. Only 54,084 of 420,067,081 clocks disappear,
+or 0.013\%. Credit loses on estimated time on all 43 images.
+The seven-group gap is real, but fixing it is a poor way to speed
+up this workload.
+
+The first bypass experiment, Relay, saves 82,821,821 clocks on the
+original 22 images. Even so, its longer period increases estimated
+time by 3.8\%. Consider \texttt{nbody} alone. A fall from 54,834,749
+to 43,865,998 clocks accompanies a rise from 36.22 to 37.09\,ms.
+The performance question is how much useful work finishes per unit
+of time.
+
+Tag reproduces all 43 of Relay's simulator counter logs exactly.
+Its shorter period changes the decision. It saves 16.6\% of
+Ahead's estimated time on the original set and also on the O3
+set. It wins on 20 of the original images and 19 of the rebuilds.
+Dhrystone and \texttt{nsichneu} lose at both settings. In contrast,
+\texttt{crc32} speeds up by $1.51\times$. The dependence pattern
+determines how often a consumer can use the new path.
+
+Solo 1 improves estimated single-hart time on all 43 images.
+Across the original set the saving is only 1.8\%. Independent
+ADDIs expose a throughput limit that ordinary programs seldom
+reach. Concurrent jobs add another consideration.
+
+\paragraph{What remains between this machine and two IPC?}
+Follow the 236,802,283 architectural instructions in Relay. The
+number of clocks with a full ROB drops from 124,430,770 in Ahead
+to 63,198,462. Yet there are still 215,236,752 clocks with no
+retirements. Of these, 146,563,262 lie between a retiring correction
+and the next retirement. That is 41.3\% of \emph{all} clocks.
+
+Here is a deliberately generous accounting exercise. Delete those
+empty intervals and keep every other clock. Even this arithmetic
+gives only
+\[
+ \frac{236{,}802{,}283}{355{,}208{,}533-146{,}563{,}262}
+ \simeq 1.135\ \mathrm{IPC}.
+\]
+A different predictor would also change the work in the window.
+This subtraction does not predict its performance. The finite
+32-entry schedule of Section~\ref{sec:d7_ilp} has an aggregate
+3.853 IPC with ideal supply, known addresses and unit latencies.
+Relay realizes 17.3\% of that rate. An independent stream tests
+one limit of the machine. It cannot stand in for the program.
+
+A larger improvement needs interacting changes. In
+Section~\ref{sec:d7_interventions}, wider correct-path supply
+helps most when the back end can use it. A useful next experiment
+would feed multiple predicted blocks to the two-clock wakeup
+path and allow loads past proven nonoverlapping older stores.
+Keep unresolved addresses blocking, retain stores until in-order
+commit and recover the map and outstanding promises on a redirect.
+Measure the two changes separately and together. The modeled
+2.507 IPC for FCBSUW also assumes ideal control, a wider window
+and other changes. It supplies a comparison for a future RTL experiment.
+
+\paragraph{Timing a finite batch.}
+Start CoreMark, Dhrystone, \texttt{statemate} and \texttt{nettle-aes}.
+With two harts, finish the first pair before starting the second.
+With four harts, start all four together. End at the last completion
+of each batch. The original list retires 6,130,465 instructions on
+every machine shown with a time below.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Period (ps)} & Area & \multicolumn{2}{c}{Mixed list (ms)}\\
+Machine & Register & All & $\mu$m$^2$ & O1 & O3\\
+\midrule
+\CadenceSmtRows
+\bottomrule
+\end{tabular}
+\caption{SimulNyte and Solo. The numeral gives the number of hardware
+contexts. The one-context time sums the four measured jobs in sequence.
+Launches and barriers add no time. The supplement gives individual
+finish times, slowdown and fairness and a separate test
+with one CoreMark copy per hart.}
+\label{tab:cadence_smt}
+\end{table}
+
+Solo 2 takes 5,889,182 clocks for the original list, saving 151,166.
+Yet the time rises. From the snapshot discard bit to the trap value
+register, delay grows from 817.14 to 915.58\,ps. Buffer delay alone
+rises from 318.77 to 390.00\,ps. Solo 4's limiting path instead
+connects the eligibility of one hart to another's write register.
+The corresponding path falls from 911.94 to 886.27\,ps. In this
+mapping the list finishes 4.7\% sooner at 8.6\% more cell area.
+One placement could change the ordering. The test changes both
+the number of physical names and the exclusive retirement rule.
+It cannot assign the observed gain to either change alone.
+
+\paragraph{Check the architectural boundary.}
+Both D7 trials and Credit each passed 40 RV32I architectural
+programs against Spike with a second pass using variable port delays.
+Each also ran four directed programs at both delays. Solo passed
+240 single-active, 480 concurrent and 24 directed hart runs. Check
+the image digest, result, retirement count and ordered trace per hart.
+This evidence covers the tested educational interface.
+Section~\ref{sec:rob} explains why an early result cannot authorize
+an early architectural exception.
+
+The \texttt{chapter19/throughput/} files retain each
+block code, per-hart histograms, sampled edges, image and trace
+digests, individual times and path budgets. The companion guide
+links to the KryptoNyte source revisions for Relay (\texttt{0c553af}),
+Tag (\texttt{9486f75}), Credit (\texttt{3cd8736}) and Solo
+(\texttt{646d984}). These are proposed configurations. The teaching
+release remains pinned.
+\endgroup

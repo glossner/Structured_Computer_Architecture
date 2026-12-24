@@ -207,22 +207,16 @@ retirement digests accompany the chapter in \texttt{chapter19/smt/}.
 \label{sec:cumulative_rv32i}
 
 \begingroup\small
-Each core retires 236,802,283 instructions on Dhrystone 2.1, CoreMark 1.0,
-FIR plus dot and 19 Embench-IoT 1.0 programs. All use one thread,
-software multiplication, 4\,MiB of direct memory and one data port.
-See \texttt{chapter19/execution.csv} for individual times.
+One hart retires 236,802,283 instructions with software multiply and
+one port to 4\,MiB. IPC is the geometric mean of $I_i/C_{di}$.
+Rate is IPC times Reg. MHz in MIPS. Rel. is total time divided by
+In-order 1 time. Speedup $S$ is its reciprocal.
 
-IPC is the geometric mean of 22 ratios $I_i/C_{di}$. Rate is IPC times
-Reg. MHz in MIPS. For one pass $t_d=\sum_i t_{di}$. Relative time is
-$t_d/t_r$ and speedup $S=t_r/t_d$ for reference $r$.
-
-$W$ gives issue width. Speculative depth $D$ ends at WB or, for DeepNyte
-and SimulNyte, completion read. Commit follows. ReorderNyte uses ROB tags.
-D7 sustained and its target variants use 80 names. Other windows use
-$32+\mathrm{ROB}$ (Sections~\ref{sec:cycle_budget}, \ref{sec:call_fusion},
-\ref{sec:index_fusion}, \ref{sec:d7_retirement} and~\ref{sec:d7_targets}).
-\par\endgroup
-
+$W$ gives width, $D$ depth through writeback or completion read.
+Reorder uses ROB tags. Credit has 68 names. Sustained, its descendants
+and Solo have 80. Other renamed designs have $32+\mathrm{ROB}$.
+\par
+\setlength{\intextsep}{6pt}
 \begin{table}[H]
 \centering
 \footnotesize
@@ -235,9 +229,9 @@ RV32I core & $W$ & $D$ & ROB & IPC & Reg. & All & Rate & ms & Rel. & $S$ \\
 \RiscvSuiteRows
 \bottomrule
 \end{tabular}
-\caption{Cumulative RV32I comparison. Geometric mean RTL IPC,
-mapped ASAP7 TT register-to-register MHz (Reg.) and time for one
-suite relative to In-order 1. All includes I/O. An equal sign means
-the periods coincide. Dashes indicate inapplicable fields.}
+\caption{Cumulative RV32I comparison. Mapped ASAP7 TT register
+MHz set the times. All includes I/O. Equal signs denote the same
+period. Dashes mean inapplicable.}
 \label{tab:cumulative_rv32i}
 \end{table}
+\endgroup

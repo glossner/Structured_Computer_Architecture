@@ -1,4 +1,12 @@
-# Chapter 19 experiment record v1.15.0
+# Chapter 19 experiment record v1.16.0
+
+[Where did the next issue group go?](04_19_4o_cadence.tex) follows
+the grants and retirements on the original cores and on four new
+settings. The [lab and reproducibility guide](chapter19/throughput/README.md)
+includes exact proposed source revisions, active-count sweeps,
+the one-hart cohorts, per-job timings, shared batches and mapped
+path budgets. These experimental revisions do not change the scalar
+release pin.
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. The [call experiment](#replay-the-d7-call-experiment)
@@ -771,11 +779,41 @@ python3 -B Latex/chapter19/summary.py --check
 python3 -B -m unittest discover -s Latex/chapter19
 ```
 
-At this revision there are 44 single-thread RV32I mappings, 13
+At v1.15.0 there were 44 single-thread RV32I mappings, 13
 hardware-multiply mappings and two entries without matching runs.
 The 981 cumulative cases retain the original timeout. The 210 compiler
 comparisons, separate filter diagnostics and multithreaded batches
 have their own denominators.
+
+## Replay the issue and retirement audit
+
+Version 1.16.0 adds [the chapter section](04_19_4o_cadence.tex),
+[the data and complete replay instructions](chapter19/throughput/README.md)
+and three separate proposed code changes. The gate for each new
+single-thread setting includes Chisel simulation, Verilator lint and
+40 + 40 RV32I comparisons against Spike. The second pass varies memory
+response latency. Solo uses the existing per-hart checks.
+
+| Proposed change | Hardware and evidence | Key result |
+|---|---|---|
+| [#83](https://github.com/Ypologist/KryptoNyte/pull/83) | [Relay and Tag](https://github.com/Ypologist/KryptoNyte/blob/02fb96469d66876ef0f6092d33ee1c03080bddc9/physical_design/asap7/RELAY.md) | Same two-clock RAW recurrence and identical counter logs on 43 images. Only Tag improves summed estimated time. |
+| [#84](https://github.com/Ypologist/KryptoNyte/pull/84) | [Solo](https://github.com/Ypologist/KryptoNyte/blob/18893f5408fd0cd589b17b90ebd7b3698786e550/physical_design/asap7/SOLO.md) | Sustains four independent ADDIs at all active counts. The longer two-context period outweighs the mixed-batch cycle saving. |
+| [#85](https://github.com/Ypologist/KryptoNyte/pull/85) | [Credit](https://github.com/Ypologist/KryptoNyte/blob/224bffe63043c148542ab549ce72aa7d63e05f03/physical_design/asap7/CREDIT.md) | Retimed's seven-group limit disappears. No workload repays the wider tags and longer clock. |
+
+The new study retains 210 grant and retirement histograms, 252
+sample edges, 126 block-code reconciliations, 28 long-run hart
+histograms, 301 single-thread software runs including controls and
+56 shared-job results. Eleven mapped configurations account for
+422 nonoverlapping register families. First compare the fixed 22,
+then compare the same 21 rebuildable programs. The two suites
+have different denominators. The 64-name replay is the existing
+Retimed configuration with its own hashes in the supplement.
+
+The cumulative table now covers 48 single-thread RV32I mappings,
+13 hardware-multiply mappings and two entries without matched runs.
+Of 1,069 cases, 1,068 finish. The original historical multiplier
+timeout stays visible with no time or IPC. The chapter retains the
+earlier release pin and uses no new power measurements.
 
 ## Replay SimulNyte
 
