@@ -1,6 +1,7 @@
 % Observed grants, stalls and useful retirement in the same RV32I images.
 \begingroup\normalfont
 \input{chapter19/throughput}
+\input{chapter19/names}
 \section{Where did the next issue group go?}
 \label{sec:issue_cadence}
 \index{instruction issue!measuring sustained width}
@@ -143,8 +144,8 @@ by 12.82\,ps.
 
 Go back to the ten-stage DeepNyte. Its two head snapshots already
 allow successive commits. Deep and its registered-write version,
-Retimed, exhibit a different pattern. In the long run they sustain
-seven full groups, then lose one. Here are successive edges from
+Retimed, exhibit a different pattern. Both sustain 3.5 independent additions per
+clock. Seven full groups retire, then one clock is empty. Here are successive edges from
 Retimed, before the shortfall repeats.
 
 \begin{center}\small
@@ -194,6 +195,89 @@ respectively in every row. Every run retires 32,771 instructions.
 Speculative grants include the unfinished tail.}
 \label{tab:cadence_bins}
 \end{table}
+
+\paragraph{Count reservations between stages.}
+The map covers 32 architectural registers, including the fixed
+\texttt{x0}. A write to a nonzero register reserves a new name.
+Retirement releases the \emph{previous} name, even if the value
+computed by the instruction was available much earlier. Keeping
+the old mapping makes recovery possible. The allocator sees a
+returned name on the following clock.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Names & Free at 11 & Reserved & Returned & Free at 12 & ROB rows\\
+\midrule
+\NameEdgeRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Six of eight rows are occupied. How can four independent
+\texttt{ADDI}s still be unable to enter rename?}
+{With 64 names, $64-32-6\times4-2\times4=0$ remain.
+The last eight reservations belong to the rename and dispatch
+packets ahead of ROB insertion. Retiring four writes on this edge
+comes too late. With 68 names, four are free at the start.
+On the long stream 1,170 gaps disappear. The two lengths give
+$28{,}672/(9{,}377-1{,}185)=3.5$ versus
+$28{,}672/(8{,}207-1{,}039)=4$ useful additions per clock.}
+
+\paragraph{What if the oldest load waits?}
+Hold the port for 40 clocks and follow that load with independent
+writers. Up to eight rows can now be resident. For this pipeline,
+\[
+  \underbrace{32}_{\text{map}}+
+  \underbrace{8\times4}_{\text{ROB}}+
+  \underbrace{2\times4}_{\text{in transit}}=72 .
+\]
+A valid decode packet requires four free names even if only one
+lane writes. Only actual writers consume them. With one row free,
+at most $7\times4+8=36$ are outstanding. With no dispatch packet,
+even a full ROB and a rename packet use at most $32+4=36$.
+Either way, 72 names leave room for the next packet. If fewer than
+four remain, dispatch must already be blocked. At 76 even 40
+outstanding writers leave four spare. The held-load test reaches
+40 on both machines. This bound depends on the two intervening
+packets and on when names return.
+
+\paragraph{Observe the two guards separately.}
+On a full ROB the \texttt{blockedRob} signal requires a dispatch
+request. The \texttt{blockedPrf} signal requires a decode request
+and fewer than four names. The simulator also assigns one priority
+code per clock. It checks stop, redirect, a waiting or contested
+port, and blocked dispatch before assigning the name code
+(\texttt{waw}). The code records a shortage of names. It does not
+count architectural write-after-write dependencies.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{Clocks with a name shortage} & Priority & Total\\
+\cmidrule(lr){2-4}
+Names & Row free & Full, no request & Both blocked & Name & cycles\\
+\midrule
+\NameProgramRows
+\bottomrule
+\end{tabular}
+\caption{An edge-by-edge replay of \texttt{nettle-aes} at
+\texttt{-O1}. The three middle counts partition the name guard.
+A request here means dispatch. The priority column overlaps
+these counts. All runs retire the same 3,662,985 instructions.}
+\label{tab:name_program}
+\end{table}
+
+\RVWorked{Would eliminating the remaining 1,272,542 name
+shortages at 72 save that many clocks?}
+{All occur with dispatch already blocked. At 76 the count
+falls to zero and the program still takes 2,993,214 clocks.
+Using the mapped periods in Table~\ref{tab:name_pressure},
+$2{,}993{,}214\times 1{,}136.4283/10^9=3.402$\,ms at 72.
+At 76 the same calculation gives 3.460\,ms. The machine with
+a spare packet takes longer.}
 
 \subsection{A full machine can hide an idle hart}
 
@@ -347,6 +431,69 @@ or 0.013\%. Credit loses on estimated time on all 43 images.
 The seven-group gap is real, but fixing it is a poor way to speed
 up this workload.
 
+\paragraph{What does the extra storage buy?}
+The next two tables keep the same ten stages through completion,
+independent commit path, four banks, eight ROB rows and single
+memory port. Only the number of physical registers changes.
+A seventh tag bit at 68 propagates into source comparisons,
+destination tags, queues and maps. The next two sizes still use
+seven bits but require larger arrays and selection logic.
+
+\begin{table}[H]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+Names & Spare & Bits & ROB guard & PRF guard & Name code &
+Area ($\mu$m$^2$) & Period (ps)\\
+\midrule
+\NamePressureRows
+\bottomrule
+\end{tabular}
+\caption{Original 22 images. Spare counts initially free names.
+The guards count clocks and can coincide. The name code excludes
+higher-priority blocks. ASAP7 RVT TT mapped core area includes
+the flop arrays. The limiting register and all-path periods coincide.}
+\label{tab:name_pressure}
+\end{table}
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rlrrrrr@{}}
+\toprule
+Names & Set & Cycles & Total IPC & GM IPC & Time (ms) & Name code\\
+\midrule
+\NameCostRows
+\bottomrule
+\end{tabular}
+\caption{Matched by program within each set. O1 uses the 22 original
+images (236,802,283 retirements). O3 uses the 21 rebuilds
+(232,590,208). Total IPC divides the sums. GM gives each image
+equal weight. Time uses the measured cycle sum and each design's
+unrounded pre-layout period.}
+\label{tab:name_cost}
+\end{table}
+
+The longest path still launches at the ROB head. It ends in an
+issue queue at 64, completion storage at 68 and 72, and the busy
+bitmap at 76. At 72 the path takes $51.91+1{,}063.54+20.98=
+1{,}136.43$\,ps. The bitmap path is already close at 1,129.65\,ps.
+A wider register file can change how the mapper buffers and
+factors control logic. The small period advantage of 72 over 64
+is specific to these maps.
+
+At 72 the 2,821,339 remaining O1 name codes disappear, yet
+only 18,427 clocks are saved relative to 68. The schedule can
+move either way. O1 \texttt{picojpeg} saves 763 clocks while
+\texttt{aha-mont64} takes 424 more. Compared with 64, the 72-name
+core saves 72,511 clocks ($0.0173\%$) and uses $4.39\%$ more
+mapped area. Most of its $0.365\%$ estimated time gain comes from
+the clock period. At 76 every program takes exactly as many cycles
+as at 72, even though the raw name guard is now always clear.
+The independent stream diagnoses a real limit. The program runs
+tell us how little time it costs.
+
 The first bypass experiment, Relay, saves 82,821,821 clocks on the
 original 22 images. Even so, its longer period increases estimated
 time by 3.8\%. Consider \texttt{nbody} alone. A fall from 54,834,749
@@ -436,7 +583,7 @@ the number of physical names and the exclusive retirement rule.
 It cannot assign the observed gain to either change alone.
 
 \paragraph{Check the architectural boundary.}
-Both D7 trials and Credit each passed 40 RV32I architectural
+Both D7 trials, Credit, Names 72 and Names 76 each passed 40 RV32I architectural
 programs against Spike with a second pass using variable port delays.
 Each also ran four directed programs at both delays. Solo passed
 240 single-active, 480 concurrent and 24 directed hart runs. Check
@@ -450,6 +597,8 @@ block code, per-hart histograms, sampled edges, image and trace
 digests, individual times and path budgets. The companion guide
 links to the KryptoNyte source revisions for Relay (\texttt{0c553af}),
 Tag (\texttt{9486f75}), Credit (\texttt{3cd8736}) and Solo
-(\texttt{646d984}). These are proposed configurations. The teaching
+(\texttt{646d984}). The \texttt{chapter19/names/} study adds
+the two larger pools (\texttt{04ac5a1}), the first 21 clocks and
+the measured guard intersections. These are proposed configurations. The teaching
 release remains pinned.
 \endgroup
