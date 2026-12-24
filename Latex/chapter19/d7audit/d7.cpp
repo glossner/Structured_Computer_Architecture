@@ -29,6 +29,7 @@ struct Word {
   U pc = 0, w = 0, addr = 0, seq = 0;
   uint8_t a = 0, b = 0, d = 0, op = 0;
   bool miss = false, taken = false;
+  U directionIndex = 0; // Retire into the counter read at fetch.
   bool mem() const { return op == 3 || op == 35; }
   U bytes() const { return 1u << ((w >> 12) & 3); }
 };
@@ -66,13 +67,15 @@ struct Config {
        unified = false, drain = false, commit = false, early = false,
        wideLSQ = false, instant = false, prf = false;
   U depth = 8;
+  U entries = 64;
+  bool gshare = false, perfectBranch = false, staticBackward = false;
   bool conservative = false, twoCycle = false, fastLoad = false;
 };
 struct Model {
   const vector<Record> &tr;
   const vector<U> &image;
   Config z;
-  U ctr[64], map[32]{}, credit, returned = 0, serial = 0, cursor = 0,
+  U ctr[1024], history = 0, map[32]{}, credit, returned = 0, serial = 0, cursor = 0,
                                 commits = 0;
   U first = 0, nrows = 0, cycle = 0, pcc = base;
   Packet f, d, r, h;
@@ -84,7 +87,7 @@ struct Model {
   FILE *events = nullptr;
   Model(const vector<Record> &t, const vector<U> &mem, Config options)
       : tr(t), image(mem), z(options) {
-    fill(ctr, ctr + 64, 1);
+    fill(ctr, ctr + z.entries, 1);
     credit = 4 * z.depth;
   }
   U read(U pc) const {
@@ -126,7 +129,11 @@ struct Model {
         dest = o.pc + sx((w >> 31 << 20) | (w & 0xff000) |
                              ((w >> 20 & 1) << 11) | ((w >> 21 & 1023) << 1),
                          21);
-      bool predict = jal || (br && ctr[(o.pc >> 2) & 63] >= 2);
+      // All lanes see the pre-edge committed history. There is no update
+      // for a wrong-path fetch. A taken prediction still ends the packet.
+      o.directionIndex = ((o.pc >> 2) ^ (z.gshare ? history : 0)) & (z.entries - 1);
+      bool direction = z.staticBackward ? dest < o.pc : ctr[o.directionIndex] >= 2;
+      bool predict = jal || (br && direction);
       if (!wrong && cursor < tr.size()) {
         auto &x = tr[cursor];
         if (o.pc != x.pc || w != x.w || x.rd != o.d) {
@@ -147,7 +154,7 @@ struct Model {
         if (br && dest == o.pc + 4)
           throw runtime_error("direction ambiguous");
         check(next == (taken ? dest : o.pc + 4), "unexpected control target");
-        if (z.perfect)
+        if (z.perfect || (z.perfectBranch && br))
           predict = taken;
         o.taken = taken;
         o.miss = (predict != taken);
@@ -401,7 +408,10 @@ struct Model {
           if (o.u.op == 3 && !z.early)
             set(o.id, cycle + 2, true);
           if (o.u.op == 99) {
-            U &pred = ctr[o.u.pc >> 2 & 63];
+            // Committed branches train in architectural order, including
+            // concurrent updates to the same counter. Fetch read the old value.
+            U &pred = ctr[o.u.directionIndex];
+            history = ((history << 1) | U(o.u.taken)) & (z.entries - 1);
             pred = o.u.taken ? min(3u, pred + 1) : pred ? pred - 1 : 0;
           }
           if (o.u.miss) {
@@ -558,7 +568,15 @@ int main(int argc, char **argv) {
   for (int a = 3; a < argc; a++) {
     string s = argv[a];
     Config z;
-    if (s != "stock") {
+    if (s == "backward")
+      z.staticBackward = true;
+    else if (s == "perfectB")
+      z.perfectBranch = true;
+    else if (s == "bim256" || s == "bim1024" || s == "xor64" ||
+             s == "xor256" || s == "xor1024") {
+      z.gshare = s[0] == 'x';
+      z.entries = stoul(s.substr(3));
+    } else if (s != "stock") {
       for (char c : s)
         switch (c) {
         case 'P':
