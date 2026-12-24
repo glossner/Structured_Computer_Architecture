@@ -12,7 +12,7 @@
 Which machine finishes first? We measure RTL cycles on identical
 inputs and estimate the duration of one cycle for each design.
 Hardware multiplication changes the instruction stream, so we
-compare those cores on a separate image.
+use a separate archive and pair sources in the compiler study.
 
 \paragraph{One timing boundary.}
 All clocks here are \emph{mapped, pre-layout estimates}.
@@ -47,7 +47,8 @@ instruction response. Its interface limit is 408.2\,MHz.
 
 \begin{table}[H]
 \centering
-\small
+\footnotesize
+\renewcommand{\arraystretch}{0.86}
 \setlength{\tabcolsep}{4.6pt}
 \begin{tabular}{@{}lrrrrrrrrr@{}}
 \toprule
@@ -57,10 +58,61 @@ Zmmul core & $W$ & $D$ & IPC & Reg. & All & Cycles & $\mu$s & Rel. & Speedup \\
 \bottomrule
 \end{tabular}
 \caption{Zmmul DSP estimates relative to fetch/execute. $W$ gives
-issue width and $D$ counts stages. Split uses two multiplier stages.
+issue width. D7 depth $D$ follows the product to completion read.
+Its ROB holds 32. Flow and Pair use 80 names, other D7 rows 64.
 Relative time and speedup are reciprocals. Dashes mark failed results.}
 \label{tab:cumulative_zmmul}
 \end{table}
+
+\clearpage
+\subsection{The same 21 programs with and without hardware multiply}
+\label{sec:cumulative_products}
+\input{chapter19/products}
+
+All five designs issue up to four instructions with one 32-entry
+window. Software denotes the original D7 running RV32I. Shared,
+C, Flow and Pair run the same Zmmul images at each optimization
+level. We exclude both archived DSP binaries and the additional
+filter programs. Compiler version, ABI, support libraries, inputs,
+validation and memory service stay fixed. The O1 and O3 builds
+change the instruction streams. Within a build all four product
+designs agree on every architectural retirement.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Build & Design & Retired & Cycles & IPC & GM & ms & Speedup\\
+\midrule
+\ProductWorkRows
+\bottomrule
+\end{tabular}
+\caption{One pass per build. IPC divides the totals. GM is the
+geometric mean of 21 IPC values. Speedup compares estimated time
+with software at the same optimization level. Individual times
+are in \texttt{chapter19/products/suite.csv}.}
+\label{tab:d7_product_suite}
+\end{table}
+
+At O1 the product build removes 88,630,493 instructions inside
+multiply helpers, including 29,127,300 conditional branches. Other
+generated instructions also change. A shorter instruction stream
+alone cannot offset the period of the shared unit. Local C takes
+more cycles than Shared in the aggregate, yet wins on estimated
+time at both optimization levels.
+
+Flow saves cycles over C on every program. It wins on time in
+13 of 21 O1 cases and 14 of 21 O3 cases. The two passes would need
+periods below 675.30 and 674.56\,ps respectively to beat C overall.
+Flow maps to 676.15\,ps. Using the limiting interface instead reverses
+the ordering, giving Flow 215.015 and 212.542\,ms against C's 220.443
+and 217.667\,ms. The primary comparison keeps the register boundary.
+
+Pair links \LinkedAtOne{} retired ADDs at O1 and \LinkedAtThree{}
+at O3 without changing ISA counts. At O3, \texttt{matmult-int}
+alone supplies 263,200 links. Even its 1,052,800 saved cycles fail
+to pay for selection. Pair beats Flow on time in zero of 42 cases.
 
 \paragraph{Implementations without comparable runs.}
 Cache-event replay and register-file models cannot supply matched
@@ -174,7 +226,7 @@ $32+\mathrm{ROB}$ (Sections~\ref{sec:cycle_budget}, \ref{sec:call_fusion},
 \begin{table}[H]
 \centering
 \footnotesize
-\renewcommand{\arraystretch}{0.68}
+\renewcommand{\arraystretch}{0.655}
 \setlength{\tabcolsep}{4.3pt}
 \begin{tabular}{@{}lrrrrrrrrrr@{}}
 \toprule
