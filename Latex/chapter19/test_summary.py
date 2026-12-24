@@ -36,6 +36,32 @@ class SummaryTests(unittest.TestCase):
             ("rank","rank_1"), ("attribution","saved_cycles"), ("bounds","latFour_cycles"),
             ("fir","cycles"), ("stages","setup_ps"), ("suite","repairs")))
 
+    def test_bottleneck_budget_and_direction(self):
+        tables = summary.taxonomy_tables
+        data = tables.read()
+        for name, contents in tables.render(RECORDS, data).items():
+            self.assertEqual(contents, (SUMMARY_DIR / name).read_text())
+        for file, key, core in (("targets/slots", "front0", "sustained"),
+                                ("targets/slots", "blockedBank", "sustained"),
+                                ("targets/slots", "idle4", "sustained"),
+                                ("targets/slots", "rows", "sustained"),
+                                ("repair/suite", "trace", "prefix"),
+                                ("throughput/suite", "cycles", "tag"),
+                                ("taxonomy/direction", "jalr_misses", "xor64"),
+                                ("taxonomy/direction", "bxx_misses", "perfectB"),
+                                ("taxonomy/direction", "cycles", "stock"),
+                                ("taxonomy/joint", "redirects", "FCBSU"),
+                                ("taxonomy/joint", "retired", "CBS"),
+                                ("d7audit/model", "retired", "FCBSUW")):
+            broken = {**data, file: deepcopy(data[file])}
+            row = next(r for r in broken[file] if r.get("core", r.get("mode")) == core)
+            row[key] = "1" if key == "bxx_misses" else "-1"
+            with self.subTest(file=file, key=key), self.assertRaises(ValueError):
+                tables.render(RECORDS, broken)
+        for key in ("taxonomy/direction", "d7audit/model"):
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                tables.render(RECORDS, {**data, key: data[key][1:]})
+
     def test_observed_issue_and_commit(self):
         self.check_new_tables(summary.throughput_tables, (
             ("cadence", "grant0"), ("cadence", "commit1"), ("cadence", "ack"),
