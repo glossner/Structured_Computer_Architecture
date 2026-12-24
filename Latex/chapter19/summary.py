@@ -12,6 +12,7 @@ import indexed_tables
 import retirement_tables
 import target_tables
 import audit_tables
+import product_tables
 import smt_tables
 from statistics import geometric_mean
 
@@ -299,6 +300,7 @@ def main():
     outputs.update(retirement_tables.render(records, retirement_tables.read()))
     outputs.update(target_tables.render(records, target_tables.read()))
     outputs.update(audit_tables.render(records, audit_tables.read()))
+    outputs.update(product_tables.render(records, product_tables.read()))
     for name, text in outputs.items():
         path = HERE / name
         if args.check:

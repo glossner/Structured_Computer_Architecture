@@ -36,6 +36,14 @@ class SummaryTests(unittest.TestCase):
             ("rank","rank_1"), ("attribution","saved_cycles"), ("bounds","latFour_cycles"),
             ("fir","cycles"), ("stages","setup_ps"), ("suite","repairs")))
 
+    def test_product_cohorts_and_timing(self):
+        self.check_new_tables(summary.product_tables, (
+            ("timing","r2r"), ("stages","setup_ps"), ("flow/stages","comb_ps"),
+            ("shared","sha256"), ("local","cycles"), ("flow/pair","retired"),
+            ("flow/time","reg_us"), ("flow/time","retire0"), ("flow/pairs","trace"),
+            ("flow/cadence","width4"), ("flow/filter","memory_acks"),
+            ("flow/totals","operations"), ("pilots","cycles"), ("micro","grant0")))
+
     def test_target_evidence(self):
         data = summary.target_tables.read()
         outputs = summary.target_tables.render(RECORDS, data)
