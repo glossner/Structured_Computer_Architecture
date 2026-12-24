@@ -1,0 +1,377 @@
+% Chapter 19 experiment record v1.12.0
+\input{chapter19/ilp/suite}
+\input{chapter19/ilp/pairs}
+\input{chapter19/ilp/unroll}
+\input{chapter19/ilp/mix}
+\clearpage
+\begingroup\normalfont
+\section{Why does a four-wide processor retire less than one instruction per cycle?}
+\label{sec:d7_ilp}
+\index{instruction-level parallelism!measuring}
+\index{compiler!loop unrolling}
+\index{DeepNyte!retirement bandwidth}
+
+Give D7 a long sequence of independent additions. Each instruction
+reads \texttt{x0} and writes one of 31 rotating destinations. There
+are no branches or data accesses in the body. Which rate would you
+predict for a four-wide machine?
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Cycle after reset & 13 & 14 & 15 & 16 & 17 & 18 & 19 & 20 \\
+\midrule
+Instructions retired & 4 & 0 & 4 & 0 & 4 & 0 & 4 & 0 \\
+Row removed & yes & & yes & & yes & & yes & \\
+\bottomrule
+\end{tabular}
+\end{center}
+The first two rows issued on cycles 7 and 8. Even so, the second
+row cannot retire on cycle 14. D7 sampled the head of the reorder
+buffer \emph{before} the previous row was removed. It must discard
+that stale snapshot. The next valid snapshot reaches retirement on
+cycle 15. This is the cost of putting a register in the commit path
+in Section~\ref{sec:cycle_budget}. A row holds at most four
+instructions, and every completed row costs at least two cycles.
+
+Two runs separate startup and the three-instruction stop sequence
+from the body. The 4,096-add run took 2,062 cycles and the 32,768-add
+run took 16,398. The slope gives
+\[
+  \frac{32{,}768-4{,}096}{16{,}398-2{,}062}=2.000
+  \quad\text{retired instructions per cycle}.
+\]
+This is a sustained ceiling for D7 with full rows. Partial rows and
+late results can only reduce it. The trace also explains why counting
+issue lanes alone overstates the useful bandwidth.
+
+On the original 22 images D7 retired 236,802,283 instructions in
+495,877,773 cycles. Dividing the totals gives 0.4775 IPC. Taking
+the geometric mean (GM) of the 22 individual IPCs gives 0.4641.
+SimulNyte with one active hart matched each retirement stream and
+cycle count. The two designs have different mapped clock periods.
+We use D7 throughout the compiler experiment.
+
+\subsection{How much independent work is available?}
+\label{sec:d7_opportunity}
+
+Start with a basic block. Mark the entry, function starts, known
+direct targets and the instruction after every transfer. A jump
+through a register ends a block even if its target cannot be found
+statically. Count the linked machine words, including startup and
+software arithmetic. Then repeat on the executed path, ending a
+block at every branch or jump, including an untaken branch.
+A static count gives a rarely executed function the same weight
+per instruction as a hot loop.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+View & Inst./block & Bxx & Jumps & Loads & Stores & RAW & WAR & WAW \\
+\midrule
+Linked   & 4.34 & 10.38 & 8.52 & 15.79 & 12.09 & 39.75 & 23.64 & 20.55 \\
+Executed & 2.76 & 25.88 & 2.72 &  4.72 &  2.37 & 38.18 & 13.58 & 10.64 \\
+\bottomrule
+\end{tabular}
+\caption{Original 22 images. After block length, entries are percentages
+of instructions. Jumps include JAL and JALR. Each dependence column
+counts an instruction once if an earlier instruction in the same
+block creates that register conflict. Columns can overlap.
+Register \texttt{x0} contributes no dependence.}
+\label{tab:d7_mix}
+\end{table}
+
+Try grouping consecutive words in program order. Close a group on
+a block boundary, a second memory operation, a width limit or a
+register conflict. With all three conflicts enforced, widths 1, 2
+and 4 give 1.000, 1.296 and 1.340 executed instructions per group.
+With renaming, WAR and WAW cease to constrain the group. The
+averages become 1.000, 1.334 and 1.410. The linked words alone
+would suggest 1.000, 1.375 and 1.533 after renaming.
+These are packing exercises. They leave holes that a scheduler
+looking beyond the next branch might fill.
+
+\paragraph{An experiment with perfect foresight.}
+Replay the same committed instructions. Give each source the tag
+of its last writer. Allow the scheduler to see the correct path and
+the actual memory addresses in advance. A load waits for the last
+store to each byte it reads. A store waits for all earlier overlapping
+reads and writes. Disjoint accesses and pairs of reads may proceed
+together. A real design must establish independence or detect and
+repair a violation before committing a result.
+
+With unlimited issue and unit latencies, the sum of the longest
+true-dependence chains, including store-to-load edges, is 632,905
+cycles over the 22 separate runs. Keeping the additional memory
+ordering edges raises that sum to 4,128,686. Both counts allow an
+arbitrarily distant iteration to start early. Neither is a prediction
+for a finite processor. Now admit, issue and retire at most $W$
+instructions each cycle, select the oldest ready instructions,
+and recycle a window entry only at in-order retirement.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Idealized scheduler & 16 entries & 32 entries & 64 entries \\
+\midrule
+One-wide & 1.0000 & 1.0000 & 1.0000 \\
+Two-wide & 1.9991 & 1.9998 & 1.9999 \\
+Four-wide & 3.7646 & 3.8533 & 3.9089 \\
+\bottomrule
+\end{tabular}
+\caption{Modeled IPC on 22 paths, total instructions divided by
+total modeled cycles. One-cycle results, perfect fetch, unlimited
+memory ports and known byte overlaps. Entries are individual
+instructions. These schedules illustrate opportunity under the
+stated assumptions. They do not prove optimal scheduling.}
+\label{tab:d7_window}
+\end{table}
+
+At four-wide with 32 entries, even the lowest individual result
+is 3.23 IPC (\texttt{crc32}). The GM is 3.8585. Limiting memory to
+one issue per cycle gives 3.6160 aggregate IPC. Serializing all
+memory operations in program order gives 3.5173. Return instead
+to the original port assumptions and give every result a four-cycle
+latency. IPC falls to 1.5831. A chain of dependent \texttt{addi}
+instructions on D7 actually issues on cycles 7, 11, 15 and 19.
+
+In a second directed trace a load issues at 11, retires at 17 and
+its consumer issues at 19. Model four-cycle ALU dependences, a
+six-cycle minimum from issue to commit, one ordered memory port
+at the head and two more cycles from load retirement to dependent
+issue. End the retirement group at the first memory operation.
+This model still has perfect fetch, free choice of issue lane and
+no row-change bubble. It gives 1.1392 aggregate IPC (GM 0.9004).
+The gap between these experiments shows why a timing diagram must
+distinguish result availability from completion and retirement.
+
+\subsection{Accounting for the cycles D7 actually spent}
+\label{sec:d7_accounting}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+First applicable condition & Cycles & Share (\%)\\
+\midrule
+At least one instruction retired & 128,371,261 & 25.89\\
+Waiting for retirement after a redirect & 195,696,397 & 39.46\\
+Discarding a head snapshot & 63,373,227 & 12.78\\
+No live head instruction & 88 & $<0.01$\\
+Oldest live instruction still pending issue & 5,284,999 & 1.07\\
+Issued, completion bit still clear & 54,656,430 & 11.02\\
+Complete now, retirement snapshot blocked & 48,495,371 & 9.78\\
+\midrule
+Total & 495,877,773 & 100.00\\
+\bottomrule
+\end{tabular}
+\caption{One mutually exclusive classification per measured D7
+cycle on the original 22 images. Recovery includes every empty
+cycle between the redirecting retirement and the next retirement.
+A condition identifies an observed state. Removing a stage can
+change several states at once.}
+\label{tab:d7_cycles}
+\end{table}
+
+Of 15,053,569 redirects, 12,185,806 followed conditional branches
+and 2,867,763 followed JALR. Each left 13 cycles without retirement.
+D7 predicts JALR as fall-through. It learns conditional branches
+from a 64-entry table and redirects after retirement. Even if we
+simply subtract every empty recovery cycle, the quotient rises only
+to 0.789 IPC. That subtraction is a sensitivity calculation. It
+does not simulate a new predictor.
+
+On the cycles that did retire, the mean was 1.845 instructions.
+Only 2.80\% of all cycles retired four. An independent check is
+$0.2589\times1.845\simeq0.478$. Follow the same instructions
+backward to see why increasing width alone is unlikely to help.
+
+\begin{itemize}
+\item \textbf{Issue.} There were 423,109,793 grants, including
+work later discarded and work still in flight at the stop. Only
+236,802,283 instructions retired. No grant occurred on 58.67\%
+of cycles. As shares of all cycles, 15.45\% had no pending work,
+40.19\% had pending work but no eligible grant, and 3.04\% were
+redirect cleanup. Four or more eligible operations were present
+on 10.72\% of cycles, yet all four banks granted on only 2.39\%.
+Capping eligible operations at four and subtracting actual grants
+gives 0.133 unused grants per cycle from bank placement. Reassigning
+them would also change later readiness.
+\item \textbf{Fetch and rename.} Giving redirect cleanup priority,
+the front end advanced on 69.86\% of cycles. A full reorder buffer
+alone blocked 21.04\%, insufficient physical registers alone blocked
+4.20\%, and both applied on 1.87\%. The remaining 3.04\% were
+cleanup. Each dispatched row averaged 3.09 instructions. Including
+all stalls, only 1.12 instructions entered the window per cycle.
+\item \textbf{Memory.} External accesses wait for the in-order
+prefix even with immediate scratchpad responses. Retiring loads
+averaged 25.90 cycles from grant to commit. Stores averaged 20.07
+cycles from dispatch to grant and 16.99 more to commit. Only 9,669
+loads forwarded. Another completed memory operation contended
+for the port on 1.39\% of cycles. These measurements overlap the
+cycle accounting in Table~\ref{tab:d7_cycles}.
+\end{itemize}
+
+For comparison the earlier one-, two-, three- and four-wide in-order
+cores retired these same streams at aggregate IPCs of 0.717, 0.919,
+0.954 and 0.963. They pay different pipeline costs. A higher IPC
+alone does not establish a shorter execution time.
+
+\subsection{Would a more aggressive compiler fix the problem?}
+\label{sec:d7_compiler}
+
+Return to the compiler study in Section~\ref{riscvCompilerStudy}.
+Use Clang and LLD 21.1.8. Rebuilding Dhrystone 2.1, CoreMark 1.0
+and the 19 Embench-IoT 1.0 programs at \texttt{-O1} reproduced
+each original flat image byte for byte. The combined FIR and dot
+product is a verified 356-byte image with no recovered source build.
+It stays in the 22-image diagnosis. The paired compiler experiment
+uses exactly the other 21 programs throughout.
+
+Keep the same source, inputs, startup, linker script, timer stubs,
+warm-up and checks. Use \texttt{--target=riscv32 -march=rv32i}
+and \texttt{-mabi=ilp32} with software multiplication. Compile
+freestanding with \texttt{-ffreestanding -fno-builtin -nostdlib},
+\texttt{-fuse-ld=lld} and \mbox{\texttt{-T bench.ld}}. Embench keeps
+\texttt{-DCPU\_MHZ=1} and \texttt{-DWARMUP\_HEAT=1}. The scale
+factor is an input to the harness. Timing here counts cycles from
+startup through the result store, including warm-up and validation.
+Every run uses the same immediate-response byte-addressable memory.
+
+For O3, change only \texttt{-O1} to \texttt{-O3}. A first unrolling
+trial added \texttt{-funroll-loops -mllvm} \mbox{\texttt{-unroll-threshold=300}}.
+All 21 images were identical to O3. To expose more work across loop
+back edges, trial U used \texttt{-O3 -funroll-loops} with four
+LLVM options. Prefix each option with \mbox{\texttt{-mllvm}}.
+\begin{center}
+\small\ttfamily
+-unroll-threshold=1000 \quad -unroll-partial-threshold=300\\
+-unroll-allow-partial \quad -unroll-runtime
+\end{center}
+These settings change together. This experiment cannot attribute a
+gain to an individual option.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Set & Code (B) & Retired & Cycles & IPC & GM IPC & ms & Speedup & GM speedup\\
+\midrule
+\IlpSuiteRows
+\bottomrule
+\end{tabular}}
+\caption{D7 compiler study. Code counts executable bytes. IPC divides
+totals. Time is the sum of cycles times 656.5394\,ps, the mapped
+ASAP7 RVT TT register-to-register estimate at 0.70\,V,
+25\,$^\circ$C and 2\,fF. The all-path period is 656.6404\,ps.
+The last three rows share the 21-program O1 reference. The first
+row is a separate control. GM speedup averages per-program ratios
+geometrically.}
+\label{tab:d7_compiler}
+\end{table}
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{2.7pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{4}{c}{O1} & \multicolumn{4}{c}{O3} \\
+\cmidrule(lr){2-5}\cmidrule(l){6-9}
+Program & Retired & Cycles & IPC & $\mu$s & Retired & Cycles & IPC & $\mu$s\\
+\midrule
+\IlpPairsRows
+\bottomrule
+\end{tabular}}
+\caption{One run of each matched program. Retirements and cycles
+come from Verilator. Both time columns are estimates in microseconds
+at the same mapped D7 period.}
+\label{tab:d7_pairs}
+\end{table}
+
+O3 shortened 17 runs, lengthened two and tied two. In
+\texttt{slre}, removing 135,537 instructions still cost 131,431
+extra cycles. Empty retirement cycles rose from 4,867,068 to
+4,983,721 even though redirects fell. Across the 21 programs,
+O3 reduced instruction count by 1.78\% and time by 1.59\%.
+Its aggregate IPC fell slightly. The ideal four-wide, 32-entry
+model hardly moved, from 3.853 to 3.855 IPC. Recovery still
+occupied about 40\% of cycles.
+
+\begin{center}
+\small
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Inst./block}
+& \multicolumn{3}{c}{Executed (\%)}
+& \multicolumn{2}{c}{Model IPC} & Recovery\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-8}
+Build & Linked & Run & Bxx & Loads & Stores & Ideal & Head & (\%)\\
+\midrule
+\IlpMixRows
+\bottomrule
+\end{tabular}
+\end{center}
+Use the same 21 programs for every row. Both models use four lanes
+and 32 entries. Head serves memory at retirement. Recovery is a measured
+fraction of D7 cycles. U lengthened the average block in the
+binary, yet the average block \emph{executed} became shorter.
+Which loops still dominate the trace after unrolling?
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{2.7pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{Executable bytes} & \multicolumn{4}{c}{Trial U} & O3/U\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-8}
+Program & O1 & O3 & U & Retired & Cycles & IPC & $\mu$s & Speedup\\
+\midrule
+\IlpUnrollRows
+\bottomrule
+\end{tabular}}
+\caption{Aggressive unrolling. Here speedup divides O3 cycles by
+U cycles. Larger code has no instruction-cache miss penalty in
+this scratchpad experiment.}
+\label{tab:d7_unroll}
+\end{table}
+
+\paragraph{Check the outlier.}
+U saved 13,764,251 cycles relative to O3 over all 21 programs.
+One program, \texttt{aha-mont64}, saved 15,353,179 cycles.
+Together the other 20 took 1,588,928 \emph{more} cycles.
+Both versions visit the repeated calculation 424 times including
+warm-up. Yet entries into the software multiply routine
+\texttt{\_\_muldi3} fall from 14,850 to 80. The generated code
+unrolls a fixed 64-step loop and moves substantial computation
+outside the repeated path. The same checked result now requires
+much less dynamic work. This is why the GM speedup and the
+speedup of total time tell different stories.
+
+\paragraph{Evidence and next experiment.}
+For each of the 64 runs, Spike agreed on the result and retired
+count. The one-wide core and D7 produced matching retirement
+digests within each build. A separate RV32I interpreter checked
+the PC, instruction, register result and memory effects of every
+record. Different builds need only agree on the specified
+observable results. These checks cover the given inputs.
+
+The programs do offer parallel work. The largest measured empty
+interval points first to branch prediction and recovery. Test a
+return-address stack and earlier redirection separately while
+preserving precise retirement. Then try preparing the next head
+snapshot before a row finishes. A stalled access, a fault or
+a redirect must cancel that choice. For each change, measure the
+new period as well as cycles. The compiler trial leaves the D7
+hardware unchanged. The per-program counts, assumptions and
+replay commands accompany this chapter in
+\texttt{chapter19/ilp/README.md}.
+\endgroup
