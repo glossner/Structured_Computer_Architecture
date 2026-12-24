@@ -48,7 +48,7 @@ instruction response. Its interface limit is 408.2\,MHz.
 \begin{table}[H]
 \centering
 \footnotesize
-\renewcommand{\arraystretch}{0.86}
+\renewcommand{\arraystretch}{0.81}
 \setlength{\tabcolsep}{4.6pt}
 \begin{tabular}{@{}lrrrrrrrrr@{}}
 \toprule
@@ -59,7 +59,8 @@ Zmmul core & $W$ & $D$ & IPC & Reg. & All & Cycles & $\mu$s & Rel. & Speedup \\
 \end{tabular}
 \caption{Zmmul DSP estimates relative to fetch/execute. $W$ gives
 issue width. D7 depth $D$ follows the product to completion read.
-Its ROB holds 32. Flow and Pair use 80 names, other D7 rows 64.
+D7 ROB slots and physical names are 64/112 on the two enlarged
+windows, 32/80 on Flow and Pair and 32/64 on the others.
 Relative time and speedup are reciprocals. Dashes mark failed results.}
 \label{tab:cumulative_zmmul}
 \end{table}
@@ -69,18 +70,17 @@ Relative time and speedup are reciprocals. Dashes mark failed results.}
 \label{sec:cumulative_products}
 \input{chapter19/products}
 
-All five designs issue up to four instructions with one 32-entry
-window. Software denotes the original D7 running RV32I. Shared,
-C, Flow and Pair run the same Zmmul images at each optimization
-level. We exclude both archived DSP binaries and the additional
-filter programs. Compiler version, ABI, support libraries, inputs,
-validation and memory service stay fixed. The O1 and O3 builds
-change the instruction streams. Within a build all four product
-designs agree on every architectural retirement.
+All seven designs issue up to four instructions. Flow64 and Pair64
+have sixteen rows, the others eight. Software runs RV32I on D7.
+Within each build the other six match every Zmmul retirement.
+We hold compiler, ABI, libraries, inputs, validation and memory
+service fixed. The two DSP archives and filter diagnostics stay
+separate. O1 and O3 change the instruction stream.
 
 \begin{table}[H]
 \centering\footnotesize
 \setlength{\tabcolsep}{3.6pt}
+\renewcommand{\arraystretch}{0.90}
 \begin{tabular}{@{}llrrrrrr@{}}
 \toprule
 Build & Design & Retired & Cycles & IPC & GM & ms & Speedup\\

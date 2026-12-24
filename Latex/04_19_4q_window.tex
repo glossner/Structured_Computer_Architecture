@@ -1,0 +1,260 @@
+% Extend the preceding product experiment without changing its controls.
+\begingroup
+\normalfont
+\input{chapter19/window}
+\subsection{How much independent work can a larger window expose?}
+\label{sec:d7_window}
+\index{instruction window!capacity and readiness}
+
+Flow can start four independent multiplies in a clock. Why does
+it stop after eight groups? The first group issues at clock 11
+and retires at 19. By the time that group frees its row, the
+machine has already consumed all eight rows and the next group
+still has to reach issue. The four multipliers wait together.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}lrrrrrrrrrrrr@{}}
+\toprule
+Clock &11&12&13&14&15&16&17&18&19&20&21&22\\
+\midrule
+Flow grants   &4&4&4&4&4&4&4&4&0&0&4&4\\
+Flow64 grants &4&4&4&4&4&4&4&4&4&4&4&4\\
+Flow64 retires&0&0&0&0&0&0&0&0&4&4&4&4\\
+\bottomrule
+\end{tabular}
+\end{center}
+Only the 4,096 independent kernel instructions are counted here.
+There are 128 batches of eight groups on Flow. Its 127 internal
+gaps cost $127\times2=254$ clocks. Flow64 grants four products on
+every clock from 11 through 1,034 and retires four from 19 through
+1,042. The full program takes 1,047 clocks including the harness.
+
+\paragraph{Change capacity first.}
+In \texttt{DeepWindow} (revision \texttt{ddcd9fa}),
+\texttt{mulflow.copy(entries = 64)} doubles
+the number of four-slot rows. Each of the four issue banks grows
+from eight entries to sixteen. The reorder buffer (ROB), completion
+state and memory-order records use the same row and lane. A short
+packet still occupies an entire row. No extra issue port or memory
+request is available. The bypass and four multiplier stages are
+unchanged. This experiment measures the cost of the coupled
+structures. It cannot isolate an independent issue-queue size.
+
+A writer needs a new physical register. Reserve the same sixteen
+extra names in both machines. The name count becomes
+$32+64+16=112$ instead of 80. Seven tag bits suffice in both.
+A row index grows from three to four bits and a slot index from
+five to six.
+
+\paragraph{Prove that the last row is usable.}
+Hold a load response while 63 younger writers wait for its value.
+All sixteen rows fill. Dispatch blocks with physical names still
+available. Release the load and check all 128 consecutive results
+across wraparound. A fetch fault at \texttt{0x80000200} must report
+that PC and address with cause 1. The younger store must never
+reach memory. Starting the retirement log one clock after release
+would miss the load itself.
+
+A wide processor must hold work from allocation until release.
+On 1,013 of the 1,024 independent retirement clocks, Flow64
+holds thirteen rows, or 52 positions. Eight rows cannot sustain
+that schedule. A larger window also lets the scheduler reach
+past stalled operations if it can execute later work early.
+
+\RVWorked{Did Flow64 reduce the dependent multiply latency?}
+{No. A dependent grant still follows its producer by five clocks.
+The span of 4,096 dependent grants is $1+4{,}095(5)=20{,}476$
+clocks. A longer window helps when it can find other ready work.}
+
+\clearpage
+\subsection{Distinguish a full window from a ready one}
+\label{sec:d7_window_ready}
+Each hand filter retires 4,096 multiplies and 3,072 adds on register
+operands. The compiled loops also access memory. Compare each
+kernel across windows using the mapped register periods below.
+
+\begin{center}\small
+\renewcommand{\arraystretch}{0.90}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrr@{\hspace{12pt}}rrr@{}}
+\toprule
+& \multicolumn{3}{c}{Flow (32 entries)} &
+  \multicolumn{3}{c}{Flow64 (64 entries)}\\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Kernel & Clocks & IPC & $\mu$s & Clocks & IPC & $\mu$s\\
+\midrule
+\ProductWindowTimes
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+Count from first to last kernel retirement. Pending instructions
+become eligible after operand wakeup and a writeback slot check.
+These counts overlap.
+
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{0.92}
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Kernel & Slots & Full & Block & Peak & None & $E{\geq}4$ & $I_4$ & $R_4$\\
+\midrule
+\ProductWindowSlots
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+Full counts clocks with every row occupied. Block requires a packet
+denied a row. Peak is the largest pending count. None counts clocks
+with no eligible entry outside cleanup. $E{\geq}4$ counts clocks
+with at least four eligible entries. $I_4$ and $R_4$ count four
+grants and four retirements. Grants include all traffic during
+retirement. Eight of the 1,024 independent grant groups on Flow64
+precede this interval, leaving 1,016.
+
+Sliding has 1,519 clocks with four or more eligible entries on
+Flow64. Only 856 issue four because entries compete within banks.
+Compiled O1 has 55 pending at peak, yet None falls by just eight
+clocks. Both machines acknowledge 2,436 transfers at the head
+with zero external waits. Neither runs out of physical names.
+
+\RVWorked{Flow64 is full for 2,029 of 2,053 interleaved clocks.
+Would eliminating all those full clocks be a sensible goal?}
+{A packet is denied a row on only 255 clocks. Exchanging rows while full still allows
+$4(1{,}792)/2{,}053=3.491$ IPC.}
+
+\clearpage
+\subsection{Price the larger selection network}
+\label{sec:d7_window_price}
+The extra entries put more candidates on the path from pending
+bits to the selected instruction. Repeating the same capacity
+change with Pair enabled gives
+Pair64 (revision \texttt{41aa1b4}). Compare the two windows
+first, then compare the two issue rules at each size.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Core & $\mu\mathrm{m}^2$ & Grant & Reserve & Reg. & All & MHz\\
+\midrule
+\ProductWindowPaths
+\bottomrule
+\end{tabular}
+\end{center}
+
+Grant and Reserve are the worst paths into the selected payload
+and reservation registers. Delays in ps include clock-to-Q and
+setup. MHz uses the worst register path at ASAP7 RVT TT. All
+includes ports. These mapped estimates omit placement and wires.
+Flow64 spends $56.13+697.12+7.10\simeq760.35$ ps from a pending
+bit to a captured immediate. The final product selection takes
+391.82 ps. Pair64 instead spends $50.74+800.49+20.65\simeq871.88$
+ps reaching a reservation register.
+
+\RVWorked{Which window finishes the independent test first?}
+{Using register paths, $1{,}278(676.1512)/10^6=0.864$ $\mu$s
+and $1{,}024(760.3494)/10^6=0.779$ $\mu$s favor Flow64.
+If every output must meet the cycle, the times become 0.870
+and 0.879 $\mu$s. The larger pending-count output then limits
+Flow64. Specify the boundary before choosing a winner.}
+
+\paragraph{Try the same compound operation again.}
+Linked counts ADDs retired with a MUL. Saved compares clocks
+with Flow64. In both hand filters, producers and consumers
+are too far apart to link.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Kernel & Linked & Saved & Flow64 $\mu$s & Pair64 $\mu$s\\
+\midrule
+\ProductWindowLinks
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Would four pipelined multiply-accumulate lanes imply
+eight instructions per clock?}
+{Four complete MACs could perform eight arithmetic operations
+per clock. Pair64 spends two architectural slots per linked pair,
+so four slots admit at most two such pairs. Eight retired
+instructions would also need eight-wide supply, rename and
+retirement. Interleaved Flow64 delivers $4{,}096/2{,}053=1.995$
+products and $1{,}024/2{,}053=0.499$ outputs per clock.}
+
+The alternating chain benefits at both sizes. Neither compiled
+filter saves enough cycles. The timing boundary also matters for
+\texttt{matmult-int} at O3. Pair64 links 263,199 ADDs. Register
+time rises from 7.433 to 7.605\,ms. With ports included it falls
+from 8.389 to 7.725\,ms.
+
+\clearpage
+\subsection{Does extra issue activity finish more work?}
+\label{sec:d7_window_work}
+\input{chapter19/window_work}
+For the 21 matched Zmmul programs per build, count all grants,
+including speculative ones. Each linked ADD occupies a second
+architectural position. Block is the percentage of clocks with
+a packet denied a row. Empty and Four give the percentages
+retiring zero and four. Grants and IPC divide total issued and
+retired instructions, respectively, by total clocks. Links count
+paired ADDs that retired.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Build & Core & Block & Empty & Four & Grants & IPC & Links\\
+\midrule
+\ProductWindowActivity
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{On O1, Flow64 reduces dispatch blocks from 109,234,403
+to 74,948,542. Does this save 34 million clocks?}
+{Only $315{,}880{,}389-314{,}848{,}340=1{,}032{,}049$ clocks
+disappear. Flow64 grants $273{,}514{,}056-249{,}839{,}756=
+23{,}674{,}300$ more instructions. Both retire 142,629,652.
+A blocked dispatch can overlap useful execution. A new grant
+may be discarded.}
+
+Both unpaired O1 runs redirect 8,812,029 times. A larger window
+can hold more wrong-path instructions until correction. The excess grant count
+also includes work in flight at termination.
+The totals alone cannot assign every excess grant to a branch.
+
+\paragraph{What period would pay for the change?}
+Saved subtracts candidate clocks from control clocks. Parity is
+the candidate period in ps that ties the control's register time.
+Reg.\ and All divide candidate time by control time for the two
+timing boundaries. Wins counts programs faster at the register
+boundary. Lower time ratios are better.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}lllrrrrr@{}}
+\toprule
+Build & Control & Candidate & Saved & Parity & Reg. & All & Wins\\
+\midrule
+\ProductWindowChanges
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{How close was the larger unpaired window to breaking
+even on O1?}
+{The ratio of cycle counts permits a period of
+$676.1512(315{,}880{,}389/314{,}848{,}340)=678.37$ ps.
+At 760.35 ps the larger design takes $12.09\%$ longer.
+Its full-rate multiply loop predicts neither this time nor the
+speed of the compiled filter.}
+
+Section~\ref{sec:cumulative_products} gives absolute times and
+the separate software baseline.
+\endgroup
+\clearpage
