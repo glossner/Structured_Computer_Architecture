@@ -3,15 +3,21 @@ import csv
 from pathlib import Path
 from statistics import geometric_mean
 
+from window_tables import compare_windows, render_window
 from audit_tables import close, tex
 from call_tables import paths
 from retirement_tables import index, text
 
 HERE = Path(__file__).resolve().parent / "products"
 TAGS = {"i": "drain", "one": "d7mul", "lane1": "mul4a", "lane2": "mul4b",
-        "lane3": "mul4", "flow": "mulflow", "pair": "muladd"}
-LABELS = {"i": "Software", "one": "Shared", "four": "C", "flow": "Flow", "pair": "Pair"}
-CONFIG = dict(i="i", one="one", four="lane3", flow="flow", pair="pair")
+        "lane3": "mul4", "flow": "mulflow", "pair": "muladd",
+        "flow64": "flow64", "pair64": "pair64"}
+LABELS = {"i": "Software", "one": "Shared", "four": "C", "flow": "Flow", "pair": "Pair",
+          "flow64": "Flow64", "pair64": "Pair64"}
+CONFIG = dict(i="i", one="one", four="lane3", flow="flow", pair="pair",
+              flow64="flow64", pair64="pair64")
+LANES = ("four", "flow", "pair", "flow64", "pair64")
+PORTS = dict(lane3=747, flow=747, pair=751, flow64=749, pair64=753)
 
 
 def check(ok, name):
@@ -22,7 +28,8 @@ def check(ok, name):
 def read():
     result = {}
     for directory, names in [("", "archive timing stages pilots shared local micro one-micro time totals"),
-                             ("flow/", "flow pair cadence filter pairs micro time timing stages totals")]:
+                             ("flow/", "flow pair flow64 pair64 cadence filter pairs micro time timing stages totals"),
+                             ("window/", "profiles histograms select")]:
         for name in names.split():
             with (HERE / directory / (name+".csv")).open() as f:
                 result[directory+name] = list(csv.DictReader(f))
@@ -35,7 +42,7 @@ def clocks(records, data):
     timing = index(data["timing"], "design")
     fresh = index(data["flow/timing"], "name")
     archives = index(data["archive"], "core")
-    check(len(timing)==7 and len(fresh)==3 and len(archives)==6, "clock coverage")
+    check(len(timing)==len(TAGS) and len(fresh)==len(LANES) and len(archives)==len(TAGS)-1, "clock coverage")
     for tag, core in TAGS.items():
         proof = timing[tag,]
         design = records["designs"][core]
@@ -48,7 +55,7 @@ def clocks(records, data):
             companion = fresh[core,]
             check(all(companion[k]==proof[k] for k in proof if k!="design")
                   and companion["input_bits"]=="168" and
-                  int(companion["output_bits"])==(751 if tag=="pair" else 747), core)
+                  int(companion["output_bits"])==PORTS[tag], core)
         groups = []
         if tag.startswith("lane"):
             groups = [g for g in data["stages"] if g["trial"]==tag[-1]]
@@ -56,7 +63,7 @@ def clocks(records, data):
                 replay = [g for g in data["flow/stages"] if g["design"]==core]
                 check([{k:v for k,v in g.items() if k!="design"} for g in replay]==
                       [{k:v for k,v in g.items() if k!="trial"} for g in groups],"C repeated paths")
-        elif tag in ("flow","pair"):
+        elif tag in ("flow","pair","flow64","pair64"):
             groups = [g for g in data["flow/stages"] if g["design"]==core]
         if groups:
             paths(design, dict(proof, rtl_sha256=proof["rtl_manifest_sha256"]), index(groups, "group"))
@@ -80,7 +87,7 @@ def diagnostics(data, timing):
     base = index(data["one-micro"],"name")
     micro = index(data["flow/micro"],"design","name")
     eligible = index(data["flow/pairs"],"opt","name","scope")
-    check(len(base)==6 and len(micro)==18 and len(cad)==104 and len(filters)==8
+    check(len(base)==6 and len(micro)==6*len(LANES) and len(cad)==156 and len(filters)==12
           and len(eligible)==53, "diagnostics")
     for (label, name, scope, event), r in cad.items():
         counts = [int(r["width"+str(i)]) for i in range(5)]
@@ -118,10 +125,11 @@ def render(records, data):
     initial = index(data["time"],"opt","name","scope")
     current = index(data["flow/time"],"design","opt","name","scope")
     raw = {label:index(data[source],"opt","name") for label,source in
-           (("four","local"),("flow","flow/flow"),("pair","flow/pair"))}
+           (("four","local"),("flow","flow/flow"),("pair","flow/pair"),
+            ("flow64","flow/flow64"),("pair64","flow/pair64"))}
     for label,isa in (("i","rv32i"), ("one","rv32i_zmmul")):
         raw[label] = index([r for r in data["shared"] if r["isa"]==isa], "opt","name")
-    check(len(initial)==47 and len(current)==141 and all(len(v)==45 for v in raw.values()),"coverage")
+    check(len(initial)==47 and len(current)==47*len(LANES) and all(len(v)==45 for v in raw.values()),"coverage")
     for r in data["pilots"]:
         d = next(x for x in data["timing"] if x["design"]=="lane"+r["trial"])
         ref = raw["four"][r["opt"],r["name"]]
@@ -167,14 +175,14 @@ def render(records, data):
                           and int(f["memory_acks"])==int(f["loads"])+int(f["stores"])
                           and 0<=int(f["full_pending_no_grants"])<=min(int(f["pending_no_grants"]),
                               int(f["full"]))<=int(f["cycles"]), label)
-            if label in ("four","flow","pair"):
+            if label in LANES:
                 m = current[TAGS[CONFIG[label]],opt,name,scope]
                 check(m["trace"]==r["trace_sha256"] and m["image"]==r["sha256"] and
                       all(close(m[k],v) for k,v in z.items()) and close(m["speedup_c"],
                           float(old["four_reg_us"])/z["reg_us"]), (name,label))
                 linked = int(m["fused"])
                 check(m["eligible"]==adj["distinct_other"] and 0<=linked<=int(m["eligible"])
-                      and (label=="pair" or linked==0) and int(m["operations"])==n-linked, name)
+                      and (label in ("pair","pair64") or linked==0) and int(m["operations"])==n-linked, name)
                 if not p:
                     bins = [int(m[f"retire{i}"]) for i in range(5)]
                     check(sum(bins)==c and sum(i*v for i,v in enumerate(bins))==n and
@@ -183,7 +191,7 @@ def render(records, data):
                 rows.append(dict(opt=opt, program=name, design=label, **z, image=r["sha256"],
                                  trace=r["trace_sha256"], vs_i=float(old["i_reg_us"])/z["reg_us"],
                                  vs_c=float(old["four_reg_us"])/z["reg_us"]))
-    check(len(rows)==210,"21 paired programs at two levels")
+    check(len(rows)==42*len(LABELS),"21 paired programs at two levels")
     by_program = index(rows, "opt","program","design")
     for (opt, name, _), r in by_program.items():
         baseline = by_program[opt,name,"flow"]
@@ -191,13 +199,16 @@ def render(records, data):
         r["vs_flow"] = baseline["reg_us"]/r["reg_us"]
         r["saved_flow"] = baseline["cycles"]-r["cycles"]
         r["parity_flow_ps"] = baseline["reg_us"]*1e6/r["cycles"]
-    return portfolio(rows, data, timing)
+    outputs = portfolio(rows, data, timing)
+    outputs.update(render_window(data, timing, cad, filters, current))
+    outputs.update(compare_windows(data, timing, current))
+    return outputs
 
 
 def portfolio(rows, data, timing):
     prior = index(data["totals"],"design","opt")
     latest = index(data["flow/totals"],"design","opt")
-    check(len(prior)==6 and len(latest)==6, "totals")
+    check(len(prior)==6 and len(latest)==2*len(LANES), "totals")
     body, totals = [], []
     for opt in ("o1","o3"):
         for label in LABELS:
@@ -213,7 +224,7 @@ def portfolio(rows, data, timing):
             if (label,opt) in prior:
                 r = prior[label,opt]
                 check(all(close(r[k],v) for k,v in z.items()) and close(r["gm_ipc"],gm), label)
-            if label in ("four","flow","pair"):
+            if label in LANES:
                 key = TAGS[CONFIG[label]]
                 r = latest[key,opt]
                 samples = [m for m in data["flow/time"] if m["design"]==key and m["opt"]==opt

@@ -77,6 +77,14 @@ class SummaryTests(unittest.TestCase):
             ("flow/cadence","width4"), ("flow/filter","memory_acks"),
             ("flow/totals","operations"), ("pilots","cycles"), ("micro","grant0")))
 
+    def test_product_window(self):
+        self.check_new_tables(summary.product_tables, (
+            ("flow/flow64","cycles"), ("flow/pair64","trace_sha256"),
+            ("window/profiles","rob_block"), ("window/profiles","bank_gap_slots"),
+            ("flow/flow64","issued"),
+            ("window/select","period_ps"), ("window/select","launch"),
+            ("window/histograms","clocks"), ("window/histograms","bin")))
+
     def test_target_evidence(self):
         data = summary.target_tables.read()
         outputs = summary.target_tables.render(RECORDS, data)
