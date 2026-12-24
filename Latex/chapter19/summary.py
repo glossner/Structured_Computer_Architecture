@@ -11,6 +11,7 @@ import call_tables
 import indexed_tables
 import retirement_tables
 import target_tables
+import audit_tables
 import smt_tables
 from statistics import geometric_mean
 
@@ -297,6 +298,7 @@ def main():
                "unmeasured.tex": panel(totals, "")}
     outputs.update(retirement_tables.render(records, retirement_tables.read()))
     outputs.update(target_tables.render(records, target_tables.read()))
+    outputs.update(audit_tables.render(records, audit_tables.read()))
     for name, text in outputs.items():
         path = HERE / name
         if args.check:
