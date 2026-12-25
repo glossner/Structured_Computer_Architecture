@@ -15,7 +15,7 @@ def read():
 
 def check(ok, context):
     if not ok:
-        raise ValueError(f"Inconsistent call evidence for {context}")
+        raise ValueError(f"Inconsistent fusion evidence for {context}")
 
 
 def index(rows, *fields):
@@ -24,9 +24,9 @@ def index(rows, *fields):
     return table
 
 
-def metrics(row, timing):
+def metrics(row, timing, counter="fusedCalls"):
     n, c, m, pairs, grants, fetch = (int(row[k]) for k in
-        ("retired", "cycles", "macros", "fusedCalls", "issued", "fetchEdges"))
+        ("retired", "cycles", "macros", counter, "issued", "fetchEdges"))
     check(0 < fetch <= c and 0 < grants <= 4*c and n == m+pairs and 0 <= pairs <= m, row)
     expected = dict(ipc=D(n)/c, macro_ipc=D(m)/c, slot_fraction=D(grants)/(4*c),
                     fetch_fraction=D(fetch)/c, r2r_us=c*D(timing["r2r"])/10**6,
