@@ -1,4 +1,16 @@
-# Chapter 19 experiment record v1.17.0
+# Chapter 19 experiment record v1.18.0
+
+[Instruction window capacity](04_19_4q_window.tex) compares eight
+and sixteen rows, first without pairing and then with the same optional
+MUL and ADD rule. The [window lab](chapter19/products/window/README.md)
+includes exact implementation revisions, occupancy and grant distributions,
+matched times and reproducible checks. Short questions and answers
+now follow the measured examples throughout the chapter.
+The cumulative comparison includes 48 RV32I and 15 Zmmul mappings,
+including the historical timeout, and two unmeasured configurations.
+The compiler comparison keeps the archived DSP image separate.
+
+## Version 1.17.0
 
 [A bottleneck taxonomy for a wide processor](04_19_4p_bottlenecks.tex)
 connects the retirement experiment, branch studies, calibrated replay
@@ -78,6 +90,7 @@ multiply and optional pairing on separately identified cohorts.
 | D7 local products, A through C | [dad79a2cf40d6016fb231e53b50076b73aedca2d](https://github.com/Ypologist/KryptoNyte/tree/dad79a2cf40d6016fb231e53b50076b73aedca2d) | Pending [PR #80](https://github.com/Ypologist/KryptoNyte/pull/80), based on #78 |
 | D7 Flow | [deeb75f61ec8db505ceea753d5824cdb5fef6896](https://github.com/Ypologist/KryptoNyte/tree/deeb75f61ec8db505ceea753d5824cdb5fef6896) | Pending [PR #81](https://github.com/Ypologist/KryptoNyte/pull/81), based on #80 |
 | D7 Pair | [1676f2068d4efa0cde1cefa984ec77d9230ff1fb](https://github.com/Ypologist/KryptoNyte/tree/1676f2068d4efa0cde1cefa984ec77d9230ff1fb) | Pending [PR #82](https://github.com/Ypologist/KryptoNyte/pull/82), based on #81 |
+| D7 Flow64 and Pair64 | [a2b1f92e99fbb49eced3ad92e5805230c286718c](https://github.com/Ypologist/KryptoNyte/tree/a2b1f92e99fbb49eced3ad92e5805230c286718c) | Pending [PR #86](https://github.com/Ypologist/KryptoNyte/pull/86), based on #82 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -744,7 +757,7 @@ trap interfaces do not constitute privileged or whole-ISA certification.
 |---|---|
 | [Shared unit](https://github.com/Ypologist/KryptoNyte/blob/0e41e263f96332c09a7616fe18cadf9d76f53c4f/physical_design/asap7/D7MUL.md) | [RV32I and Zmmul runs](chapter19/products/shared.csv), [shared arithmetic](chapter19/products/one-micro.csv) |
 | [Local cuts A, B and C](https://github.com/Ypologist/KryptoNyte/blob/dad79a2cf40d6016fb231e53b50076b73aedca2d/physical_design/asap7/MUL4.md) | [Seven pilots per cut](chapter19/products/pilots.csv), [six diagnostics per cut](chapter19/products/micro.csv), [stage paths](chapter19/products/stages.csv), [C program traces](chapter19/products/local.csv) |
-| [Sustained exchange on C](https://github.com/Ypologist/KryptoNyte/blob/deeb75f61ec8db505ceea753d5824cdb5fef6896/physical_design/asap7/MULFLOW.md) | [Flow receipts](chapter19/products/flow/flow.csv), [104 event distributions](chapter19/products/flow/cadence.csv), [53 opportunity profiles](chapter19/products/flow/pairs.csv) |
+| [Sustained exchange on C](https://github.com/Ypologist/KryptoNyte/blob/deeb75f61ec8db505ceea753d5824cdb5fef6896/physical_design/asap7/MULFLOW.md) | [Flow receipts](chapter19/products/flow/flow.csv), [156 event distributions](chapter19/products/flow/cadence.csv), [53 opportunity profiles](chapter19/products/flow/pairs.csv) |
 | [Internal MUL and ADD](https://github.com/Ypologist/KryptoNyte/blob/1676f2068d4efa0cde1cefa984ec77d9230ff1fb/physical_design/asap7/MULADD.md) | [Pair receipts](chapter19/products/flow/pair.csv), [compiled FIR events](chapter19/products/flow/filter.csv), [stage paths](chapter19/products/flow/stages.csv), [stream comparisons](chapter19/products/flow/time.csv) |
 
 The paired compiler set contains CoreMark 1.0, Dhrystone 2.1 and 19
@@ -763,14 +776,14 @@ programs per ISA additionally validate all 1,024 result stores and
 receive a full Spike PC, instruction and register-result comparison.
 
 Use [the cohort table](chapter19/products/cohorts.csv) and
-[210 individual measurements](chapter19/products/suite.csv) for the
+[294 individual measurements](chapter19/products/suite.csv) for the
 same-work comparison. IPC divides total instructions by total clocks.
 GM weights the 21 individual ratios equally. Normalize elapsed time
 within each build level. `reg_us` and `all_us` use the two separately
 reported periods. A program's periods are never averaged across
 designs. [The detailed initial comparison](chapter19/products/time.csv)
 includes the additional FIR intervals and archive. The
-[three-variant totals](chapter19/products/flow/totals.csv) separate
+[five-variant totals](chapter19/products/flow/totals.csv) separate
 eligible, granted and retired pairs. Counts of internal computations
 subtract each linked retirement once and preserve the ISA stream.
 A and B have only the pilot, rate and archive checks. Neither enters
@@ -779,7 +792,9 @@ the 21-program comparison.
 To verify a new run against the supplement, keep the directories
 from the KryptoNyte instructions and run this from the book root.
 The local trial parent holds subdirectories 1, 2 and 3. The last
-two arguments identify the measured Flow and Pair trials.
+two positional arguments identify the measured Flow and Pair trials.
+The [window comparison](chapter19/products/window/README.md) adds
+the measured Flow64 and Pair64 trials with `--window`.
 
 ```sh
 python3 -B Latex/chapter19/products/verify.py "$OUT" "$trialroot" "$F" "$P"

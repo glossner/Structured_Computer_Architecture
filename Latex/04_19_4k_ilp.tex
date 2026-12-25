@@ -295,14 +295,15 @@ at the same mapped D7 period.}
 \label{tab:d7_pairs}
 \end{table}
 
-O3 shortened 17 runs, lengthened two and tied two. In
-\texttt{slre}, removing 135,537 instructions still cost 131,431
-extra cycles. Empty retirement cycles rose from 4,867,068 to
-4,983,721 even though redirects fell. Across the 21 programs,
-O3 reduced instruction count by 1.78\% and time by 1.59\%.
-Its aggregate IPC fell slightly. The ideal four-wide, 32-entry
-model hardly moved, from 3.853 to 3.855 IPC. Recovery still
-occupied about 40\% of cycles.
+\RVWorked{O3 removed 135,537 instructions from \texttt{slre}.
+How much time did it save on D7?}
+{It took $6{,}848{,}268-6{,}716{,}837=131{,}431$ extra clocks.
+At 656.5394\,ps that costs 86.29\,$\mu$s. Even with fewer redirects,
+empty retirement clocks rose from 4,867,068 to 4,983,721.}
+
+O3 won 17 runs, lost two and tied two. Instructions fell 1.78\%
+and time 1.59\%. IPC dipped. Ideal 32-entry IPC barely moved
+(3.853 to 3.855). Recovery still took about 40\% of D7 cycles.
 
 \begin{center}
 \small
@@ -319,11 +320,9 @@ Build & Linked & Run & Bxx & Loads & Stores & Ideal & Head & (\%)\\
 \bottomrule
 \end{tabular}
 \end{center}
-Use the same 21 programs for every row. Both models use four lanes
-and 32 entries. Head serves memory at retirement. Recovery is a measured
-fraction of D7 cycles. U lengthened the average block in the
-binary, yet the average block \emph{executed} became shorter.
-Which loops still dominate the trace after unrolling?
+Same 21 programs, four lanes, 32 entries. Head serves memory
+at retirement. Recovery measures D7. Why did U lengthen the mean
+block in the binary but shorten it on the executed path?
 
 \begin{table}[H]
 \centering\footnotesize

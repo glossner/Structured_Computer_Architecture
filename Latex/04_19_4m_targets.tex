@@ -175,12 +175,11 @@ produces a stale return, although no such case occurs in the table.
 \clearpage
 \subsection{Fewer cycles can take longer}
 
-In BTB-D, decode tests the instruction type alongside the tag, chooses
-the first predicted transfer and drives the PC. BTB-F moves the type
-test across the fetch register. The flag travels with the held packet.
-Both placements produce identical counters for all 43 runs. In BTB-D
-the longest path runs from an instruction bit to the PC. In BTB-F the
-path moves to the table read from PC bit 2 to a registered tag.
+BTB-D tests the instruction type beside the tag and steers the PC.
+BTB-F registers the type with the fetch packet, even on a hold.
+All 43 runs match on every counter. The limit moves from an instruction
+bit driving the PC to PC bit 2 driving the registered table tag.
+\setlength{\intextsep}{7pt}
 
 \begin{table}[H]
 \centering\footnotesize
@@ -219,11 +218,15 @@ Orig. has 236,802,283 retirements. O3 has 232,590,208 on 21 images.}
 \label{tab:d7_target_runs}
 \end{table}
 
-Compute time as the sum of cycles times that design's own register
-period. The 658.3630\,ps Sustained baseline uses the same 0.70\,V,
-$25\,^{\circ}$C, 2\,fF mapped flow. External memory and routed wires
-are excluded. BTB-F improves nine original programs yet raises total
-time by 2.21\%. RAS alone reduces total time by 7.57\%.
+\RVWorked{BTB-D and BTB-F each use 471,689,718 clocks. Why
+does BTB-F save 29.68\,ms on the original set?}
+{The same prediction reaches a different stage boundary. Multiply
+the cycles by the period difference, $757.5388-694.6062$ ps.
+Even BTB-F takes 2.21\% longer than Sustained despite improving
+nine programs. RAS alone cuts time by 7.57\%.}
+
+Sustained uses 658.3630\,ps at 0.70\,V, $25\,^{\circ}$C, 2\,fF.
+External memory and routed wires are excluded.
 
 \clearpage
 \subsection{How early can the front end use a correction?}

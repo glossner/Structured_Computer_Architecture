@@ -250,13 +250,20 @@ D7, local C & 9,999 & 24,874 & 0.402 & 658.3029 & 16.375\\
 \end{tabular}
 \end{center}
 
-The first change replaces 428,032 instructions in the software helper,
-including 139,264 conditional branches, with 4,096 hardware products.
-Other generated code changes too. IPC falls from 0.933 to 0.392.
-Even with a longer clock period, estimated time falls from 317.3 to
-38.2\,$\mu$s. The unit of useful work is an output sample.
-With initialization and validation included, the corresponding times
-are 342.490 and 95.705\,$\mu$s. Keep both intervals separate.
+\RVWorked{For the same 1,024 FIR outputs at \texttt{-O1}, would
+you choose software at 0.933 IPC or the shared multiplier at 0.392 IPC?}
+{Choose the shared multiplier. Multiply clocks by period and divide
+by $10^6$ to convert ps to $\mu$s. Software takes
+$483{,}248\times656.5394/10^6=317.27\,\mu$s. Hardware takes
+$25{,}515\times1{,}497.0916/10^6=38.20\,\mu$s.
+That is $8.31\times$ as many outputs per second. The ratios
+$450{,}738/483{,}248$ and $9{,}999/25{,}515$ count different
+architectural instructions for the same arithmetic.}
+
+The software helper executes 428,032 instructions, including 139,264
+conditional branches. Hardware executes 4,096 products. Other generated
+code changes too. Including initialization and validation gives
+342.490 and 95.705\,$\mu$s respectively.
 
 The local C row uses a \emph{four-stage} pipeline in each bank.
 Using the same Zmmul image isolates the hardware comparison.
@@ -491,10 +498,13 @@ state to a reservation register takes $50.59+706.71+20.63\simeq777.92$
 ps to rounding. Pair would need to save over 13\% of Flow's clocks
 to break even.
 
-\paragraph{Exercise.}
-Use the five Flow retirement bins to recover the O1 instruction
-count. Would eliminating all width-three clocks alone, even at no
-cost for moving those instructions, pay for Pair's longer period?
-Compare your answer with the eight clocks actually saved.
+\RVWorked{On the 32-entry Flow, could eliminating all width-three
+retirement clocks pay for Pair's longer period?}
+{The bins give $5{,}897+2(899)+3(768)=9{,}999$ instructions.
+Even moving those 768 clocks' work for free would save only
+$768/24{,}619=3.12\%$. Pair saves eight clocks here. On the
+dependent chain it saves 8,187. The conclusion depends on the
+schedule and the window.}
+
 \endgroup
 \clearpage

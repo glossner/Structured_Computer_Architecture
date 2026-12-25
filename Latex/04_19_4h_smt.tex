@@ -289,22 +289,20 @@ energy equally among identical copies.}
 \label{tab:simul_energy}
 \end{table}
 
-For example, four copies of the DSP kernel complete in 12,382
-cycles. The estimated 55.769\,mW gives
-\[
- (0.055769\ \mathrm{W})(12{,}382)(2\ \mathrm{ns})/4
-       \simeq 345.3\ \mathrm{nJ}.
-\]
+\RVWorked{Four DSP copies finish together in 12,382 clocks.
+At 500\,MHz and an estimated 55.769\,mW for the whole core,
+how much energy does one copy use on average?}
+{The batch uses $0.055769\times12{,}382\times2$ nJ, or about
+1,381\,nJ. Divide by four completed copies to get 345.3\,nJ per copy.
+Every copy shares the same elapsed interval.}
+
 The two-hart estimate falls slightly on Dhrystone and rises on
 the DSP kernel. The estimates exclude switching glitches, clock
 distribution, extracted wires and the external scratchpads. Two
 examples cannot establish the energy efficiency of the suite.
 
-\paragraph{A design question.}
-Suppose we can remove 100\,ps from the four-hart register period
-by staging the retirement grant. At what increase in cycles would
-the gain disappear? At equal time, the new cycle count can be
-$911.94/811.94\simeq 1.123$ times the old one. This gives a budget
-of about 12.3\% additional cycles, provided no other path limits
-the clock. Table~\ref{tab:simul_stage} gives a reason to doubt the
-last assumption.
+\RVWorked{Suppose a new register cuts the four-hart period by
+100\,ps. What increase in cycles would consume the entire gain?}
+{At equal time the ratio is $911.94/811.94\simeq1.123$. This buys
+12.3\% more cycles if no other path takes over.
+Table~\ref{tab:simul_stage} gives a reason to test that assumption.}
