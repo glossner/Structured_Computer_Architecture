@@ -82,7 +82,9 @@ python3 -B -m unittest discover -s Latex/chapter19 -v
 
 ## Reproduce the corrected designs
 
-Export `K` for the code checkout at f3d8305, `B` for this textbook,
+Export `K` for a clean worktree of the merged hardware at
+`adf4ef661ae99e7e51e54883fae516455c56499f` (the same source and
+tests as f3d8305), `B` for this textbook,
 `R` for an empty writable scratch directory, `IMAGES` for the matched
 [product archive](https://github.com/Ypologist/KryptoNyte/tree/f3d8305e576a17c8c49fe29de54ac67214d54e1a/tests/sim/issue_study/d7mul)
 and `W` for the [official CoreMark work directory](../coremark/README.md).
@@ -107,7 +109,10 @@ for c in rapid swift paced; do
   "$R/bin/${c}s" --bin "$IMAGES/o1/coremark/z/code.bin" --tohost 2147745792 \
     --max-cycles 2000000 --log "$d/log-active" > "$d/trace-active"
   cmp "$d/trace-active" "$IMAGES/o1/coremark/z/rtl.raw"
-  physical_design/asap7/map.sh "${c}s" RiscvSpeculative "rtl/DeepNyte/rv32i/generated/$c"
+  dir="rtl/DeepNyte/rv32i/generated/$c"
+  modules=("$dir"/*.sv)
+  test "${#modules[@]}" -eq 6 && test -f "$dir/queues_8x154.sv" || exit 1
+  physical_design/asap7/map.sh "${c}s" RiscvSpeculative "$dir"
   physical_design/asap7/sta.sh "$ASAP7_OUT/${c}s"
 done
 python3 -B "$L/suite.py" "$M" "$IMAGES" "$R/suiteS" "$R/bin/"{paceds,rapids,swifts} -j 3
@@ -118,6 +123,17 @@ Prepare the ASAP7 environment first as described in the
 [flow guide](https://github.com/Ypologist/KryptoNyte/tree/f3d8305e576a17c8c49fe29de54ac67214d54e1a/physical_design/asap7).
 Use the same RVT TT Liberty, 0.70 V, 25 degrees C, 2 fF and 50 ps input
 transition throughout. Leave the memory and I/O boundary unchanged.
+
+Use a fresh generated directory for each revision. The mapper reads every
+`.sv` file there. Our first comparison found an obsolete
+`queues_8x159.sv` beside the six current files. Yosys removed the unused
+module. All six live inputs had identical hashes on the clean run.
+Rapid and Swift reproduced their original netlists. Paced went from
+264,023 cells and 25,563.17232 µm² to 264,024 and 25,563.12858 µm²
+with identical reported periods and logical endpoints. The CSV records
+the clean run. A separate repeat using Yosys 0.52 (`fee39a3`) and
+OpenSTA 3.1.0 reproduced the clean Paced netlist and all eleven path
+reports byte for byte.
 
 For GU and validation use the original `gzu` and `gzu-validation` builds
 from the [CoreMark guide](../coremark/README.md). Reproduce the native
