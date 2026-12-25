@@ -99,9 +99,15 @@ def main():
                 require(r["trace"] == ref["trace"], f"Different retirement trace {key}/{name}")
             samples[name] = r["cycles"]
         status = "timeout" if key == "zmul" else "completed"
+        # The public flow's convenience frequency includes pins. Read both
+        # reports explicitly so an observation output cannot set the core rate.
         records[key] = dict(status=status, rtl_sha256=digest, netlist_sha256=netlist,
-                            slack_ps=round(1000 - timing["overall"], 4),
-                            start=timing["overall_from"], end=timing["overall_to"], cycles=samples)
+                            cells=timing["cells"], flops=timing["flops"], area_um2=timing["um2"],
+                            r2r_slack_ps=round(1000 - timing["r2r"], 4),
+                            r2r_start=timing["r2r_from"], r2r_end=timing["r2r_to"],
+                            all_path_slack_ps=round(1000 - timing["overall"], 4),
+                            all_path_start=timing["overall_from"], all_path_end=timing["overall_to"],
+                            cycles=samples)
     args.out.write_text(json.dumps(dict(suites=suites, designs=records), indent=2) + "\n")
 
 

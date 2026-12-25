@@ -41,7 +41,7 @@ class SummaryTests(unittest.TestCase):
         cases, _ = self.compute()
         case = next(c for c in cases if c["processor"] == "pipe" and c["workload"] == "coremark")
         design = RECORDS["designs"]["pipe"]
-        period_ps = D(1000) - D(str(design["slack_ps"]))
+        period_ps = D(1000) - D(str(design["r2r_slack_ps"]))
         expected = D(design["cycles"]["coremark"]) * period_ps / D(1_000_000)
         self.assertEqual(D(case["time_us"]), expected.quantize(D("0.0000000001")))
 
@@ -101,8 +101,68 @@ class SummaryTests(unittest.TestCase):
         for row in totals:
             if row["status"] == "unmeasured":
                 self.assertFalse(any(c["processor"] == row["processor"] for c in cases))
-                for field in ["mapped_MHz", "geomean_ipc", "total_ms", "total_speedup"]:
+                for field in ["mapped_r2r_MHz", "mapped_all_MHz", "geomean_ipc", "total_ms", "total_speedup"]:
                     self.assertEqual(row[field], "")
+
+
+    def test_r2r_alone_sets_performance_and_all_path_is_reported(self):
+        cases, totals = self.compute()
+        for processor in ("pair32", "zfe"):
+            with self.subTest(processor=processor):
+                case = next(c for c in cases if c["processor"] == processor)
+                total = next(r for r in totals if r["processor"] == processor)
+                design = RECORDS["designs"][processor]
+                r2r_period = D(1000) - D(str(design["r2r_slack_ps"]))
+                all_period = D(1000) - D(str(design["all_path_slack_ps"]))
+                for row in (case, total):
+                    self.assertEqual(D(row["mapped_r2r_period_ps"]), r2r_period)
+                    self.assertEqual(row["mapped_r2r_MHz"], f"{D(1_000_000) / r2r_period:.6f}")
+                    self.assertEqual(D(row["mapped_all_period_ps"]), all_period)
+                    self.assertEqual(row["mapped_all_MHz"], f"{D(1_000_000) / all_period:.6f}")
+
+    def test_all_path_slack_only_changes_interface_diagnostics(self):
+        original_cases, original_totals = self.compute()
+        for processor in ("pair32", "zfe"):
+            with self.subTest(processor=processor):
+                records = deepcopy(RECORDS)
+                records["designs"][processor]["all_path_slack_ps"] = str(
+                    D(str(records["designs"][processor]["all_path_slack_ps"])) - D(100)
+                )
+                cases, totals = summary.compute(PROFILES, records)
+                # Include *all* runs and references. A change to zfe
+                # must leave every other Zmmul speedup intact as well.
+                for old, new in zip(original_cases + original_totals, cases + totals, strict=True):
+                    changed = {key for key in old if old[key] != new[key]}
+                    allowed = {"mapped_all_period_ps", "mapped_all_MHz"}
+                    self.assertEqual(changed, allowed if old["processor"] == processor else set())
+
+    def test_all_path_cannot_be_faster_than_internal_r2r(self):
+        records = deepcopy(RECORDS)
+        design = records["designs"]["pair32"]
+        design["all_path_slack_ps"] = str(D(str(design["r2r_slack_ps"])) + D("0.0001"))
+        with self.assertRaises(ValueError):
+            self.compute(records)
+
+    def test_balancing_keeps_cycles_and_measures_the_original_path(self):
+        pairs = list(summary.paired_rows(RECORDS))
+        pair = next(p for p in pairs if p["variant"] == "balanced")
+        self.assertEqual(pair["baseline"], "combined")
+        self.assertEqual(D(pair["ipc_pct"]), 0)
+        self.assertEqual(pair["clock_pct"], pair["rate_pct"])
+        self.assertEqual(RECORDS["designs"]["balanced"]["cycles"],
+                         RECORDS["designs"]["combined"]["cycles"])
+
+    def test_depth_uses_quad32_and_does_not_divide_geomeans_for_total_time(self):
+        cases, _ = self.compute()
+        pair = next(p for p in summary.paired_rows(RECORDS) if p["variant"] == "deep")
+        self.assertEqual(pair["baseline"], "quad32")
+
+        def elapsed(processor):
+            return sum(D(c["time_us"]) for c in cases if c["processor"] == processor)
+
+        expected = elapsed("quad32") / elapsed("deep")
+        self.assertEqual(pair["total_speedup"], f"{expected:.8f}")
+        self.assertNotEqual(pair["rate_pct"], f"{100 * (expected - 1):.6f}")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-% Chapter 19, data revision 1.5.0
+% Chapter 19, data revision 1.6.0
 \section{Which path sets the clock?}
 \label{sec:asap7_paths}
 \index{ASAP7!timing paths}
@@ -23,7 +23,7 @@ The historical numbers remain unverified. Neither comparison tells
 us where the slowest path in a processor ends.
 
 For a controlled experiment we mapped the first 18 designs with one fixed ABC
-sequence and the same 126-cell ASAP7 RVT library at the typical corner,
+sequence and the same 126-cell ASAP7 RVT library at the typical--typical (TT) corner,
 0.70\,V and $25^\circ$C. OpenSTA reads time in ps and capacitance in fF.
 The clock period is 1,000\,ps, chosen to report slack against a common
 target. Nonclock inputs have 50\,ps transition time, outputs have
@@ -32,6 +32,15 @@ until clock-tree synthesis. No uncertainty or timing exceptions were
 added. Internal register files, predictors and queues use gates and
 flip-flops. The instruction and data memories terminate at the ports.
 A real memory would need a timing budget of its own.
+
+\paragraph{Which endpoints belong in a clock estimate?}
+For every processor we use the worst setup path from a clocked
+register to a clocked register after mapping. This measures the
+feedback and pipeline paths that must fit within one cycle.
+We also time the full interface with exactly the same constraints.
+A slower port can limit an implementation even when the internal
+logic could run faster. We keep that limit visible and use the
+same internal boundary throughout the performance comparison.
 
 \paragraph{Reading one setup report.}
 The forwarded scalar pipeline launches a PC bit in the execute/memory
@@ -75,7 +84,10 @@ both columns matter. Its longest path starts at instruction input
 bit 23 and ends at PC bit 31. A tool summary returned an infinite
 frequency for this example. Explicit path reports gave finite
 slacks for both the input path and the internal feedback path.
-We use the path reports throughout.
+The internal path goes from register 11 bit 0 to PC bit 31.
+It gives 753.8\,MHz. Including the instruction input gives only
+653.5\,MHz, even with no external memory delay. We use the explicit
+path reports throughout.
 
 \subsection{Comparing the same architectural work}
 
@@ -83,8 +95,8 @@ Table~\ref{tab:asap7_suite} reuses the measured RTL IPCs from the same
 22 images, weighting each image equally in the geometric mean. The
 five scalar examples were later run on all 22 images.
 Table~\ref{tab:cumulative_rv32i} includes those measurements and
-the balanced design. For each design, divide $10^6$ by the unrounded All period
-in ps to obtain a frequency estimate in MHz. Multiply by IPC to get
+the balanced design. Divide $10^6$ by the register-to-register period
+in ps before rounding to obtain the estimated MHz. Multiply by IPC to get
 an estimated rate in millions of instructions per second. Every
 mapped core missed the 1,000\,ps setup target.
 
@@ -103,9 +115,9 @@ Build & Cells & Flops & $\mu$m$^2$ & Reg. (ps) & All (ps) & MHz & IPC & M inst/s
 ReorderNyte & 26,742 & 2,515 & 2,383 & 2,401 & 2,401 & 416.4 & 0.7858 & 327.2 \\
 \midrule
 \texttt{specu} & 110,993 & 10,600 & 9,925 & 1,629 & 1,629 & 613.9 & 0.5951 & 365.4 \\
-\texttt{pair32} & 179,070 & 17,745 & 16,103 & 1,575 & 1,857 & 538.5 & 0.6030 & 324.7 \\
-\texttt{quad32} & 234,155 & 19,483 & 20,277 & 2,765 & 3,071 & 325.7 & 0.6408 & 208.7 \\
-\texttt{quad64} & 402,418 & 34,416 & 34,879 & 3,792 & 4,117 & 242.9 & 0.6432 & 156.2 \\
+\texttt{pair32} & 179,070 & 17,745 & 16,103 & 1,575 & 1,857 & 635.1 & 0.6030 & 382.9 \\
+\texttt{quad32} & 234,155 & 19,483 & 20,277 & 2,765 & 3,071 & 361.6 & 0.6408 & 231.7 \\
+\texttt{quad64} & 402,418 & 34,416 & 34,879 & 3,792 & 4,117 & 263.7 & 0.6432 & 169.6 \\
 \texttt{deep} & 262,869 & 22,194 & 22,699 & 1,564 & 1,564 & 639.4 & 0.5844 & 373.7 \\
 \midrule
 \texttt{unified} & 132,142 & 10,606 & 11,186 & 1,582 & 1,582 & 632.1 & 0.6045 & 382.1 \\
@@ -114,7 +126,8 @@ ReorderNyte & 26,742 & 2,515 & 2,383 & 2,401 & 2,401 & 416.4 & 0.7858 & 327.2 \\
 \bottomrule
 \end{tabular}
 \caption{Matched ASAP7 pre-layout estimates and simulated IPC.
-The rate uses the complete interface. The cell sum excludes external
+MHz and rate use Reg. The All column includes I/O.
+Cell area excludes external
 scratchpads, clock distribution and floorplan whitespace.}
 \label{tab:asap7_suite}
 \end{table}
@@ -136,7 +149,7 @@ to be timed again.
 \subsection{Following the destination register}
 
 In \texttt{pair32}, \texttt{quad32} and \texttt{quad64}, the longest
-path ends at bit 2 of the allocation event count. A designer might
+path including ports ends at bit 2 of the allocation event count. A designer might
 register this observation port. How much time could that save?
 On \texttt{quad32} even an ideal counter would leave a 2,765\,ps
 path from the free bitmap into the speculative register map.
@@ -174,9 +187,12 @@ Table~\ref{tab:asap7_groups}. With the same window and width,
 registering name selection and splitting retirement moved the
 limiting internal path to a head bit controlling a physical register
 write. The worst internal period fell 43.44\%. The extra stages cost
-8.80\% in measured IPC. The resulting rate estimate improves by
-79.06\% when we include every port. This larger percentage also
-reflects the shorter path to the allocation counter.
+8.80\% in geometric mean IPC. The register-to-register clock
+estimate rises from 361.6 to 639.4\,MHz, a gain of 76.82\%.
+That more than covers the 9.7\% needed to break even on mean rate.
+Estimated rate improves 61.25\%, while total execution time falls
+38.17\%. Including the allocation output in the baseline would
+overstate the benefit of cutting the internal path.
 
 In \texttt{unified}, a source tag now affects which preceding store
 tag enters the read stage. A local comparison tree could reduce
@@ -187,10 +203,16 @@ put the decision to suppress a younger write in this cycle.
 In Section~\ref{sec:balanced_recovery} we move the age comparisons
 into register read and measure the change.
 
+\input{04_19_4d_balance}
+
 \subsection{What changes when the cells are placed?}
 \label{sec:asap7_physical}
 \index{global routing!timing estimates}
 \index{parasitic extraction!ASAP7}
+
+The following physical examples illustrate the effects of wires
+and clock distribution. The comparative clocks and execution times
+in Section~\ref{sec:cpu_cumulative} remain those of the mapped cores.
 
 Mapping accounts for the input capacitance of the receiving cells.
 It leaves a practical question open. How far apart are those cells?
@@ -274,14 +296,48 @@ at global routing. The counts exclude setup and hold failures.}
 
 \paragraph{What limits the fourth lane?}
 At each in-order width, a memory-stage fault cause controls whether a
-younger decode register may accept an instruction. Accounting for
-global wire loads, one through four lanes give estimates of 239.1,
-272.1, 286.3 and 259.0 million instructions per second. A possible
-next step is to distribute the kill signal locally and measure
-the delay to each lane. No lane may let an instruction survive
-an older fault.
+younger decode register may accept an instruction. With global wire
+loads, the fourth lane takes the estimated period from 3,585 to
+4,028\,ps. A possible next step is to distribute the kill signal
+locally and measure the delay to each lane. No lane may let an
+instruction survive an older fault.
 
-\paragraph{Does deeper still win?}
+\paragraph{How much of the balancing benefit survives wiring?}
+Table~\ref{tab:balance_wires} follows the recovery change from
+Table~\ref{tab:balance_cost}. In the global estimate the shorter
+path saves 31.36\% of the original period, compared with 43.04\%
+after mapping. In \texttt{combined} the path runs from instruction
+bit 2 to bit 29 of physical register 8. In \texttt{balanced} it
+runs from the lane-zero completion read address to bit 0 of physical
+register 11. The paths into control, rename, issue/read and writeback
+now require 2,962, 3,130, 3,523 and 3,943\,ps. Their common origin
+suggests checking the distribution of completion and fault signals
+before inserting another pipeline stage.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Build & Placed (ps) & CTS (ps) & Global (ps) & Area ($\mu$m$^2$) & Slew failures \\
+\midrule
+\texttt{combined} & 5,413 & 5,430 & 5,743.919 & 12,946 & 346 \\
+\texttt{balanced} & 3,751 & 3,777 & 3,942.631 & 12,971 & 385 \\
+\bottomrule
+\end{tabular}
+\caption{Wire and clock effects on recovery. Internal and full-interface
+setup periods coincide for each entry. Area and slew checks are from
+global routing. Neither core has an extracted detailed route.}
+\label{tab:balance_wires}
+\end{table}
+
+Repeating global routing from the clock trees reproduced the guides
+and timing with no routing overflow. The balanced design misses
+the 1,000\,ps reference by 2,943\,ps. Reset hold slack is
+$-6.553$\,ps and internal hold slack is $+55.555$\,ps.
+
+\paragraph{How can a clock tree change the ranking?}
 For \texttt{quad32}, the allocation counter still limits the external
 interface. The launch clock takes 340\,ps to arrive. The
 external reference clock has zero insertion delay. Register-to-register

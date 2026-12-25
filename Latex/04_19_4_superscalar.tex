@@ -165,7 +165,7 @@ ASAP7 mapping and routing & Pending PR \#62 & \texttt{b3c8ce52e2da} \\
 Balanced recovery & Pending PR \#63 & \texttt{0d9c8ed47efc} \\
 \bottomrule
 \end{tabular}
-\caption{KryptoNyte sources for Chapter 19, data revision 1.5.0.
+\caption{KryptoNyte sources for Chapter 19, data revision 1.6.0.
 The combined run includes the width experiment.}\label{tab:issue_sources}
 \end{table}
 
@@ -332,12 +332,12 @@ the ratio of the two IPCs. From the unrounded values we obtain
   \frac{T_4}{T_3} < \frac{\mathrm{IPC}_4}{\mathrm{IPC}_3}
     \simeq 1.0164 .
 \]
-The fourth lane has only a 1.64\% margin. In the matched ASAP7
-mapping in Table~\ref{tab:asap7_suite}, the period grows from
+The fourth lane has only a 1.64\% margin. The matched ASAP7 TT
+register-to-register period in Table~\ref{tab:asap7_suite} grows from
 1,970 to 2,275\,ps. The estimated rate falls from 520.9 to
 458.5 million instructions per second. The third lane is useful
 on this workload mix even after allowing for its cost in time.
-Table~\ref{tab:asap7_global} checks the ranking with wire loads.
+Table~\ref{tab:asap7_global} illustrates the effect of wire loads.
 
 \section{Executing out of order while committing in order}\label{sec:reorder_nyte}
 \index{ReorderNyte}\index{reorder buffer}\index{register renaming}
@@ -441,7 +441,6 @@ test cases. It confers no ISA certification.
 \input{04_19_4a_speculation}
 \input{04_19_4b_controls}
 \input{04_19_4c_asap7}
-\input{04_19_4d_balance}
 \input{04_19_4e_historical}
 
 The in-order and out-of-order designs both choose instructions in
@@ -552,8 +551,10 @@ program and examined how to compare them.
     SpecuNyte IPC by 1.57\%. Redirecting at execute gained 8.70\%
     alone and 10.67\% with global issue. Precomputing recovery
     masks in register read preserved every measured cycle count.
-    At global routing the estimated rate rose from 114.7 to 167.1
-    million instructions per second. Timing violations remain.
+    The mapped register-to-register estimate rose from 320.9 to
+    563.4\,MHz. With identical IPC the estimated rate rose from
+    211.4 to 371.1 million instructions per second. The comparison
+    uses one typical corner and excludes wire delays.
     \item VLIW encodes parallel work in an instruction packet.
 \end{itemize}
 
@@ -882,29 +883,30 @@ $\diamond$
 
 \begin{problem}
 A change registers the allocation counter of \texttt{quad32}.
-Assume an unchanged register-to-register path and no new longer path.
-Using Table~\ref{tab:asap7_suite}, bound the speedup from this change
-alone. Which assumption would you test first?
+Assume the internal setup paths and IPC stay fixed and no new path
+is longer. In Table~\ref{tab:asap7_suite}, how much can the two
+clock estimates change?
 
 \textbf{Solution.}
-At unchanged IPC, the ratio of the old period to the new period
-is at most $3{,}071/2{,}765 \simeq 1.11$. Check the new worst path,
-including the other observation ports and the new flop. Logic
-sharing and placement can change the path to the rename map, too.
+The register-to-register estimate stays at 361.6\,MHz. The estimate
+including all ports can rise from 325.7\,MHz by at most a factor
+of $3{,}071/2{,}765 \simeq 1.11$. Check the new register and the
+other observation ports. Logic sharing could also change the path
+to the rename map.
 $\diamond$
 \end{problem}
 
 \begin{problem}
 The balanced core uses the same number of cycles as \texttt{combined}.
-Use the global estimates in Table~\ref{tab:balance_cost} to compute the
+Use the mapped register periods in Table~\ref{tab:balance_cost} to compute the
 fraction of time saved and the fractional increase in instruction rate.
 Why are the percentages different? Can either tell us whether the
 reset input meets hold?
 
 \textbf{Solution.}
 Elapsed time scales with the period. The saving is
-$1-3{,}942.631/5{,}743.919 \simeq 31.36\%$. Rate scales with the
-reciprocal period, giving $5{,}743.919/3{,}942.631-1\simeq45.69\%$.
+$1-1{,}775.002/3{,}116.042 \simeq 43.04\%$. Rate scales with the
+reciprocal period, giving $3{,}116.042/1{,}775.002-1\simeq75.55\%$.
 The minimum delay from reset must be checked against the same clock
 edge. Increasing the period leaves that check unresolved.
 $\diamond$

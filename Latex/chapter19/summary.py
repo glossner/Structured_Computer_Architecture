@@ -33,9 +33,9 @@ def csv_text(rows):
     return buf.getvalue()
 
 
-def period(row):
+def period(row, boundary):
     # OpenSTA uses ps. Keep all four fractional digits of setup slack.
-    value = D(1000) - D(str(row["slack_ps"]))
+    value = D(1000) - D(str(row[boundary + "_slack_ps"]))
     require(value.is_finite() and value > 0, "Invalid setup period")
     return value
 
@@ -65,7 +65,10 @@ def compute(profiles, records):
         images = suite["images"]
         design, base = cores[name], cores[ref]
         require(design["cycles"].keys() == images.keys() == base["cycles"].keys(), f"Missing case for {name}")
-        t, t0 = period(design), period(base)
+        # Compute primary and reference time from the same clocked paths.
+        t, t0 = period(design, "r2r"), period(base, "r2r")
+        interface = period(design, "all_path")
+        require(interface >= t, f"All-path period shorter than register path for {name}")
         mhz = D(1_000_000) / t
         cycles, ref_cycles = design["cycles"], base["cycles"]
         for key in ("rtl_sha256", "netlist_sha256"):
@@ -75,7 +78,9 @@ def compute(profiles, records):
                 f"Invalid status or reference for {name}")
         valid = status == "completed"
         common = dict(suite=p["suite"], processor=name, status=status, reference=ref,
-                      mapped_period_ps=f"{t:.4f}", mapped_MHz=f"{mhz:.6f}")
+                      mapped_r2r_period_ps=f"{t:.4f}", mapped_r2r_MHz=f"{mhz:.6f}",
+                      mapped_all_period_ps=f"{interface:.4f}",
+                      mapped_all_MHz=f"{D(1_000_000)/interface:.6f}")
         for workload, image in images.items():
             count = image["retired"]
             c = cycles[workload]
@@ -121,6 +126,62 @@ def compute(profiles, records):
     return cases, totals
 
 
+def timing_rows(records):
+    """Trace each frequency back to its two endpoints on one mapped netlist."""
+    for name, design in records["designs"].items():
+        row = dict(processor=name, status=design["status"], cells=design["cells"],
+                   flops=design["flops"], area_um2=design["area_um2"])
+        for boundary in ("r2r", "all_path"):
+            ps = period(design, boundary)
+            for field in ("start", "end", "slack_ps"):
+                key = boundary + "_" + field
+                row[key] = design[key]
+            row[boundary + "_period_ps"] = f"{ps:.4f}"
+            row[boundary + "_MHz"] = f"{D(1_000_000)/ps:.6f}"
+        yield row
+
+
+# Compare each variant with its own control on the same 22 images.
+PAIRS = (("specu", "unified"), ("specu", "early"), ("specu", "combined"),
+         ("combined", "balanced"), ("pair32", "quad32"), ("quad32", "quad64"),
+         ("quad32", "deep"))
+
+
+def paired_rows(records):
+    """Keep geometric mean rate and time for one pass through the suite distinct."""
+    for base, variant in PAIRS:
+        before, after = (records["designs"][k] for k in (base, variant))
+        b, a = before["cycles"], after["cycles"]
+        require(before["status"] == after["status"] == "completed" and
+                b.keys() == a.keys() == records["suites"]["rv32i"]["images"].keys(),
+                f"Unmatched runs for {base}/{variant}")
+        # Equal instruction counts for each pair cancel in this IPC ratio.
+        ipc = D(str(geometric_mean(b[k] / a[k] for k in b)))
+        clock = period(before, "r2r") / period(after, "r2r")
+        speedup = D(sum(b.values())) / sum(a.values()) * clock
+        area = D(str(after["area_um2"])) / D(str(before["area_um2"]))
+
+        def percent(ratio):
+            return f"{100 * (ratio - 1):.6f}"
+
+        yield dict(baseline=base, variant=variant, ipc_pct=percent(ipc),
+                   clock_pct=percent(clock), area_pct=percent(area),
+                   rate_pct=percent(ipc * clock), total_time_pct=percent(1 / speedup),
+                   total_speedup=f"{speedup:.8f}")
+
+
+def changes_panel(pairs):
+    lines = [r"% Derived from records.json by summary.py.", r"\newcommand{\ChangeRows}{%"]
+    for pair in pairs:
+        cells = [r"\texttt{" + pair[k] + "}" for k in ("baseline", "variant")]
+        for key in ("ipc_pct", "clock_pct", "area_pct", "rate_pct", "total_time_pct"):
+            value = D(pair[key])
+            cells.append("$" + (f"{value:+.2f}" if value else "0.00") + "$")
+        lines.append(" & ".join(cells) + r" \\")
+    return "\n".join(lines + ["}", ""])
+
+
+
 def panel(totals, suite):
     lines = [r"% Derived from records.json and processors.csv by summary.py."]
     command = {"rv32i": "RiscvSuiteRows", "zmmul": "MultiplyRows", "": "UnmeasuredRows"}[suite]
@@ -142,7 +203,10 @@ def panel(totals, suite):
         cells = [r["label"], r["issue_width"], r["stages"] or "---"]
         if suite == "rv32i":
             cells.append(r["rob_slots"] or "---")
-        cells += [number("geomean_ipc", 4), number("mapped_MHz", 1)]
+        cells += [number("geomean_ipc", 4), number("mapped_r2r_MHz", 1)]
+        # Only print a second clock where the full interface is stricter.
+        cells.append(number("mapped_all_MHz", 1)
+                     if r["mapped_all_period_ps"] != r["mapped_r2r_period_ps"] else "$=$")
         if suite == "rv32i":
             cells += [number("geomean_Minst_s", 1), number("total_ms", 2)]
         else:
@@ -160,7 +224,10 @@ def main():
     profiles = list(csv.DictReader((HERE / "processors.csv").read_text().splitlines()))
     records = json.loads((HERE / "records.json").read_text())
     cases, totals = compute(profiles, records)
-    outputs = {"execution.csv": csv_text(cases), "summary.csv": csv_text(totals),
+    pairs = list(paired_rows(records))
+    outputs = {"comparisons.csv": csv_text(pairs), "changes.tex": changes_panel(pairs),
+               "timing.csv": csv_text(list(timing_rows(records))),
+               "execution.csv": csv_text(cases), "summary.csv": csv_text(totals),
                "rv32i.tex": panel(totals, "rv32i"), "zmmul.tex": panel(totals, "zmmul"),
                "unmeasured.tex": panel(totals, "")}
     for name, text in outputs.items():
