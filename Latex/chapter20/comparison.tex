@@ -22,7 +22,7 @@ is excluded. Keep the kernel and inputs, make the port's type
 pointer-sized, then check the actual CRC arguments on the hart.
 In hexadecimal the seed, list, matrix, state and final CRCs are
 \texttt{e9f5}, \texttt{e714}, \texttt{1fd7}, \texttt{8e3a} and
-\texttt{e714}. All ten designs passed the corrected 405,020-instruction
+\texttt{e714}. All listed designs passed the corrected 405,020-instruction
 test. Its timer remains a stub and the iteration count remains one.
 This is a functional workload with no official benchmark score.
 
@@ -123,27 +123,155 @@ the estimated time for all 22 runs on W320. One period is about
 time. The control takes about 1,058.49 milliseconds on its own
 matched estimate.}
 
+\subsection{A second target costs more than it saves}
+The limiting register path on Paired starts at a mapped read
+register in the target-tag array and ends at bit 63 of the next
+fetch PC. The interface limit instead starts on a returned
+instruction bit. In Flight and Paired the interface paths to
+the PC take 3,701.94 and 6,312.81\,ps respectively. Using the
+two longer periods raises their estimated times for the same suite
+to 160.58 and 273.04\,ms.
+
+\summitquestion{Paired has the better IPC and uses only
+$355{,}056.08-354{,}482.75=573.33\,\mu\mathrm{m}^2$ more cell area.
+Which design finishes first on the register-to-register clock estimates?}
+{Flight takes $43375943\times3308.8838/10^9=143.53$\,ms.
+Paired takes $43252151\times6107.0410/10^9=264.14$\,ms.
+The extra target logic lengthens the feedback path that sets the
+clock. Its cost is paid even on programs that never use it.}
+
+\subsection{Can an extra stage rescue the second target?}
+On the same machine with the Split cut, 15,582,457 of
+18,317,125 successor checks hit in the table. There were
+2,901,793 mismatches, including 343,387 on hits. A miss can
+still guess correctly. A hit can name yesterday's successor.
+The check discards a tentative request, while an execution-time
+misprediction can invalidate instructions already in the window.
+There were 1,178,406 branch corrections. The two counts overlap
+in time and neither is an additive stall budget.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Xrrrr@{}}
+\toprule
+Program & Checks & Mismatches & On hits & Extra clocks\\
+\midrule
+FIR & 6,846 & 33 & 2 & 101\\
+CoreMark & 170,272 & 12,135 & 3,801 & 11,240\\
+minver & 205,780 & 15,647 & 4,453 & 183,642\\
+nsichneu & 1,397,282 & 831,681 & 1 & 158,991\\
+cubic & 2,181,967 & 304,756 & 123,300 & 464,379\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Extra clocks are relative to Paired. Split takes more clocks on
+all 22 programs. In \texttt{minver} both versions
+hand control back to the precise engine 146,339 times. A restart
+through the registered fetch stage can add delay even when no guess
+was discarded. In \texttt{nsichneu}, 831,681 mismatches accompany
+only 158,991 additional clocks. A lost request can overlap time
+already spent waiting for older work. Charging one clock to every
+mismatch would explain neither program.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+Timing boundary (ps) & Flight & Paired & Split\\
+\midrule
+Input to register & 3,701.94 & 6,312.81 & 2,391.67\\
+Fetch register to register & 1,836.91 & 6,107.04 & 5,711.40\\
+Any register to register & 3,308.88 & 6,107.04 & 5,711.40\\
+Overall & 3,701.94 & 6,312.81 & 5,711.40\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Split cuts the input path. Its longest input path now begins at a
+pending-interrupt signal. Internally, bit zero of the first
+prediction still controls the scan that determines bit eleven
+of the next request address. The budget is 57.33\,ps clock-to-Q,
+5,633.50\,ps logic and 20.57\,ps setup. The mapped cell area grows
+to $361{,}430.08\,\mu\mathrm{m}^2$. Cutting only the input path
+leaves a long feedback loop. To shorten that loop, a subsequent
+experiment could precompute instruction boundaries and alternative
+successors in parallel, then measure the selection logic and
+the cost of correcting a bad choice.
+
+\summitquestion{Can Split take more cycles on every program and
+still finish the full suite before Paired?}
+{Yes. Its break-even period is
+$6107.0410\times43252151/44919282=5880.38$\,ps.
+At 5,711.40\,ps the suite takes 256.55\,ms, saving about
+7.59\,ms over Paired. Flight still wins at 143.53\,ms.
+A successful stage cut can improve a slow design without making
+it the best choice.}
+
+\subsection{The cost of checking access}
+Guarded and Flight take the same number of clocks on \emph{each}
+of the 22 inputs. These bare-metal programs qualify for the fast
+path. The protected variant still has to implement the case in which
+they would not qualify. The longest mapped register path now runs
+from a saved instruction bit to bit 63 of the precise PC. It takes
+4,021.99\,ps. The area grows from $354{,}482.75$ to
+$358{,}467.73\,\mu\mathrm{m}^2$. These are integrated designs.
+Differences include selection and remapping around the protection
+logic. Their difference does not measure an isolated PMP comparator.
+
+\summitquestion{Why does the protected version take longer when
+no additional cycles were observed?}
+{With 43,375,943 clocks each, the time ratio equals the period
+ratio, $4021.9934/3308.8838=1.216$. Guarded takes an estimated
+174.46\,ms. Flight lacks this protection. Selecting the faster
+version is an option only if the required protection is provided
+elsewhere or is unnecessary for the experiment.}
+
+\subsection{How often does the second read matter?}
+Across the 22 cache runs, the second lookup serves 594,322
+extra hits. Both systems handle 9,087,397 loads and 3,887,598
+stores, perform 2,141,172 fills and obtain 295 of them at L2.
+They each count 42,199,325 bank-clocks waiting for a backing
+transfer. Several banks can wait on one clock. ReadPair saves
+304,854 processor clocks, improving fifteen programs and tying
+seven. The largest saving, 82,031 clocks, occurs in
+\texttt{nettle-aes}. These results describe an eight-clock
+backing beat, the shared miss records and this particular layout.
+
+\summitquestion{How much longer can the cache clock period become
+while preserving a speedup?}
+{The break-even ratio is $64717002/64412148=1.00473$.
+The margin is less than half a percent. There is no mapped clock
+for these large cache arrays, so the cycle comparison alone cannot
+establish an elapsed-time gain.}
+
+\clearpage
 \subsection{Cumulative comparison for RV64GC}
 The comparison uses the sum of retirements divided by the sum of
 cycles. The same 54,836,398 instructions complete on every listed
 configuration. The speedup divides the control's total time by
 the row's total time. The supporting files in \texttt{chapter20/}
 give per-program times, geometric means, mapped areas, all-path
-limits and exact proposed revisions. The Cache row charges eight
-clocks per backing beat and includes initialization. Dashes denote
+limits and exact proposed revisions. Cache and ReadPair charge eight
+clocks per backing beat and include initialization. Dashes denote
 missing timing evidence. Concurrent workloads belong in the
 separate two-hart comparison.
 
+Read the two time columns in different units. The period in ps
+describes one cycle. The time in ms describes all 22 programs.
+Both use the matched ASAP7 RVT typical--typical register-to-register
+estimate at 0.70\,V and $25\,^{\circ}\mathrm{C}$ with 2\,fF loads.
+Area is the sum of mapped standard-cell areas in square micrometres.
+The calculations use unrounded values.
+
 \begin{center}\small
 \setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}llrrrrr@{}}
+\begin{tabular}{@{}llrrrrrrr@{}}
 \toprule
-Design & Width / ROB & Cycles & IPC & MHz & ms & Speedup\\
+Design & Width / ROB & Cycles & IPC & ps & MHz & $\mu\mathrm{m}^2$ & ms & Speedup\\
 \midrule
 \input{chapter20/summary}
 \end{tabular}
 
 \smallskip
-\footnotesize Mapped TT register-to-register clock estimates.
-FP7 denotes seven registered FP arithmetic stages.
+\footnotesize FP7 denotes seven registered FP arithmetic stages.
+2R adds a second bank-local read hit. The clocks are mapped estimates.
 \end{center}

@@ -18,7 +18,22 @@ DESIGNS = {
     'Six': ('six1', 'dual-mapped/six', '582df2b3dd81f9c2f1c093acfeec628a9afb326c'),
     'Flight': ('flight-1', 'dual-mapped/flight', 'f3b8e129cc121784341186546d9a1036938cb9b1'),
     'Paired': ('paired-1', 'dual-mapped/paired', '07894bda39d853242c6631df0bb0b8dafb39e030'),
+    'Split': ('split', 'dual-mapped/split', 'b568215567d2f9291fdd46c6d8b4bb1701822b89'),
+    'Guarded': ('guard', 'dual-mapped/guarded', 'bbb7d561fb5ee3aee912112df6c1dee695219df7'),
     'Cache': ('hierarchy-2', None, 'fccd777af02b52c540caac32c057196ec56997b3'),
+    'ReadPair': ('r2', None, 'c6e588b799e3e8bd6ed3a1efadb1f8d1115a52a2'),
+}
+
+
+# Standalone boundaries. Frequencies for these blocks are never used
+# for a processor in compare.py. IntegerLane has a virtual I/O clock.
+UNITS = {
+    'IntegerLane': ('mapped/alu', DESIGNS['Control'][2]),
+    'ProductLane': ('mapped/mul', DESIGNS['Control'][2]),
+    'QuotientLane': ('mapped/div', DESIGNS['Control'][2]),
+    'FloatingLane': ('mapped/fpu', DESIGNS['Control'][2]),
+    'Sv39': ('mapped/mmu', DESIGNS['Control'][2]),
+    'FmaPipe': ('dual-mapped/fma', DESIGNS['Six'][2]),
 }
 
 
@@ -55,8 +70,8 @@ def spike(ref):
 
 
 def mapped(root, key, rel, sha):
-    row = dict(name=key, revision=sha, r2r_ps='', all_ps='', cells='', area_um2='',
-               start='', end='', netlist_sha256='')
+    row = dict(name=key, revision=sha, r2r_ps='', all_ps='', cells='', scope_info='', area_um2='',
+               start='', end='', all_start='', all_end='', netlist_sha256='')
     if not rel:
         return row
     d = root/rel
@@ -68,16 +83,28 @@ def mapped(root, key, rel, sha):
     check(' time 1ps' in log and ' capacitance 1fF' in log and '\nError' not in log, d)
     subprocess.run(['sha256sum','-c','netlist.sha256'],cwd=d,check=True)
     row['netlist_sha256'] = (d/'netlist.sha256').read_text().split()[0]
-    db = json.loads((d/'registers.json').read_text())
+    comb = key == 'IntegerLane'
+    db = {} if comb else json.loads((d/'registers.json').read_text())
     for kind, field in [('r2r','r2r_ps'),('overall','all_ps')]:
+        if comb and kind == 'r2r':
+            continue
         text = (d/(kind+'.rpt')).read_text()
         slack = float(re.search(r'([-0-9.]+)\s+slack \(',text)[1])
         row[field] = f'{1000-slack:.4f}'
-        if kind == 'r2r':
-            row['start'] = db[re.search(r'Startpoint: (\S+)',text)[1]]
-            row['end'] = db[re.search(r'Endpoint: (\S+)',text)[1]]
+        for name, label in [('start','Startpoint'),('end','Endpoint')]:
+            pin = re.search(label+r': (\S+)',text)[1]
+            if kind == 'r2r':
+                row[name] = db[pin]
+            else:
+                row['all_'+name] = db.get(pin,pin)
     text = (d/'map.log').read_text()
-    row['cells'] = re.findall(r'Number of cells:\s+(\d+)',text)[-1]
+    # Flattening retains descriptive $scopeinfo records in Yosys statistics.
+    # Reconcile to the real Liberty instances in the generated netlist.
+    counts = text.rsplit('Number of cells:',1)[1].split('Chip area for module',1)[0]
+    total = int(counts.split()[0])
+    row['scope_info'] = sum(map(int,re.findall(r'^\s*\$scopeinfo\s+(\d+)\s*$',counts,re.M)))
+    row['cells'] = sum(map(int,re.findall(r'^\s*\w+_ASAP7_75t_R\s+(\d+)\s*$',counts,re.M)))
+    check(total == row['cells']+row['scope_info'] and row['cells']>0,(d,total,row['cells']))
     row['area_um2'] = re.findall(r"Chip area for module [^\n]+:\s+([\d.]+)",text)[-1]
     return row
 
@@ -89,8 +116,19 @@ def program(d, key, suffix, count, sha):
     check(nums['matched']==nums['retired']==count and nums['traps']==0 and
           nums['exit']==1 and nums.get('visible',1)==1, log)
     row = dict(name=key,program=d.name,elf_sha256=sha,retired=count,cycles=nums['cycles'])
-    for field in 'active fast corrections paired maxRows maxControl wrap iqFull robFull lsqFull banks empty fills l2 contended stalls'.split():
+    for field in ('active fast corrections precise paired maxRows maxControl wrap iqFull robFull '
+                  'lsqFull empty checked discard learned stale fills l2 contended stalls '
+                  'loads stores hit forward mshr full secondaryHits icFills splitCycles').split():
         row[field] = nums.get(field,'')
+    # On direct-memory systems banks counts conflicts. A cache harness can
+    # print the fixed number of banks under the same key.
+    cache = key in ('Cache','ReadPair')
+    row['banks'] = '' if cache else nums.get('banks','')
+    if cache:
+        check(nums['visible']==1 and nums['loads']==nums['hit']+nums['forward'], log)
+    if key=='Split':
+        check(nums['stale'] <= min(nums['discard'],nums['learned']) and
+              max(nums['discard'],nums['learned']) <= nums['checked'], log)
     for label in ['dispatch','issue','retire','floating','branch','multiply','load','store']:
         match = re.search('^'+label+' (.*)$',text,re.M)
         row[label+'_hist'] = ''
@@ -103,12 +141,47 @@ def program(d, key, suffix, count, sha):
     return row
 
 
+def interfaces(root):
+    with (HERE/'mapping.csv').open() as f:
+        maps={r['name']:r for r in csv.DictReader(f)}
+    rows=[]
+    for key,(stem,rel,sha) in DESIGNS.items():
+        if not rel:
+            continue
+        d=root/rel
+        check((d/'netlist.sha256').read_text().split()[0]==maps[key]['netlist_sha256'],key)
+        check('Analysis complete' in (d/'sta.log').read_text(),key)
+        db=json.loads((d/'registers.json').read_text())
+        for boundary in ('inputs','outputs','through'):
+            report=(d/(boundary+'.rpt')).read_text()
+            ps=1000-float(re.search(r'([-0-9.]+)\s+slack \(',report)[1])
+            check(0<ps<=float(maps[key]['all_ps'])+0.001,(key,boundary))
+            a,b=re.findall(r'(?:Startpoint|Endpoint): (\S+)',report)[:2]
+            rows.append(dict(name=key,boundary=boundary,period_ps=f'{ps:.4f}',
+                             launch=db.get(a,a),capture=db.get(b,b)))
+    save('interfaces.csv',rows)
+
+
 def main():
     p = ArgumentParser()
     p.add_argument('root', type=Path)
     p.add_argument('--timing-only',action='store_true')
+    p.add_argument('--units-only',action='store_true')
+    p.add_argument('--interfaces-only',action='store_true')
     p.add_argument('--designs',nargs='+',choices=DESIGNS,default=list(DESIGNS))
     a = p.parse_args()
+    if a.interfaces_only:
+        interfaces(a.root)
+        return
+    if a.units_only:
+        rows = []
+        for key, (rel, revision) in UNITS.items():
+            row = mapped(a.root,key,rel,revision)
+            check(row['all_ps'] and row['area_um2'], key)
+            check((a.root/rel/'top').read_text().strip()==key, key)
+            rows.append(row)
+        save('units.csv',rows)
+        return
     base = a.root/'experiments/workloads'
     if not a.timing_only:
         rows = []
