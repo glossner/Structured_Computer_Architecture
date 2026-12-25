@@ -1,4 +1,4 @@
-# Chapter 19 experiment record v1.12.0
+# Chapter 19 experiment record v1.13.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. The [call experiment](#replay-the-d7-call-experiment)
@@ -20,7 +20,9 @@ the original 22 traces with idealized schedules and measured retirement
 gaps. It then pairs the 21 source-backed builds at O1, O3 and an
 experimental unrolling setting. The [per-program data](chapter19/ilp/programs.csv)
 and [cohort summaries](chapter19/ilp/totals.csv) stay separate from
-the fixed-image hardware comparison.
+the fixed-image hardware comparison. The [retirement experiment](#replay-the-d7-retirement-experiment)
+tests how much of the gap two new hardware options can recover on
+these same binaries.
 
 ## Sources
 
@@ -46,6 +48,7 @@ the fixed-image hardware comparison.
 | SimulNyte measurements | [d24730626f61327635bdbbe1ccb16a15d9a96756](https://github.com/Ypologist/KryptoNyte/tree/d24730626f61327635bdbbe1ccb16a15d9a96756) | Pending [PR #70](https://github.com/Ypologist/KryptoNyte/pull/70), based on #69 |
 | D7 control-transfer fusion, F1 and F2 | [b4cf8f09a1acbdfcf9b0a52f549e44e23a4b69ed](https://github.com/Ypologist/KryptoNyte/tree/b4cf8f09a1acbdfcf9b0a52f549e44e23a4b69ed) | Pending [PR #71](https://github.com/Ypologist/KryptoNyte/pull/71), based on #68 |
 | D7 indexed-load fusion | [a370ba8563f48f5fc7e0ff58330d4e63d11dd81c](https://github.com/Ypologist/KryptoNyte/tree/a370ba8563f48f5fc7e0ff58330d4e63d11dd81c) | Pending [PR #72](https://github.com/Ypologist/KryptoNyte/pull/72), based on #71 |
+| D7 retirement, Stream and Sustained | [26d9f79c87e7ebcb40d4be4e0e485c8dde175a47](https://github.com/Ypologist/KryptoNyte/tree/26d9f79c87e7ebcb40d4be4e0e485c8dde175a47) | Pending [PR #73](https://github.com/Ypologist/KryptoNyte/pull/73), based on #72 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -499,9 +502,77 @@ ln -s "$scratch/mapped/indexed" "$MAPPED/indexed"
 
 [The checker](chapter19/indexed_tables.py) verifies the new and
 baseline images, trace hashes, control signatures, cycle counts,
-stage budgets, area and time. The cumulative data cover 44 profiles,
+stage budgets, area and time. Version 1.11.0 covered 44 profiles,
 42 mappings and 777 program cases. Two profiles lack measurements.
 The original multiplier timeout remains visible in the 777 cases.
+
+## Replay the D7 retirement experiment
+
+The [retirement section](04_19_4l_retirement.tex) follows the
+[compiler study at b98d10a](https://github.com/glossner/Structured_Computer_Architecture/tree/b98d10a2a72a245fc4b8a1fb8aaf404d5dd3b340/Latex/chapter19/ilp).
+Both D7 options use the original single-thread issue banks, predictor,
+memory port and 32-slot window. Both disable fusion. The baseline is
+[the D7 control](https://github.com/Ypologist/KryptoNyte/tree/cf96c53c486a8f6eac3fd42c0d21c43dc986346a).
+The #73 branch preserves the mapping inputs for this control.
+
+* [Stream](https://github.com/Ypologist/KryptoNyte/commit/374a3d7972766e455519f47f6425d3ec77c4b501)
+  changes `sampleRow` in `RiscvSpeculative.scala` to select the next
+  snapshot on a pop. The [timing evidence](chapter19/retirement/stages.csv)
+  shows the long recovery-to-eligibility path. The design uses fewer
+  cycles on the 22 images but loses 14.85% in estimated elapsed time.
+* [Sustained](https://github.com/Ypologist/KryptoNyte/commit/86c8452e7a8974bb85bda9ba81fef67b3a7ece14)
+  registers `promised`, allows guaranteed replacement at full occupancy
+  and increases the physical file to 80 names. The [independent and
+  dependent controls](chapter19/retirement/controls.csv) measure the
+  effect on peak bandwidth and on a true dependency. Follow the
+  [first 33 cycles](chapter19/retirement/timeline.csv) edge by edge.
+* The [wraparound checks](https://github.com/Ypologist/KryptoNyte/commit/6df4823b5e617419c486133f11a2b54d24c67b38)
+  in `SpeculationSpec.scala` test a taken branch and a delayed store
+  fault at each lane of the first reused row. The [memory trace](chapter19/retirement/memory.csv)
+  comes from `speculation.S` with six waits. Each mode passed 40 Spike
+  ELF comparisons at each response setting and four directed ELFs at
+  both settings. The retirement interface assumes an always-ready sink.
+* [Per-image evidence](chapter19/retirement/suite.csv) compares
+  full retirement digests within each build. [Programs](chapter19/retirement/programs.csv)
+  gives modeled microseconds for both [clock boundaries](chapter19/retirement/timing.csv).
+  [Totals](chapter19/retirement/totals.csv) separates the original 22
+  from the matched 21 O1 and 21 O3 programs. The DSP image has no
+  matched O3 build. The experimental unrolling trial remains a separate
+  compiler control. No new timing claim uses a routed clock.
+* [Observer counts](chapter19/retirement/observer.csv) use the
+  [original definitions](chapter19/ilp/README.md#reading-the-counts)
+  plus the guaranteed pops and simultaneous full-row exchanges.
+  On the original images Sustained removes 60,410,755 discards and
+  saves 8,999,149 cycles. Its simulator logs matched all 22 uninstrumented
+  runs byte for byte. Issue and backpressure counters overlap the
+  exclusive retirement states.
+
+Follow the [exact design, test and mapping replay](https://github.com/Ypologist/KryptoNyte/blob/26d9f79c87e7ebcb40d4be4e0e485c8dde175a47/physical_design/asap7/RETIREMENT.md#reproduce)
+at #73 with the compiled inputs from the [ILP replay](chapter19/ilp/README.md).
+Keep its scratch path as `W`. Back in the book root, add the two
+new mappings to the directory used by the cumulative collector.
+Use the separate #70 checkout for the collector's `--code` input
+because it includes the SMT reports. Use the same TT library and LEF.
+
+```sh
+set -eu
+for f in controls memory observer stages suite timeline timing; do
+  cmp "$W/retirement/$f.csv" "Latex/chapter19/retirement/$f.csv"
+done
+for mode in stream sustained; do
+  ln -s "$W/mapped/$mode" "$MAPPED/$mode"
+done
+python3 -B Latex/chapter19/summary.py --check
+python3 -B -m unittest discover -s Latex/chapter19 -v
+```
+
+The [table generator](chapter19/retirement_tables.py) checks both
+cohorts against the previous D7 records and the report inputs before
+recomputing the nine totals, 129 individual times and the
+[printed rows](chapter19/retirement.tex). The cumulative tables now
+cover 46 configurations, 44 mappings and 821 program cases. These
+include one historical timeout. Two configurations lack measurements.
+
 
 ## Replay SimulNyte
 
@@ -627,7 +698,7 @@ standard-cell arrays. It excludes external memory and wire RC.
 The 1,000 ps period provides a common reference for setup slack.
 The staged scalar has +9.0570 ps register setup slack at this test point.
 Both Staged 1 and Retimed miss the 666.667 ps design goal.
-S2, S3 and D7 fit that register budget. Read the exact internal and
+S2, S3, D7 and Sustained fit that register budget. Stream misses it. Read the exact internal and
 all-path periods in [timing.csv](chapter19/timing.csv).
 
 The [public STA script](https://github.com/Ypologist/KryptoNyte/blob/0d9c8ed47efcd3dd569a5c15def31fdcacfe028f/physical_design/asap7/mapped.tcl)
@@ -656,11 +727,11 @@ distribution before adopting a frequency.
 ### Read the numbers
 
 * The RV32I reference is `issue1`, the one-slot version of the width
-  study. The 35 designs each retired 236,802,283 instructions across
+  study. The 37 designs each retired 236,802,283 instructions across
   the same 22 images. Each run starts from reset and stops at the
   first nonzero mailbox store. Each of the five scalar designs was
   replayed twice. The 15 previously reported scalar counts reproduced.
-  Scalar runs check image identity, result and retire count. The 30
+  Scalar runs check image identity, result and retire count. The 32
   later designs also agree on a retirement digest per image.
 * Use `mapped_r2r_period_ps = 1000 - r2r_slack_ps` and
   `mapped_r2r_MHz = 10^6 / mapped_r2r_period_ps`. The fields
@@ -701,7 +772,7 @@ distribution before adopting a frequency.
 
 ### Compare each change with its baseline
 
-The [26 paired rows](chapter19/comparisons.csv) use the exact
+The [29 paired rows](chapter19/comparisons.csv) use the exact
 revisions in the Sources table. For the issue and recovery controls,
 compare `unified`, `early` and `combined` at #61 with `specu` at #58.
 Compare `balanced` at #63 with `combined` at #61. At #59 use `pair32`
@@ -715,8 +786,9 @@ earlier percentage table. The feedback section uses `trials.tex` for
 absolute values before and after each change. Pair 22 compares D7
 with the one-hart SMT control on the same instruction stream.
 Pairs 23 to 25 compare F1 with D7, F2 with D7 and F2 with F1.
-Pair 26 compares D7 index with D7. All use the original 22 images.
-Call and indexed-load controls have separate tables.
+Pair 26 compares D7 index with D7. Pairs 27 to 29 compare Stream and
+Sustained with D7, then Sustained with Stream. All use the original
+22 images. The directed controls have separate tables.
 
 These designs passed the 40 architectural comparisons against Spike
 at each memory latency, their directed tests and the 22-image retirement
@@ -988,8 +1060,9 @@ and the ReorderNyte and speculative JSON files through `balanced.json`,
 plus `retimed.json`, `staged.json` and the ten feedback trial JSONs.
 `MAPPED` contains the 31 matching ASAP7 report directories from
 `study.sh`, the verified `simul1` directory from the SMT experiment,
-`fusion` and `fusion2` from #71 and `indexed` from #72, 35 in total. Keep the six checked
-SMT files, five call data files and five indexed-load data files under
+`fusion` and `fusion2` from #71, `indexed` from #72, and `stream` and `sustained`
+from #73, 37 in total. Keep the six checked SMT files, five call data
+files, five indexed-load data files and the retirement evidence under
 `Latex/chapter19`.
 Set `ASAP7_LIB` to the verified TT Liberty file and `LEF`
 to `asap7sc7p5t_28_R_1x_220121a.lef`. Set `WORK` to a new empty scratch
