@@ -1,4 +1,4 @@
-"""Extract executable words and basic-block leaders from an RV32I ELF or a code-only image."""
+"""Extract executable words and basic-block leaders from an RV32I (optionally Zmmul) ELF or a code-only image."""
 
 import struct, sys
 from elftools.elf.elffile import ELFFile
@@ -8,7 +8,7 @@ def sx(x, n):
     return x - (1 << n) if x >> (n - 1) else x
 
 
-def extract(path, out):
+def extract(path, out, *, zmmul=False):
     leaders = {0x80000000}
     code = {}
     with open(path, "rb") as f:
@@ -48,7 +48,7 @@ def extract(path, out):
             or op == 19
             and (f3 not in (1, 5) or not f7 or f3 == 5 and f7 == 32)
             or op == 51
-            and (not f7 or f3 in (0, 5) and f7 == 32)
+            and (not f7 or f3 in (0, 5) and f7 == 32 or zmmul and f7 == 1 and f3 < 4)
         )
         if not valid:
             raise ValueError((path, hex(pc), hex(w)))
