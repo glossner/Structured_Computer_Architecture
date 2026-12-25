@@ -1,0 +1,208 @@
+% Chapter 19 experiment record v1.25.0
+\input{chapter19/deepfp/panels}
+\begingroup\normalfont
+\section{When does hardware floating point save time?}
+\label{sec:deepfp}
+\index{DeepNyteFp}\index{floating point!software emulation}
+An integer multiply can be part of a floating-point calculation.
+To see this, compile \texttt{cubic} for Flow32 with Zmmul and count
+the instructions retired inside \texttt{\_\_mulsi3}. There are
+17,220,214 at O1. Why would an integer multiplier leave so many
+software multiplies? The application can use Zmmul, but the linked
+RV32I library was built for machines without it.
+
+\paragraph{Find the work before choosing the hardware.}
+For each retired PC look up its function in the linked ELF. Count
+an instruction once, in the function executing it. If a floating-point
+helper calls an integer routine, the callee contributes only to
+the integer column. Coalesce aliases of the same machine code.
+A helper can be present in the binary without executing at all.
+
+\begin{center}\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+O1, Flow32 & Single & Double & S/D & Quad & Int.\ mul & Div/rem\\
+\midrule
+\FPHelperRows
+\bottomrule
+\end{tabular}
+\end{center}
+These are retired instructions in selected helpers. S/D converts
+between the two formats. Quad includes conversions involving
+binary128. Math library bodies, leading-zero helpers and the
+rest of the program are separate in \texttt{deepfp/soft.csv}.
+
+The same five Embench programs use these floating-point routines
+at O3 and in the RV32I builds. The other fourteen, Dhrystone, the
+long FIR and CoreMark show none. The binary-only DSP archives lack
+the symbols for this test. The separate 100-iteration CoreMark
+intervals in Section~\ref{sec:coremark_hundred} also contain no
+FP helpers or architectural FP operations. Their issue and memory
+delays still require an integer explanation.
+
+\RVWorked{Would single precision suffice for \texttt{minver}?}
+{It would cover the dominant arithmetic. But the O1 trace also
+contains 570 instructions in double helpers and 671 in conversions
+between single and double. Keeping those operations in software
+or changing precision would be a different experiment.}
+
+\clearpage
+\subsection{Forward the value and retire the flags}
+\label{sec:deepfp_order}
+DeepNyteFp keeps Flow32's four integer banks, four product lanes,
+80 integer names and 32 ROB slots. A floating instruction uses one
+ordinary slot. Its integer lane can calculate the address or read
+an integer operand. One extra arithmetic pipe accepts an independent
+single or double add, subtract, product or fused multiply-add per
+clock. The fused instruction rounds once. An add followed by a
+multiply remains two ISA instructions.
+
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Boundary & Work done by the floating-point path\\
+\midrule
+Dispatch & Mark pending slots in ROB order.\\
+Launch & Check source and destination busy bits.\\
+Stages 1--3 & Capture operands, unpack and align.\\
+Stages 4--7 & Multiply, add, normalize and round.\\
+Return & Forward the value and save result and flags by slot.\\
+Retirement & Write the architectural register and accrue flags.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Launch in FP program order protects earlier readers. A returning
+value can supply a source on the same edge that clears its busy
+bit. A later writer may then reuse the destination because the
+older result is still in its own slot. The directed chain launches
+eight products on successive clocks and records three bypasses.
+Its 42 instructions take 150 clocks including checks and transfers.
+
+\paragraph{A speculative NaN.}
+A taken branch in that test skips an add of signaling NaNs, a
+store and a flag write. The add can launch. The branch correction
+cancels the pending result and restores the speculative registers
+from the committed copy. The test sees one cancellation, the older
+value 4.0, the original memory sentinel and zero flags. This is
+the precise retirement rule of Section~\ref{sec:rob} applied to
+both data and status. An IEEE exception sets a sticky flag on
+retirement. An illegal encoding or rejected transfer instead stops
+at the faulting PC with no younger effects.
+
+The shared arithmetic unit uses the same Berkeley HardFloat
+components as SummitNyte. The 32 floating registers hold 64 bits each. A single result fills
+the high half with ones. Arithmetic treats a malformed box as a
+canonical quiet NaN. The unit supports \texttt{fflags}, \texttt{frm}
+and \texttt{fcsr}. Only the floating-state field and dirty indication
+of machine status are modeled. There is no privileged trap handler.
+
+\paragraph{Check the contract two ways.}
+The 342 F and 679 D architectural test images match Spike's
+signatures with immediate and variable responses. The test harness
+uses uncompressed padding and byte-window memory because some
+double signatures begin at four-byte offsets. Separate strict tests
+inject faults and check the older store, untouched younger bytes
+and exact fault PC, cause and value. The original 44 integer and
+Zmmul programs also match their retirement traces.
+
+\clearpage
+\subsection{The same five programs at two clock periods}
+\label{sec:deepfp_time}
+Clang 21.1.8 compiles the same Embench sources, inputs and checks.
+Z denotes the RV32I~+~Zmmul soft-float control with ILP32. H adds
+F and D with ILP32D and the corresponding runtime libraries.
+Contraction is off for H. Its first two instructions enable floating
+state. Both intervals include startup, warmup and the verifier,
+through the mailbox store. These are whole-program comparisons.
+The ABI, libraries and instruction streams change along with the
+hardware. Each target run matches its own Spike trace.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{@{}llrrrrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Z} & \multicolumn{2}{c}{H} &
+\multicolumn{2}{c}{IPC} & \multicolumn{2}{c}{Est.\ ms}\\
+Program & & Retired & Cycles & Retired & Cycles & Z & H & Z & H\\
+\midrule
+\FPTimeRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+Hardware reduces the cycle count in every pair. It lengthens the
+mapped register period from 676.1512 to 3,640.2654\,ps. The
+break-even cycle reduction is therefore a factor of 5.38.
+\texttt{wikisort} falls short at both settings. In \texttt{cubic},
+3,445,739 instructions still execute in binary128 helpers at O1,
+plus 4,623,300 in integer multiply and 1,007,996 in divide or
+remainder helpers. F and D do not implement binary128.
+
+\RVWorked{Which O1 \texttt{cubic} finishes first?}
+{Flow32 needs $68{,}892{,}644\times676.1512/10^9=46.58$\,ms.
+DeepNyteFp needs $22{,}811{,}470\times3{,}640.2654/10^9
+=83.04$\,ms. The cycle count falls to 33.1\% of the original, but the clock period more than quintuples.}
+
+\RVWorked{Why keep an O3 \texttt{nbody} run at just 0.044 IPC?}
+{The program retires 12,010 instructions in 272,102 cycles.
+Of those instructions, 4,006 are iterative divide or square-root
+operations. The estimate is 0.99\,ms against 40.77\,ms for
+software. Counting the instructions that disappeared as lost
+throughput would reverse the design decision.}
+
+\clearpage
+\subsection{An independent numerical check}
+\label{sec:deepfp_sor}
+Of the five isolated kernel ports, only SOR executes floating-point
+helpers. The FLAC fixed and linear predictors, LZ4 decompression and
+WebP transform use integer paths. The SciMark2 successive
+over-relaxation (SOR) kernel
+updates the interior of a $32\times32$ double array twice. The
+same 1,800 updates use relaxation factor 1.25. Each target must
+match all 8,192 output bytes of the native reference. Here the
+timer spans the kernel call through the return marker, including
+both boundary instructions. Initialization and validation lie
+outside this interval. This port of the workload from profile
+\texttt{pts/scimark2-1.3.2} supplies no official Phoronix score.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Flow32} & \multicolumn{2}{c}{DeepNyteFp} &
+\multicolumn{2}{c}{Est.\ $\mu$s} & \\
+ & Retired & Cycles & Retired & Cycles & Z & H & Speedup\\
+\midrule
+\FPRegionRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Can we add this 25.28-fold O1 gain to the Embench
+summary?}
+{No. It times a kernel with its own input. For that kernel the
+estimated time per update falls from $9{,}524.7/1{,}800=5.29$
+to $376.8/1{,}800=0.209$ microseconds. The whole-program table
+keeps its original denominator.}
+
+\paragraph{Where to place the next register.}
+The longest mapped path goes from bit 1 of captured operand A
+to bit 22 of speculative register 0. The seven arithmetic stages
+do not partition every route through the separate assist logic.
+The register path to an output is also long at 3,560.76\,ps.
+Before adding arithmetic lanes, examine the conversion and result
+selection paths and measure a cut before the file write. Such
+a cut must delay the matching flags and tag, prevent premature
+wakeup and preserve cancellation. Its speedup is unmeasured.
+
+The \texttt{DeepNyteFp} implementation is revision
+\texttt{544663d} in KryptoNyte. An FP operation ends a retirement group. Non-arithmetic FP
+requests wait at the head and block younger FP launches. Double
+transfers use one atomic 64-bit scratchpad transaction on the
+shared port. A system with two 32-bit beats would need its own
+latency and fault measurements. The evidence and replay procedure
+are in \texttt{chapter19/deepfp/}.
+\endgroup
+\clearpage

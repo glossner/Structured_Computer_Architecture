@@ -1,4 +1,13 @@
-# Chapter 19 experiment record v1.24.0
+# Chapter 19 experiment record v1.25.0
+
+[When does hardware floating point save time?](04_19_4v_floating.tex)
+pairs the five Embench programs that execute FP helpers at O1 and O3.
+The [helper census, revisions and replay guide](chapter19/deepfp/README.md)
+separate the integer CoreMark intervals and the SOR kernel. The
+[cumulative comparison](04_19_5_cumulative.tex) retains the full
+22-image RV32I table at the end. The teaching pin is unchanged.
+
+## v1.24.0
 
 [Where should the multiplier go?](04_19_4u_scalar_zmmul.tex)
 pairs 25 RV32I implementations with their Zmmul settings, reports
