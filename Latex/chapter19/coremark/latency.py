@@ -1,4 +1,5 @@
 """Calibrate grant, retire and consumer distances using straight-line dependent chains."""
+import argparse
 from pathlib import Path
 import os
 import re
@@ -58,12 +59,16 @@ _start:
     interval = min(issue[b]-issue[a] for a,b in zip(pcs,pcs[1:]))
     delay = min(retire[a]-issue[a] for a in pcs)
     print(core,kind,"min grant gap",interval,"min grant to retirement",delay,flush=True)
-    assert interval == dict(alu=2 if core=="tag" else 4,load=8,product=5)[kind]
-    assert delay == (8 if kind=="product" else 6)
+    expected = {"tag": (2, 8, None), "mulflow": (4, 8, 5), "tagz": (2, 8, 2)}
+    assert interval == dict(zip(("alu", "load", "product"), expected[core]))[kind]
+    assert delay == (8 if core == "mulflow" and kind == "product" else 6)
 
 
 if __name__ == "__main__":
-    for core in ("tag","mulflow"):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag-zmmul", action="store_true", help="only the scalar extension replay")
+    args = parser.parse_args()
+    for core in (("tagz",) if args.tag_zmmul else ("tag", "mulflow")):
         for kind in CHAINS:
-            if core=="mulflow" or kind!="product":
-                check(core,kind)
+            if core != "tag" or kind != "product":
+                check(core, kind)

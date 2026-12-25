@@ -1,4 +1,14 @@
-# Chapter 19 experiment record v1.23.0
+# Chapter 19 experiment record v1.24.0
+
+[Where should the multiplier go?](04_19_4u_scalar_zmmul.tex)
+pairs 25 RV32I implementations with their Zmmul settings, reports
+four O3 controls, two 100-iteration Tag runs and a separate dot
+diagnostic for older ports. See the [measurements and replay guide](chapter19/scalar_zmmul/README.md)
+and [reviewed hardware](https://github.com/Ypologist/KryptoNyte/tree/396e7bffd4a73c31d7cbe457d8abb2e02c589076).
+The new cumulative table uses one copy per active hart and keeps
+the original 22-image comparison last. The teaching pin is unchanged.
+
+## Version 1.23.0
 
 [Can DeepNyte reach 2.4 IPC on CoreMark?](04_19_4t_coremark.tex)
 compares seven 100-iteration builds on Tag and Flow32 plus a matched

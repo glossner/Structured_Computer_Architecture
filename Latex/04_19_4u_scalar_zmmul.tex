@@ -1,0 +1,239 @@
+% Chapter 19 experiment record v1.24.0
+\input{chapter19/scalar_zmmul/panels}
+\begingroup\normalfont
+\section{Where should the multiplier go?}
+\label{sec:scalar_product}
+\index{Zmmul!execution time}
+\index{multiplier!forwarding}
+\index{CoreMark!matched binary comparison}
+
+Tag and Flow32 have different schedulers and run different
+instructions in Section~\ref{sec:coremark_hundred}. Give Tag its
+own multiplier and repeat the comparison across the scalar
+families. With an RV32I control for each design, we can
+separate two questions. How much work does the instruction remove?
+How much longer does each clock take, even for a program that
+never executes a multiply instruction?
+
+\paragraph{Keep the instruction contract.}
+\texttt{MUL} returns the low word. Signed and unsigned
+multiplication agree modulo $2^{32}$. For the high word, sign
+extend both operands for \texttt{MULH}, just the first for
+\texttt{MULHSU}, and neither for \texttt{MULHU}. A signed 33-bit
+input can represent either interpretation. Zmmul adds no divide
+or remainder. Section~\ref{sec:one_step_check} already repaired
+the four-stage one-step setting. Keep that path and the earlier
+split multiplier as controls.
+
+\paragraph{Fit the result to the consumer.}
+The one- through four-wide in-order machines, Staged, Reorder
+and the unsplit speculative paths select the product at their
+ordinary execute output. The destination and valid bit already
+follow that instruction. S3 and the sliced D7 paths have a
+register between EX1 and EX2. Write $a=a_l+2^{16}a_h$ and
+similarly for $b$, keeping the low digits unsigned.
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Boundary & Work carried by an integer lane\\
+\midrule
+EX1 to EX2 & Register $a_lb_l$, $a_lb_h$, $a_hb_l$, $a_hb_h$ and half selection\\
+EX2 to result & Add shifted terms modulo $2^{64}$ and select the word\\
+Completion & Bypass with the original tag and retire in order\\
+\bottomrule
+\end{tabular}
+\end{center}
+In \texttt{ScalarProduct.split}, each low digit gains a zero
+sign bit. Each high digit inherits the selected sign. The middle
+products must retain their signs when added. The upper word
+includes the carry from the lower word, even for an unsigned
+product.
+
+On S3 a blocked memory port freezes the product terms with the
+instruction. On D7 a wrong-path product may reach the arithmetic
+output, but a squashed instruction cannot change architectural state.
+An older fault still wins. SimulNyte and Solo grant four such lanes across all
+harts. Adding a hart does not add four more multipliers.
+
+\RVWorked{Both source words are \texttt{ffffffff}. What four
+results distinguish these operations?}
+{The low word is 1. The signed product is $+1$, with high word 0.
+The mixed product is $1-2^{32}$, with high word \texttt{ffffffff}.
+The unsigned product is $2^{64}-2^{33}+1$, with high word
+\texttt{fffffffe}. A low-word test alone misses both sign errors.}
+
+\clearpage
+\subsection{Change the binary, then change the clock}
+\label{sec:scalar_product_short}
+Run the one-iteration CoreMark program from entry through exit.
+Each hart retires 874,891 RV32I instructions or 357,505 with
+Zmmul at Clang 21.1.8 O1. At O3 the counts are 859,290 and
+342,171. Both builds in each pair give the five CRCs
+in Section~\ref{sec:coremark_pairs}. This interval includes setup
+and exit, unlike the 100-iteration timed loop.
+
+First run the software image on the original core (I) and on
+its extended version. Every retirement digest and every hart's
+cycle count agrees. Now run the product image on the extended
+version (Z). Use each design's own mapped ASAP7 TT register
+period for the I and Z columns. $S=t_I/t_Z$.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Core & Build & I cycles & Z cycles & I $\mu$s & Z $\mu$s & $S$\\
+\midrule
+\ProductSampleRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Should we keep the multiplier on In-order 1 if IPC
+falls from 0.754 to 0.735 at O1?}
+{Yes for this input. The instruction count falls by 59.1\%.
+The period grows from 1,733.73 to 1,810.23\,ps. The smaller
+cycle count wins, $486{,}386\times1{,}810.23/10^6=880.5\,\mu$s.
+Mapped area rises from 1,408 to 2,056\,$\mu$m$^2$.}
+
+\paragraph{Account for the bypass.}
+S3 now has a 1,212.02\,ps path from a middle product register
+through the sum back to operand A. The original period was
+613.78\,ps. This consumes much of the cycle saving. In Tag the
+other half of the split is critical. Operand selection feeds a
+partial product register in 1,269.70\,ps, up from a 679.48\,ps
+core period. Even the unchanged O1 software image now takes
+an estimated 1,460.0\,$\mu$s. Switching to the hardware image
+saves time on that machine, yet loses to the original Tag.
+
+\paragraph{Check the scope.}
+Twenty-three of 25 O1 comparisons save estimated time. Tag
+and one-hart SimulNyte lose. Section~\ref{sec:cumulative_products}
+lists every pair. Each new configuration passed 40 base programs,
+the four product programs and a dependency test against Spike
+at two memory settings. This covers 33 hart configurations,
+including different simultaneous instruction streams.
+
+\clearpage
+\subsection{Hold the entire retirement stream fixed}
+\label{sec:scalar_product_long}
+Run GU from Section~\ref{sec:coremark_hundred} on two Zmmul
+cores. Keep GCC 14.2, \texttt{-O3 -funroll-loops}, the full
+2,000-byte input, 100 iterations and the same timer boundaries.
+For each seed set, the binary, the entire execution trace and the
+five CRCs match across the two machines. Both have four integer
+lanes. Flow32 has four arithmetic stages per product. Tag+Z
+fits the product to two existing stages. Their issue and control
+policies also differ, so this comparison cannot isolate latency.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Input & Core & Retired & Cycles & IPC & Reg.\ ps & Est.\ ms\\
+\midrule
+\ProductHundredRows
+\bottomrule
+\end{tabular}
+\end{center}
+The all-path estimates are 680.69\,ps for Flow32 and
+1,269.70\,ps for Tag+Z. The mapped areas are 25,339 and
+26,129\,$\mu$m$^2$, respectively.
+
+\RVWorked{Tag+Z saves 21.8\% of performance cycles.
+How long could its clock period be and still tie Flow32?}
+{At these counts, $72{,}282{,}530\times676.1512/56{,}526{,}164
+=864.62$\,ps. Tag+Z needs 1,269.70\,ps in the mapped model.
+Its longer clock period raises elapsed time by 46.8\% despite
+the higher IPC.}
+
+\paragraph{What can a dependent instruction use?}
+Repeat the 128-instruction chains of
+Section~\ref{sec:coremark_hundred_chain}. On Tag+Z the minimum
+grant interval is two cycles for either an add or a multiply.
+Flow32 takes four and five, respectively. The dependent load
+still takes eight on both. GU runs the same address chain and
+Tag+Z still releases loads at retirement. Even the optimistic
+Chain model therefore needs 20,774,805 cycles, more than
+the 13,926,669 allowed at 2 IPC.
+
+\paragraph{What still limits issue?}
+Tag+Z executes 939,600 products on the performance input.
+It issues nothing for 35,300,357 clocks. Of those, 1,850,044
+have no pending candidate and 33,450,313 have pending work
+but no grant. Zero retirement occurs on 36,812,135 clocks.
+These symptoms overlap. The 5,422,084 loads and 1,427,631
+stores each end a retirement group. A dependent operation
+cannot consume a value the core has yet to deliver.
+
+The measured 0.493 IPC misses both 2 and 2.4. The next test
+would make load data available before retirement while retaining
+the older-store checks and precise faults. Measure both the saved
+waits and any added selection delay. These short runs yield no
+official score. The clocks remain pre-layout estimates.
+
+\clearpage
+\subsection{What can an older test port prove?}
+\label{sec:scalar_product_legacy}
+\index{barrel processor!multiply}
+A product can be arithmetically correct and still go to the wrong
+thread. The cached Tetra wrapper must read the operands using
+the saved instruction's thread, even as fetch moves to the next
+one. A directed test assigns four different pairs of operands
+and four disjoint groups of addresses. Check all 16 writes, each
+exactly once. On cached Octo, delay the product to the matching
+writeback and check all eight contexts after refill.
+
+\paragraph{Use an observable answer.}
+Compile a 16-element signed dot product with GCC 14.2 at O1.
+Store all 16 running sums. Both images end at 535. Spike counts
+567 RV32I instructions or 205 with Zmmul, including 16
+\texttt{MUL}s in the latter. These older adapters expose RTL
+clocks and signature words. They cannot independently confirm
+the number of retirements. Each timed pair below uses the
+\emph{same} multiply-equipped hardware with context zero active.
+$H$ is the total number of available contexts.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Core & $H$ & I cycles & Z cycles & Reg.\ ps & All ps & $\mu$m$^2$ & I $\mu$s & Z $\mu$s\\
+\midrule
+\ProductLegacyRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+These are separate ASAP7 TT estimates for simulation tops,
+including their observation ports. The external response is
+immediate. The cached Zero row gives no cache-miss comparison.
+Zero and Tetra compute the product in one arithmetic step.
+Octo delays a full product four edges. Its longest register path
+still ends at the first product register.
+
+\RVWorked{Does Octo's 1,636 clocks for 205 reference instructions
+show that the multiplier takes eight cycles?}
+{No. One thread gets one turn in eight. The ratio $1{,}636/205
+=7.98$ mostly measures the spacing of those turns. The arithmetic
+delay and the throughput of eight active threads require different
+measurements.}
+
+The four ELF adapters each pass 44 Spike signature tests. We
+also run three directed images on all 14 contexts individually.
+The two cached barrel wrappers have direct Scala tests only.
+The legacy Zmmul paths suppress unsupported divide and remainder
+writes. They lack the newer precise illegal-instruction interface.
+Keep these results separate from the retirement comparisons.
+
+\paragraph{Check existing hardware before adding a unit.}
+The textbook fetch/execute core, cached pipeline and four-thread
+barrel core already implement these operations. Five additional
+tests check their stored results. Both multiply settings pass
+across instruction-cache refills in the cached core and on four
+distinct register contexts with the barrel caches bypassed.
+The original four-stage tests still exercise both forwarding
+settings. The released teaching snapshot stays unchanged.
+
+\endgroup
+\clearpage

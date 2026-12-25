@@ -203,6 +203,49 @@ CoreMark with \texttt{crc32}, then \texttt{nettle-aes} with
 retirement digests accompany the chapter in \texttt{chapter19/smt/}.
 
 \clearpage
+\subsection{One CoreMark input per active hart}
+\label{sec:cumulative_products}
+
+\begingroup\small
+Each row compares its original RV32I design (I) with its own
+Zmmul variant (Z). The Clang O1 whole-program run retires
+874,891 or 357,505 instructions per hart, respectively. IPC divides
+the sum across harts by the last finishing clock. SimulNyte and
+Solo run as many copies as their suffix indicates. Other rows run
+one. Compare speeds within a row or at equal work.
+\par\endgroup
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{2.7pt}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
+\toprule
+Core & $W/D$ & ROB & I IPC & Z IPC & Reg. & All & Z cycles & I $\mu$s & Z $\mu$s & $S$\\
+\midrule
+\ProductExtensionRows
+\bottomrule
+\end{tabular}
+\caption{Paired scalar products from Section~\ref{sec:scalar_product_short}.
+$W/D$ gives issue width and depth through completion. ROB
+counts entries per hart. Reg.\ and All give Z's mapped ASAP7 TT
+MHz on register paths and all paths. Time uses each design's
+own register clock. $S=t_I/t_Z$. Dashes mean inapplicable.}
+\label{tab:scalar_product_pairs}
+\end{table}
+
+\begingroup\small
+For example, four SimulNyte harts retire a total of 1,430,020
+Z instructions in 1,158,801 cycles. The 1.234 IPC is aggregate.
+The four original copies retire 3,499,564 instructions in
+2,042,467 cycles. The extended machine finishes the same four
+jobs in 1,397.8 instead of 1,862.6\,$\mu$s. Both clocks,
+areas, individual finishing cycles and retirement digests are in
+\texttt{chapter19/scalar\_zmmul/}. The next table returns to
+the original 22 images.
+\par\endgroup
+
+\clearpage
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 
