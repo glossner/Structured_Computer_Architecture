@@ -16,6 +16,7 @@ import product_tables
 import throughput_tables
 import names_tables
 import blocks_tables
+import weighting_tables
 import taxonomy_tables
 import smt_tables
 from statistics import geometric_mean
@@ -318,6 +319,7 @@ def main():
     outputs.update(throughput_tables.render(records, throughput_tables.read()))
     outputs.update(names_tables.render(records, names_tables.read()))
     outputs.update(blocks_tables.render(records, blocks_tables.read()))
+    outputs["ilp/weighting.tex"] = weighting_tables.render(weighting_tables.read())
     outputs.update(taxonomy_tables.render(records, taxonomy_tables.read()))
     for name, text in outputs.items():
         path = HERE / name
