@@ -1,0 +1,560 @@
+% Chapter 19 experiment record v1.26.0
+\input{chapter19/lsu/panels}
+\begingroup\normalfont
+\clearpage
+\section{One port, two ways to finish a load}
+\label{sec:deep_lsu}
+\index{load/store queue!early load completion}
+\index{DeepNyte!load/store pipeline}
+\index{store-to-load forwarding!permission}
+
+In Section~\ref{sec:coremark_hundred_trial} the processor often
+had work waiting and no instruction to issue. Flow32 computed
+addresses out of order, but a load normally obtained its data at
+the head of the reorder buffer (ROB). One late pointer could delay
+a chain of loads, fill the ROB and eventually stop dispatch. We will
+change where the data become available and see which of those
+symptoms improve together.
+
+\paragraph{Hold the rest of the machine fixed.}
+Use the same four issue banks, four pipelined multipliers, 80 physical
+integer registers, eight rows of four ROB entries, branch predictor
+and ordered retirement as Flow32. There is still just one data port.
+The test system has a private 4\,MiB scratchpad at
+\texttt{0x80000000}. Reading it has no externally visible side
+effects. Only this hart writes it. No such promise applies to a
+device register. The optimization requires the system to grant
+permission explicitly.
+
+\paragraph{Rapid reads before retirement.}
+Each load keeps its own ROB entry. At register read (RR) one load
+can win the port nomination. In parallel with ordinary execution,
+an address generator in EX1 adds the base and displacement.
+If no older store remains and the ordered port is idle, EX2 can try
+a private read. A successful response wakes the destination.
+Writeback records the value and the original address separately.
+The load still retires in order, but needs no second access.
+Other loads keep the normal head service. An ordered request has
+priority even while it is waiting for a response.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rll@{}}
+\toprule
+Clock & Flow32 & Successful early read\\
+\midrule
+$t$ & Issue & Issue\\
+$+1$ & RR & RR, nominate one load\\
+$+2$ & EX1 & EX1, address and older stores\\
+$+3$ & EX2 & EX2, return and wakeup\\
+$+4$ & Write descriptor & Save result and write data\\
+$+5$ & Read completion row & Earliest dependent issue\\
+$+6$ & Earliest head read & Earliest retirement\\
+$+8$ & Earliest dependent issue & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+This schedule assumes an immediate RAM response. The address and
+read-data paths outside the core must fit that contract. A blocked
+or failed early offer leaves the destination busy. The ordinary
+ordered read can then stall or report the load fault.
+
+\clearpage
+\subsection{Which instructions can pass a store?}
+\label{sec:deep_lsu_alias}
+\index{precise exceptions!ordered input and output}
+
+\paragraph{Swift checks a resolved store.}
+Count every store at dispatch, including earlier lanes of the same
+packet. Give the load the count preceding it. Subtract the number of
+stores retired. A live load blocks all younger stores from retiring,
+so the difference counts exactly its older outstanding stores.
+With only 32 slots, counters modulo 64 suffice. Even a store
+still waiting for its operands counts. A redirect or trap clears
+the speculative state during recovery.
+
+The load/store queue uses the ROB as its backing store. Each
+execution bank also remembers the ticket, address, size and data
+of its most recent resolved store. Both operands must be ready.
+With exactly one older store we can look for its ticket in those
+four records. A missing or overwritten record proves nothing.
+More than one older store, an unknown address, missing data or
+uncertain byte coverage sends the load to ordered service.
+
+For naturally aligned accesses, different words are disjoint.
+In the same word the store must supply \emph{every} requested
+byte. Select those bytes and apply the load's sign or zero
+extension. Check read permission with a successful private beat
+even when using the stored value. This costs a port slot.
+It avoids inferring read permission from write permission.
+
+\RVWorked{A word in RAM holds \texttt{0x11223344}. An older byte
+store writes \texttt{0x81} at offset 1. What can the load use?}
+{A signed byte load at offset 1 can take \texttt{0xffffff81}
+from the resolved store after a successful permission check.
+A word load at offset 0 lacks three bytes. It waits for the
+store and then reads \texttt{0x11228144} in little-endian order.
+The design never substitutes the old word.}
+
+\paragraph{A failing test changed the design.}
+Flow32's original RAM bypass could use a store held at the port or
+a store completing in the same row. The first trials kept that
+shortcut on fallback. A same-address read could then disappear
+even when it should have faulted. The directed test at
+\texttt{77765fa}
+caught retirement beyond the fault. The
+correction in \texttt{396d2de}
+disables that bypass in all three new settings. Every unresolved
+read now reaches the port. The tests also make a device return a
+value different from the preceding write.
+
+\clearpage
+\subsection{Why reserve a read before the address is known?}
+\label{sec:deep_lsu_pace}
+
+\paragraph{Finish early, still retire precisely.}
+Consider a store, a load to the same address, an addition using
+the load and a second store. If the first store succeeds but the
+ordered load fails, only the first store may change memory.
+The load reports its own PC, cause 5 and the effective address.
+The add and younger store must leave no architectural result.
+If the first store itself fails, report cause 7 at that store and
+discard even a successful speculative load. A redirect likewise
+discards the younger physical names and load results. Stores
+can change memory only on a successful ordered handshake. The
+test interface stops on a trap, as in the earlier designs.
+See Section~\ref{sec:rob} for the general retirement rule.
+
+\paragraph{Paced reserves one load grant.}
+When several banks issue loads together, only one gets the early
+opportunity. The other grants can create a queue of late reads.
+Paced instead rotates priority among banks with ready loads.
+Each bank still selects its oldest ready instruction. A losing
+load stays pending. If an older non-load wins the selected bank,
+the reservation can go unused. This is a small cost for avoiding
+a second selection pass. An ordered request may still take the port.
+
+\begin{center}\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Core & Independent loads & Pointer chain & Load/add & Adds\\
+\midrule
+\LsuMicro
+\bottomrule
+\end{tabular}
+\end{center}
+
+These are measured spans in clocks from first to last retirement,
+inclusive. The straight-line tests have 128 operations each, except
+for 128 load/add pairs (256 instructions). They exclude startup,
+signature stores and the final stop. Entry state still matters.
+The signature stores preceding the pointer chain can delay its
+first pair. Use individual grant times to measure recurrence.
+
+\RVWorked{If a load feeds its consumer in five clocks, how can
+128 loads retire in 128 clocks on one port?}
+{Successive independent loads use different pipeline slots.
+One result can arrive every clock after fill. A pointer chain
+must wait for each result. Of its 127 successive grant gaps,
+126 take eight clocks on Flow32 and five on Paced. Their
+difference is $126(8-5)=378$ clocks. The retirement spans also
+differ by $1{,}017-639=378$ clocks.}
+
+A four-wide front end does not turn one port into four. A real
+cache would require tracking misses, response identity, invalidations
+and possible replay. The private-memory proof would no longer suffice.
+
+\clearpage
+\subsection{Balance the path that the change creates}
+\label{sec:deep_lsu_balance}
+\index{pipeline balancing!address generation}
+
+The first versions (A) allowed late port arbitration to affect
+alignment, masks and returned data. In B only the RAM address
+needs that selection. In parallel, separate logic selects bytes
+and extends the result. On Swift B the new critical path ends at
+bit 31 of the effective address. Can we avoid waiting for a carry
+through all 32 bits?
+
+\paragraph{Use what the encoding tells us.}
+A load or store has a signed 12-bit displacement. Add the two low
+12-bit fields. In parallel, prepare the adjacent page, one below
+for a negative displacement or one above for a positive one. Keep
+the original page when the carry equals the sign bit. Otherwise
+select the adjacent page. A hardware assertion compares this
+calculation with the full addition. Page isolates that change on
+Swift B. Paced A adds issue arbitration, creating a new critical
+path from a pending bit back to a pending bit. In Paced B each row
+applies the grant mask locally. A product never needs the load
+grant. Its reservation can proceed independently.
+
+\begin{center}\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Trial & Clock to Q & Logic & Setup & Total & Fanout\\
+\midrule
+\LsuPaths
+\bottomrule
+\end{tabular}
+\end{center}
+
+Each row follows its own limiting register path. Delay is in ps.
+Fanout is the largest fanout encountered on that path. The first
+Paced change spent 679.30\,ps in logic alone. Local qualification
+moved the critical path to the result and completion storage.
+On the corrected Paced design the limit returns to issue selection.
+A pending bit feeds the low immediate bit in the operand-read register.
+The $693.3984$\,ps path exceeds the $666.667$\,ps engineering budget
+by $26.7314$\,ps. A mapped logic delay excludes routed wire parasitics.
+
+\RVWorked{Does Swift A's better IPC make it the faster initial design
+on the 100-iteration performance input?}
+{Rapid A takes $58{,}243{,}409\times758.1656$\,ps, or 44.158\,ms.
+Swift A takes $57{,}840{,}194\times771.6917$\,ps, or 44.635\,ms.
+It saves 403,215 cycles but takes about 1.08\% longer. The 328
+successful fully covered private reads are a small fraction of the
+3,884,834 successful private beats on Swift A. Disjoint older stores
+account for another 113,697. These traffic counts include the whole
+program and squashed reads. The times cover the timer interval.}
+
+\clearpage
+\subsection{Measure the same program at each design point}
+\label{sec:deep_lsu_screen}
+
+First screen a change with the short O1 CoreMark program.
+It retires 357,505 instructions, including setup and termination.
+The table combines each measured cycle count with its own
+ASAP7 RVT TT mapped register period. All includes the I/O paths.
+Area is mapped cell area in $\mu$m$^2$. The last column is in
+microseconds. A and B are intermediate RAM trials. The plain names
+use the corrected fallback. Page was screened only on this short
+program and directed tests.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4.6pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Core & Area & Reg.\ ps & All ps & Clocks & Est.\ $\mu$s\\
+\midrule
+\LsuStages
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Keep separate clocks for logic and interface questions.}
+A period of 1,000\,ps constrains all mappings at 0.70\,V,
+25\,$^\circ$C, with ideal clock distribution, 50\,ps input
+transitions, zero external delays and 2\,fF output loads.
+The register period includes launch, logic and setup. Use the
+all-path column if every interface must also fit that idealized
+budget. On corrected Paced the all-path limit runs from a pending bit
+to the external issue count. The longest path ending at a memory
+interface output takes 553.0001\,ps. Neither estimate proves that
+a RAM and its wiring can
+complete the external path in time. No placement, extracted
+routing, energy measurement or silicon clock is implied.
+
+\paragraph{Which evidence would catch a wrong answer?}
+For each corrected setting, run the 40 integer and four multiply
+architectural programs against Spike with immediate and variable
+responses. Exercise aliases, redirection, product writeback,
+register reuse, stalls, permission denial and precise faults.
+The directed ELF tests use additional wait bounds of 0, 6 and 19.
+Turn off early reads and repeat the architectural comparisons.
+Compare the PC, instruction and architectural register writes.
+For the benchmark traces also check each effective address, store
+mask and store payload. A completed load can retire next to
+another memory operation. Its address must come from its own
+ROB entry, even when the bus carries another address.
+
+\clearpage
+\subsection{What changed on the 100-iteration input?}
+\label{sec:deep_lsu_hundred}
+
+Return to GU in Section~\ref{sec:coremark_hundred}. Use the same
+2,000-byte CoreMark v1.02 input, GCC 14.2.0 at O3 with
+\texttt{-funroll-loops}, ILP32 and RV32I with Zmmul. The timer
+interval contains 27,853,338 retired instructions, 5,422,084
+loads, 1,427,631 stores and 939,600 products. The two times in
+ms use mapped register and all-path periods respectively. ROB
+and zero grants are overlapping percentages of timed clocks.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Core & Clocks & IPC & Reg.\ ms & All ms & ROB & Zero grants\\
+\midrule
+\LsuGu
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Classify each empty retirement clock once.}
+Use the priority in Section~\ref{sec:coremark_hundred_budget}.
+All counts below are millions of clocks. Wait, Run and Done
+refer to the oldest live instruction. A clock with four empty
+issue slots can still retire an older group.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Core & Recover & Drop & Empty & Wait & Run & Done & Total\\
+\midrule
+\LsuIdle
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Now count different events.}
+Port counts binding transfers. Ends counts retirement packets
+whose last instruction accesses memory. Stuck counts clocks with
+pending work and zero grants. Issue 4 and Retire 4 count full
+groups. Speculative work can issue and never retire.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Core & Port & Ends & Stuck & Issue 4 & Retire 4\\
+\midrule
+\LsuMemory
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{How many timed loads on Paced avoided an ordered read?
+Why is the answer different from the whole-program counter?}
+{Every one of the 1,427,631 stores takes the port. Subtract those
+from 2,548,055 binding transfers to find 1,120,424 ordered loads.
+The other $5{,}422{,}084-1{,}120{,}424=4{,}301{,}660$ loads,
+or 79.34\%, completed early. Including setup and termination
+gives 4,302,576. Neither count includes squashed results.}
+
+\clearpage
+\subsection{Did the processor issue more or wait less?}
+\label{sec:deep_lsu_account}
+
+From Flow32 to Rapid, earlier completion saves 14,039,121
+clocks. From Rapid to Swift, checking the older store saves
+another 403,215. From Swift to Paced, admission at issue saves
+2,824,054 more. The page calculation also changed the period.
+These differences depend on the order of the experiments.
+
+Paced saves 23.89\% of the clocks and 21.95\% of estimated
+time. The 581,813 redirects and their recovery clocks do not
+change. The number of full retirement groups almost doubles even
+though the number of full issue groups falls slightly. The
+oldest instruction is still running on 17.59 million empty
+retirement clocks. Better memory service has exposed further
+limits on useful work per clock.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4.3pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Clocks with & 0 & 1 & 2 & 3 & 4\\
+\midrule
+\LsuCounts
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Can four-wide retirement become more common while
+four-wide issue becomes less common?}
+{Yes. Paced has $1{,}277{,}649-638{,}570=639{,}079$ additional
+four-instruction retirement clocks. It has $648{,}927-634{,}599
+=14{,}328$ fewer clocks with four grants. An earlier load can
+join its neighbors at commit even if they issued on different
+clocks. Some grants also go to work later discarded.}
+
+\paragraph{Reconcile the complete saving.}
+Empty retirement clocks fall by 14,688,573. Clocks with any
+retirement fall from 20,335,810 to 17,757,993. Adding the two
+savings gives $14{,}688{,}573+2{,}577{,}817=17{,}266{,}390$
+clocks, exactly the measured difference. Within the empty clocks,
+Run alone falls by 7,504,932. The categories describe where
+the time went. A change in one stage can move a wait to another.
+
+\paragraph{Check the inputs separately.}
+The full performance trace has 27,865,900 retirements including
+startup and shutdown. The validation seeds produce a distinct
+27,893,064-instruction trace, of which 27,880,413 are timed.
+Compare both with Spike and the native checksums from
+Section~\ref{sec:coremark_hundred_interval}. Only performance
+seeds enter the tables above. The experiment is too short for
+an official CoreMark score.
+
+\clearpage
+\subsection{Can a perfect load path deliver two IPC?}
+\label{sec:deep_lsu_floor}
+\index{instruction-level parallelism!latency bound}
+
+Keep the exact GU retirement stream. Give the processor the
+correct future path, no port or issue limits and no memory
+alias constraints. This intentionally optimistic calculation can
+violate memory ordering. It gives a lower bound on clocks for
+the stated constraints. It is unsafe as an execution algorithm.
+
+Let $g_i$ be the earliest grant and $r_i$ the earliest retirement
+of instruction $i$. Give away the first 32 instructions and their
+results to allow for overlap across the start of the interval.
+For the rest, track the most recent producer of each source
+register, ignoring writes to \texttt{x0}. Use a producer's grant
+plus its dependence gap to obtain each input's ready time $a_i$
+or $b_i$. Missing predecessors contribute zero.
+\[
+\begin{aligned}
+ g_i &\geq \max(a_i,b_i,r_{i-32}),\\
+ r_i &\geq \max(g_i+d_i,r_{i-1},r_{i-4}+1).
+\end{aligned}
+\]
+One instruction 32 places earlier must leave before a new one
+can occupy the window. Credit that space immediately. Retirement
+is in order with at most four per clock. Grant to retirement
+takes at least $d_i=6$ clocks, or eight for a product. Use the
+earliest times allowed by both inequalities.
+
+\begin{center}\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+ALU gap & Load gap & Product gap & Clock floor & IPC ceiling\\
+\midrule
+\LsuBounds
+\bottomrule
+\end{tabular}
+\end{center}
+
+The first row uses minimum grant intervals of the implemented
+machine. Each other row changes an assumption. A smaller floor
+leaves room for a gain. It gives no assurance that the gain is
+physically attainable.
+
+\RVWorked{Could perfect forwarding of \emph{every} load reach
+two IPC without changing the other recurrences?}
+{Two IPC allows 13,926,669 clocks. Even with zero delay from
+load to consumer the floor is 26,662,663. At 2.4 IPC the budget
+shrinks to 11,605,557 clocks. Even the two-clock ALU and load
+trial needs 17,100,470. Test the ordinary integer wakeup and
+bypass next. Include the delay of selecting the producer and
+getting its value to the consumer. Extra read ports alone cannot
+remove the register chains.}
+
+\clearpage
+\subsection{Does a faster program imply a faster filter?}
+\label{sec:deep_lsu_filter}
+
+Time the 1,024-output FIR call separately. The whole program
+includes setup, the call and checking the output. Count the
+kernel after the caller's retirement edge through the return.
+Each call executes 4,096 multiplies. The same arithmetic check
+verifies the value and position of every output word.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4.4pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+ & Core & Program & Call & Call & Program & Call\\
+ & & clocks & retired & clocks & $\mu$s & $\mu$s\\
+\midrule
+\LsuFir
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Paced cuts the O1 program from 40.789 to
+29.524\,$\mu$s. Should a designer who runs only this FIR loop
+choose Paced?}
+{The call saves $24{,}619-24{,}603=16$ clocks. It takes
+$24{,}603\times693.3984$\,ps, or $17.060\,\mu$s, on Paced,
+against $16.646\,\mu$s on Flow32. For the call alone choose
+Flow32. Of the program's 17,747 saved clocks, 17,731 fall
+outside the call. Faster setup or checking can hide a slower
+kernel.}
+
+At O3 the call saves only 13 clocks. The absolute arithmetic
+work is unchanged. Choosing a measurement interval is part of
+specifying what the processor should accelerate.
+
+\paragraph{How to read the following two pages.}
+These are the 22 matched Zmmul programs at each optimization
+level. Compare the same binary across hardware settings within
+each row. The FIR row covers the whole program. CoreMark here
+is the short historical harness. The 100-iteration runs, separate
+binary-only DSP and synthetic tests are outside these totals.
+The Early column is the percentage of retired loads completed
+privately. It excludes squashed attempts. IPC refers to Paced.
+$S$ is Flow32 time divided by Paced time, using each design's
+own mapped register period. A ratio below one is a slowdown.
+
+\paragraph{Reproduce the comparisons.}
+The \texttt{chapter19/lsu} supplement records binary and retirement
+hashes, counter definitions, early revisions, the Page patch,
+endpoint names, area, clocks, both estimated times and the
+checks used to generate these tables. Rebuild each experiment
+from its named revision. The teaching release remains pinned.
+
+\clearpage
+\subsection{How much of each program used the new path?}
+\label{sec:deep_lsu_o1}
+\paragraph{O1 with software division and hardware multiplication.}
+\begin{center}\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Program & Flow32 clocks & Paced clocks & IPC & Early \% & $S$\\
+\midrule
+\LsuProgramsOne
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Both \texttt{nsichneu} and \texttt{st} complete about
+99\% of their loads early. Would you predict the same speedup?}
+{First count how many instructions are loads. In \texttt{nsichneu}
+the share is $1{,}227{,}106/2{,}003{,}412=61.25\%$. In
+\texttt{st} it is $326{,}527/17{,}435{,}555=1.87\%$.
+The first falls from 6.341 to 2.926\,ms. The second rises
+from 26.512 to 26.888\,ms. An early read helps only to the
+extent that it removes a wait that matters.}
+
+For Paced to beat Flow32 the cycle saving must exceed
+$1-676.1512/693.3984=2.49\%$. The 1.11\% saving in
+\texttt{st} misses this threshold. In \texttt{nsichneu}
+the saving is 55.00\%.
+
+\clearpage
+\subsection*{Do the O3 programs tell the same story?}
+\begin{center}\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Program & Flow32 clocks & Paced clocks & IPC & Early \% & $S$\\
+\midrule
+\LsuProgramsThree
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Weight the remaining time.}
+On Flow32 the four programs \texttt{cubic}, \texttt{nbody},
+\texttt{st} and \texttt{minver} consume 62.62\% of O1 clocks
+and 62.48\% of O3 clocks. Each regresses in estimated time at
+both optimization levels. All four execute floating-point
+software. The hardware floating-point experiment in
+Section~\ref{sec:deepfp} changes the instruction stream. Combining
+its speedup with this table would double-count unknown overlap.
+
+\RVWorked{If \texttt{crc32} gets exactly the same speedup at
+O1 and O3, did the compiler and load pipeline each speed it up?}
+{The two builds give the same counts here. In either case the
+hardware change takes 11,914,574 clocks to 8,414,878.
+The time ratio is $8.056/5.835\simeq1.38$.
+These counts show no additional compiler gain on this program.
+The binary and retirement-stream hashes actually differ.}
+\endgroup

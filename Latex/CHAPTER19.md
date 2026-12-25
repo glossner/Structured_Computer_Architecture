@@ -1,4 +1,16 @@
-# Chapter 19 experiment record v1.25.0
+# Chapter 19 experiment record v1.26.0
+
+[One port, two ways to finish a load](04_19_4w_lsu.tex) keeps
+Flow32 as the Zmmul control. It compares early read completion,
+single-store disambiguation and a rotating issue reservation.
+The [reproduction guide](chapter19/lsu/README.md) links the exact
+revisions, the lost-read-fault regression, hardware traces and
+mapped timing boundary. GU performance and validation stay
+separate from the 22-program O1 and O3 cohorts. The
+[cumulative comparison](04_19_5_cumulative.tex) keeps the
+original RV32I images last and preserves the teaching pin.
+
+## v1.25.0
 
 [When does hardware floating point save time?](04_19_4v_floating.tex)
 pairs the five Embench programs that execute FP helpers at O1 and O3.
