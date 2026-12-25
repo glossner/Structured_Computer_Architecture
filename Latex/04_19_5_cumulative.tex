@@ -79,38 +79,34 @@ Core & $W$ & $D$ & Configuration & IPC & MHz / time \\
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 
-Each design ran Dhrystone 2.1, CoreMark 1.0, FIR and dot product
-together and all 19 Embench-IoT 1.0 programs. Each used one thread,
-software multiplication and a 4\,MiB direct memory with one data
-transfer per cycle. We verified image hashes, results and instruction
-counts through the first nonzero result store. The file
-\texttt{chapter19/execution.csv} lists times for every image.
-Each design retired 236,802,283 instructions.
+Each core retired 236,802,283 instructions running Dhrystone 2.1,
+CoreMark 1.0, FIR and dot product together and all 19 Embench-IoT
+1.0 programs. All used one thread, software multiplication and a
+4\,MiB direct memory with one data transfer per cycle. We checked
+image hashes, results and retirements through the first nonzero
+mailbox store. See \texttt{chapter19/execution.csv} for individual times.
 
-IPC is the geometric mean of 22 ratios $I_i/C_{di}$. Rate multiplies
-that mean by the row's Reg. clock in MHz to give millions of instructions per
-second. Time $t_d=\sum_i t_{di}$ counts each image once, so longer
-programs carry more weight. For reference $r$, relative time is
-$t_d/t_r$ and speedup $S=t_r/t_d$.
+IPC is the geometric mean of 22 ratios $I_i/C_{di}$. Rate is IPC times
+Reg. MHz in millions of instructions per second. Time $t_d=\sum_i t_{di}$
+counts each image once. With reference $r$, relative time is $t_d/t_r$
+and speedup $S=t_r/t_d$.
 
-Three slots give the shortest total time among the four in-order
-widths. The fourth saves cycles but lengthens the period.
-For fetch/execute, Pair 32 and both Quad builds, the full interface
-cannot sustain the internal estimate even with zero I/O delays.
+Three slots win the original width sweep. Staged 1 keeps the one-slot
+cycles and finishes sooner at 327.43\,ms. The interface limits
+fetch/execute, Pair 32 and both Quad builds even with zero I/O delays.
 
 \paragraph{Reading the configurations.}
-$D$ ends at writeback for SpecuNyte and QuadReorderNyte and at
-completion read for DeepNyte. Commit follows separately. ReorderNyte
-uses its four ROB slots as tags with variable residence time. Other
-windows have $32+\mathrm{ROB}$ physical names. Pair 32 and Quad 32
-hold ROB capacity fixed while varying width. Unified selects globally, Early redirects
-at execute, Combined does both and Balanced moves part of recovery
-to register read.
+$D$ ends at writeback for SpecuNyte and QuadReorderNyte and completion
+read for DeepNyte. Commit follows. ReorderNyte uses ROB tags. Other
+windows use $32+\mathrm{ROB}$ physical names. Unified selects globally,
+Early redirects in execute and Combined does both. Balanced prepares
+recovery in register read. Retimed delays DeepNyte's physical writes.
 
 \begin{table}[H]
 \centering
 \small
-\setlength{\tabcolsep}{4.6pt}
+\renewcommand{\arraystretch}{0.94}
+\setlength{\tabcolsep}{4.3pt}
 \begin{tabular}{@{}lrrrrrrrrrr@{}}
 \toprule
 RV32I core & $W$ & $D$ & ROB & IPC & Reg. & All & Rate & ms & Rel. & $S$ \\

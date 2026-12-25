@@ -76,6 +76,11 @@ def main():
                     f"Scalar simulation and mapping differ for {key}")
         elif source == "width":
             runs = {name: by_width[config["width"]] for name, by_width in widths.items()}
+        elif source == "retiming":
+            runs = load(args.study / (key + ".json"))
+            control = {"staged": {n: v["1"] for n, v in widths.items()},
+                       "retimed": load(args.study / "deep.json")}[key]
+            require(runs == control, f"Changed counters or retirement streams for {key}")
         elif source == "window":
             runs = load(args.study / (key + ".json"))
         else:

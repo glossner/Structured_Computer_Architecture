@@ -29,6 +29,25 @@ class SummaryTests(unittest.TestCase):
         self.assertIn(r"\RiscvSuiteRows", final_table)
         self.assertTrue(final_table.endswith(r"\end{table}"))
 
+    def test_retiming_keeps_every_image_and_changes_its_own_period(self):
+        cases, _ = self.compute()
+        runs = {(c["processor"], c["workload"]): c for c in cases}
+        for base, variant in (("issue1", "staged"), ("deep", "retimed")):
+            for name in RECORDS["suites"]["rv32i"]["images"]:
+                a, b = runs[base, name], runs[variant, name]
+                for field in ("cycles", "retired", "image_sha256"):
+                    self.assertEqual(a[field], b[field])
+                self.assertLess(D(b["time_us"]), D(a["time_us"]))
+                self.assertEqual(D(b["time_us"]), D(b["cycles"]) * D(b["mapped_r2r_period_ps"]) / 10**6)
+        self.assertEqual(summary.period(RECORDS["designs"]["staged"], "r2r"), D("990.9430"))
+
+    def test_retiming_rejects_one_changed_cycle(self):
+        for variant in ("staged", "retimed"):
+            records = deepcopy(RECORDS)
+            records["designs"][variant]["cycles"]["coremark"] += 1
+            with self.assertRaisesRegex(ValueError, "Retiming changed"):
+                list(summary.paired_rows(records))
+
     def test_reference_normalizes_to_one(self):
         cases, totals = self.compute()
         reference_cases = [c for c in cases if c["processor"] == "issue1"]

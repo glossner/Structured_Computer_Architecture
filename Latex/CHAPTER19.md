@@ -1,4 +1,4 @@
-# Chapter 19 experiment record v1.6.2
+# Chapter 19 experiment record v1.7.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. It leaves the teaching snapshot unchanged.
@@ -23,6 +23,8 @@ give each change relative to its own baseline.
 | ASAP7 mapping and physical design | [b3c8ce52e2dae4f7b61600a40ae6a12a5e11b073](https://github.com/Ypologist/KryptoNyte/tree/b3c8ce52e2dae4f7b61600a40ae6a12a5e11b073/physical_design/asap7) | Pending [PR #62](https://github.com/Ypologist/KryptoNyte/pull/62), based on #61 |
 | Balanced recovery, tests and ASAP7 reporting | [0d9c8ed47efcd3dd569a5c15def31fdcacfe028f](https://github.com/Ypologist/KryptoNyte/tree/0d9c8ed47efcd3dd569a5c15def31fdcacfe028f) | Pending [PR #63](https://github.com/Ypologist/KryptoNyte/pull/63), based on #62 |
 | One-step multiply repair | [8d1e55fa3cf297c4468c3dbc4a451aca1eb6d49b](https://github.com/Ypologist/KryptoNyte/tree/8d1e55fa3cf297c4468c3dbc4a451aca1eb6d49b/textbook/rv32i) | Pending [PR #64](https://github.com/Ypologist/KryptoNyte/pull/64), independent of #63 |
+| Retimed DeepNyte | [316de8dc7f69a0551566723750716d18170667b4](https://github.com/Ypologist/KryptoNyte/tree/316de8dc7f69a0551566723750716d18170667b4) | Pending [PR #65](https://github.com/Ypologist/KryptoNyte/pull/65), based on #63 |
+| Staged scalar | [e6542a7dfaba0f5498972655e71dca83a0503f52](https://github.com/Ypologist/KryptoNyte/tree/e6542a7dfaba0f5498972655e71dca83a0503f52) | Pending [PR #66](https://github.com/Ypologist/KryptoNyte/pull/66), based on #65 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -363,7 +365,9 @@ The clock is ideal. Nonclock inputs have 50 ps transitions. Both I/O
 delays are zero. Each output has a 2 fF load. The netlist includes
 standard-cell arrays. It excludes external memory and wire RC.
 The 1,000 ps period provides a common reference for setup slack.
-All 26 netlists have negative setup slack at that test point.
+The staged scalar has +9.0570 ps register setup slack at this test point.
+The other 27 netlists have negative slack. Both new variants miss
+the 666.7 ps design goal.
 
 The [public STA script](https://github.com/Ypologist/KryptoNyte/blob/0d9c8ed47efcd3dd569a5c15def31fdcacfe028f/physical_design/asap7/mapped.tcl)
 writes two reports on the same constrained netlist.
@@ -390,11 +394,11 @@ distribution before adopting a frequency.
 ### Read the numbers
 
 * The RV32I reference is `issue1`, the one-slot version of the width
-  study. The 19 designs each retired 236,802,283 instructions across
+  study. The 21 designs each retired 236,802,283 instructions across
   the same 22 images. Each run starts from reset and stops at the
   first nonzero mailbox store. Each of the five scalar designs was
   replayed twice. The 15 previously reported scalar counts reproduced.
-  Scalar runs check image identity, result and retire count. The 14
+  Scalar runs check image identity, result and retire count. The 16
   width and window designs also agree on a retirement digest per image.
 * Use `mapped_r2r_period_ps = 1000 - r2r_slack_ps` and
   `mapped_r2r_MHz = 10^6 / mapped_r2r_period_ps`. The fields
@@ -435,12 +439,13 @@ distribution before adopting a frequency.
 
 ### Compare each change with its baseline
 
-The [seven paired rows](chapter19/comparisons.csv) use the exact
+The [nine paired rows](chapter19/comparisons.csv) use the exact
 revisions in the Sources table. For the issue and recovery controls,
 compare `unified`, `early` and `combined` at #61 with `specu` at #58.
 Compare `balanced` at #63 with `combined` at #61. At #59 use `pair32`
 to isolate width and `quad32` to study window size. Use `quad32`
 at #59 for the equally wide, equally sized window in `deep` at #60.
+The last two rows pair `deep` with `retimed` and `issue1` with `staged`.
 
 These designs passed the 40 architectural comparisons against Spike
 at each memory latency, their directed tests and the 22-image retirement
@@ -454,6 +459,80 @@ minus 100. Rate uses geometric mean IPC times internal MHz. For
 For `quad32` to `deep` the estimated mean rate rises 61.25% and
 estimated suite time falls 38.17% (1.6175× speedup).
 The two statistics give different weights to the long images.
+
+### Check the two retimed datapaths
+
+Use the #65 checkout for DeepNyte and the #66 checkout for the staged
+scalar. Both build on #63. The independent multiplier change in #64 is
+absent from both. The new experiments keep the original binary inputs,
+including the two archived `-O1` images and the rebuilt Embench programs.
+They use the existing RV32I scratchpad contract and software multiply.
+The default generators continue to produce the original datapaths.
+
+Prepare each checkout with the same `BOOK` and existing `tests/sim/build/study`
+inputs, SHA-256 manifest, `measurements.json` and `deep.json`. Follow
+[the retiming recipe](https://github.com/Ypologist/KryptoNyte/blob/e6542a7dfaba0f5498972655e71dca83a0503f52/physical_design/asap7/RETIMING.md).
+Use separate scratch for new maps. The recorded runs used these commands.
+
+```sh
+# Run from #65
+tests/sim/check_window.sh retimed
+JOBS=6 python3 tests/sim/issue_study/window.py retimed
+cmp tests/sim/build/study/{deep,retimed}.json
+# Run from #66
+tests/sim/check_issue.sh staged
+JOBS=5 python3 tests/sim/issue_study/staged.py
+```
+
+Each core passed 40 Spike retirement and signature comparisons, then
+all 40 again with waits ranging from zero through six cycles. Each set
+contains 39 distinct flat binaries. The I and hints entries for
+`fence-01.S` have identical loadable bytes. The staged
+scalar also ran two directed ELF programs under both policies. The deep
+variant ran four. Each of the two sets of 22 benchmarks reproduced every
+counter and retirement stream digest of its own baseline. Copy `retimed.json`
+and `staged.json` into the shared study directory. Keep the two report
+directories `retimed` and `staged` alongside the original 19 for collection.
+The new mappings were repeated. Their netlist hashes and setup reports
+matched. `timing.csv` gives both limits and the exact logical endpoints.
+No placement or routing frequency enters this comparison.
+
+The trace in the chapter comes from
+`rtl/DeepNyte/rv32i/target/retimed/speculation.6.exec` and its `.trace`
+counterpart. The first store waits in cycles 19–24 and commits in cycle
+25. The load commits in cycle 26 with the forwarding flag and no port
+transfer. Sum `robFull`, `contention` and `cycles` separately over
+`retimed.json`. Divide the first two sums by 420,067,081 for 39.00% and
+15.81%. The 150,535,690 empty recovery cycles divided by 15,053,569
+completed recoveries give ten cycles per redirect. These measures overlap.
+
+The next script runs after creating `K`, `MAPPED` and `WORK` below.
+Run from the book root. For each group it selects the register names
+before the first underscore or bracket and times all register launches
+to those capture cells. The full register path must still match.
+
+```sh
+export pd="$K/physical_design/asap7" ASAP7_LIB
+here="$PWD/Latex/chapter19"
+for core in issue1 staged deep retimed
+do
+  export design="$MAPPED/$core"
+  (
+    mkdir "$WORK/$core-captures"
+    cd "$WORK/$core-captures"
+    sta -threads 2 -no_init -exit "$here/retiming.tcl" > sta.log 2>&1
+    grep 'Stage budgets complete' sta.log
+    cmp r2r.rpt "$design/r2r.rpt"
+    awk '/slack \(/{printf "%s %.4f ps\n", FILENAME, 1000-$1}' *.rpt
+  )
+done
+```
+
+The paired capture groups are listed in [retiming.tcl](chapter19/retiming.tcl).
+The original `queue` and later `queues` names identify the same 4,608
+storage bits. The file group excludes the scoreboard. The combined
+writeback endpoint group also includes the scoreboard and completion
+state, which explains why the file-only period is shorter.
 
 ### Check the proposed one-step repair
 
@@ -482,10 +561,11 @@ coverage excludes the separate privileged trap tests.
 
 First reproduce the experiments above with the documented revisions,
 toolchain and library. Use these absolute paths without spaces. `K` is
-a KryptoNyte checkout at `0d9c8ed47efcd3dd569a5c15def31fdcacfe028f`.
+a KryptoNyte checkout at `e6542a7dfaba0f5498972655e71dca83a0503f52`.
 `STUDY` contains the 22-image manifest, binaries, `measurements.json`
-and the ReorderNyte and speculative JSON files through `balanced.json`.
-`MAPPED` contains the 19 matching ASAP7 report directories from
+and the ReorderNyte and speculative JSON files through `balanced.json`,
+plus `retimed.json` and `staged.json`.
+`MAPPED` contains the 21 matching ASAP7 report directories from
 `study.sh`. Set `ASAP7_LIB` to the verified TT Liberty file and `LEF`
 to `asap7sc7p5t_28_R_1x_220121a.lef`. Set `WORK` to a new empty scratch
 directory. Keep the original runs and generated files separate.
@@ -545,7 +625,7 @@ cmp "$WORK/records.json" "$here/records.json"
 
 The collector verifies port constraints, timing units, mapped netlist
 hashes, cell areas and path classes. It checks the scalar elaborations
-against their simulated RTL fingerprints, and the 19 RV32I mappings
+against their simulated RTL fingerprints, and the 21 RV32I mappings
 against the public revision manifest. The seven additional netlists and
 their setup and hold reports also reproduced on a second mapping.
 We repeated static timing analysis on the 25 original mapped netlists

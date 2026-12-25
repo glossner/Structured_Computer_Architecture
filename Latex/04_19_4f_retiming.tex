@@ -1,0 +1,119 @@
+% Chapter 19, data revision 1.7.0
+\subsection{When does a consumer need the result?}
+\label{sec:retiming}
+\index{pipeline!retiming}
+\index{register renaming!wakeup and writeback}
+
+Suppose we aim for 1.5\,GHz. Each register path has about 667\,ps
+for clock-to-Q, logic and setup together. The original DeepNyte needs
+1,564\,ps. Following that path uncovers an unexpected connection.
+The reorder buffer (ROB) head chooses the retiring instructions.
+That choice controls a memory response, which can supply a load
+value to any physical register. It also decides which younger
+writes a redirect must cancel. One bit of the head pointer can
+therefore determine whether a distant register changes.
+
+\paragraph{Separate permission from data delivery.}
+The scheduler needs to know when the operand will be available.
+It can grant an instruction before that operand reaches the file,
+provided the value arrives before register read samples it.
+In the \emph{Retimed} variant, a producer wakes its dependents
+and registers its data and destination enables at the same edge.
+A dependent can win the next grant. At the grant edge the producer
+writes the file. The consumer reads during the following cycle.
+This keeps the original ten stages through completion read and
+the separate in-order commit step.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Edge & Producer & Dependent instruction \\
+\midrule
+$n$ & Wake and save the write & Becomes eligible \\
+$n+1$ & Update the physical file & Enter register read if selected \\
+$n+2$ & & Capture the operand for execute \\
+\bottomrule
+\end{tabular}
+\caption{Earliest use of a delayed physical write. For a load that
+uses the external port, $n$ is the successful response edge.
+Waiting for a response cannot wake the consumer.}
+\label{tab:retimed_edges}
+\end{table}
+
+A register alone would delay an incorrect write just as readily
+as a correct one. The machine must distinguish an older load that
+retires with a mispredicted branch from a younger result the branch
+kills. The accepted load keeps its write authorization. No squashed
+instruction can update the committed map. A directed test delays
+the load, takes the branch past a fault and a store, then adds one
+to the loaded 41. The target must see 42.
+
+\paragraph{Follow a real memory wait.}
+In the delayed \texttt{speculation} run, the store at PC offset
+\texttt{10} (hexadecimal) waits in cycles 19--24. Independent work
+issues in each of those cycles. The store retires in cycle 25.
+In cycle 26 the following load at offset \texttt{14} retires with
+the forwarded value \texttt{80002000}, without a second external
+transfer. Only the nearest older store can supply it. Address and
+byte coverage are checked in parallel with port selection.
+
+\paragraph{Move the scalar decision in the other direction.}
+In the original one-slot machine, a fault indication from memory
+can affect forwarding, branch resolution and even the enable of a
+decode instruction bit. In \emph{Staged 1}, decode compares source
+tags with the preceding destination. The two decisions travel with
+the consumer. For an immediate load use, the interlock still waits
+for the extended load value. During a memory stall the producer
+and its selects hold together. On a redirect, the fetched payload
+may change, but its valid bit clears. Memory selects the fault
+value from fields already available there.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrr@{\qquad}lrr@{}}
+\toprule
+Capture & 1 slot & Staged 1 & Capture & DeepNyte & Retimed \\
+\midrule
+Decode word & 1,734 & 615 & Physical file & 1,564 & 252 \\
+Execute input & 1,550 & 908 & Scoreboard & 1,538 & 1,134 \\
+Memory input & 1,553 & 968 & Issue queue & 1,358 & 1,140 \\
+Fault record & 446 & 464 & Rename map/list & 1,329 & 1,112 \\
+Next PC & 1,656 & 991 & Issue grant & 1,239 & 1,094 \\
+\bottomrule
+\end{tabular}
+\caption{Worst register launch to each capture group in ps. These
+are independent mapped ASAP7 TT setup budgets. A row pairs two
+examples for space. Compare within each pair of numeric columns.}
+\label{tab:retimed_budgets}
+\end{table}
+
+\paragraph{Where is the time now?}
+Table~\ref{tab:retimed_budgets} shows that the file has ample margin,
+yet the ROB head still controls queue insertion. Five buffers take
+331\,ps of that 1,140\,ps path, even before wire delay. The scalar
+limit now runs from an operand select to the next PC. Its 991\,ps
+period clears the 1,000\,ps mapped test point by just 9\,ps.
+Neither design meets the 667\,ps goal. To register a redirect we
+would need to cancel another younger instruction. To delay queue
+authorization we would need to prevent a cancelled insertion from
+becoming eligible. Each proposal requires another trace comparison.
+
+\paragraph{What changed for the program?}
+The scalar adds 34 flops and 1.73\% cell area. DeepNyte adds
+447 flops but the simpler write selection helps reduce total mapped
+area by 2.26\%. Both designs match every retirement digest and counter
+of their respective controls across the same 22 images. Estimated
+suite time falls from 572.86 to 327.43\,ms for the scalar and from
+656.97 to 479.04\,ms for DeepNyte.
+
+Why does four-wide Retimed still average only 0.5844 IPC?
+Its ROB blocks dispatch in 39.00\% of cycles and 15.81\% have
+ready instructions competing for one bank. Each of the 15,053,569
+redirects costs ten empty retirement cycles on average. These
+observations overlap. The same compiled programs expose the same
+dependencies after retiming. We have shortened each cycle while
+leaving these lost issue opportunities in place.
