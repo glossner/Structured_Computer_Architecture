@@ -1,4 +1,4 @@
-# Chapter 19 experiment record v1.2.0
+# Chapter 19 experiment record v1.3.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. It leaves the teaching snapshot unchanged.
@@ -16,6 +16,7 @@ The source of each result matters when repeating the experiments.
 | Two-wide control and both QuadReorderNyte configurations | [03392562b76e91dd9e7a100db808c515cab01f3b](https://github.com/Ypologist/KryptoNyte/tree/03392562b76e91dd9e7a100db808c515cab01f3b) | Pending [PR #59](https://github.com/Ypologist/KryptoNyte/pull/59), based on #58 |
 | DeepNyte and matched mapping scripts | [cdb023a582c52edf470fd624a53d2b08c81e7dce](https://github.com/Ypologist/KryptoNyte/tree/cdb023a582c52edf470fd624a53d2b08c81e7dce) | Pending [PR #60](https://github.com/Ypologist/KryptoNyte/pull/60), based on #59 |
 | SpecuNyte issue and recovery controls | [b8abb23f9449ae780e3b95c0ab52769bee63eb6f](https://github.com/Ypologist/KryptoNyte/tree/b8abb23f9449ae780e3b95c0ab52769bee63eb6f) | Pending [PR #61](https://github.com/Ypologist/KryptoNyte/pull/61), based on #60 |
+| ASAP7 mapping and physical design | [b3c8ce52e2dae4f7b61600a40ae6a12a5e11b073](https://github.com/Ypologist/KryptoNyte/tree/b3c8ce52e2dae4f7b61600a40ae6a12a5e11b073/physical_design/asap7) | Pending [PR #62](https://github.com/Ypologist/KryptoNyte/pull/62), based on #61 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -114,8 +115,9 @@ python3 tests/sim/issue_study/report.py
   adds the in-order mapping estimates from Yosys 0.52 and OpenSTA 2.0.17.
   For each design take the geometric mean of the 22 ratios
   `retired / cycles`. Do not divide the totals to reproduce that mean.
-  The combined FIR and dot product is one image. ReorderNyte was not
-  mapped. No post-layout timing data were collected.
+  The combined FIR and dot product is one image. The original Nangate45
+  (45 nm) control mapped the four in-order cores only. The separate
+  ASAP7 study below includes ReorderNyte.
 
 ## Reproduce the speculative window experiments
 
@@ -229,13 +231,56 @@ first run's per-image counters and retirement digests exactly.
 
 Across the 22 images, geometric mean IPC increased by 1.57% with global
 selection alone, 8.70% with execute recovery alone and 10.67% with both.
-The rerouted control paths also affect the period. The default mapping
+The rerouted control paths also affect the period. The default Nangate45 (45 nm) mapping
 gave 2.8379 ns for global selection and 4.7466 ns with both changes.
 The longest path of the latter runs from execute to the operand-read
 stage. With this mapping, the combined design would need a period at or
 below 3.2748 ns to match the baseline's estimated throughput. Both
 mappings favor global selection alone among these four implementations.
 The estimates use the same constraints and include observation pins.
+
+## Reproduce the ASAP7 comparison
+
+The [physical design scripts](https://github.com/Ypologist/KryptoNyte/tree/b3c8ce52e2dae4f7b61600a40ae6a12a5e11b073/physical_design/asap7)
+consume the generated inputs from the exact revisions above. Use the
+book's `RTL/Chisel` project at `3f1a54d34e41f80f613398598d867fb327ad218d`
+for the scalar and adder generators. The same scalar source lock
+applies in this revision. Use the width sources at #56 (unchanged at
+#57), ReorderNyte at #57, the five speculative configurations at
+#58–60 and the three two-wide policy variants at #61. The public
+flow verifies a checksum over the complete set of generated SystemVerilog
+files for each core. Use a separate scratch directory for all outputs.
+
+1. Recreate the TT library with `library.py` and the three public NLDM
+   files from `asap7sc7p5t_28` commit `f970bd3c3292b79ae4d022a3ec80533534614066`.
+   Its SHA-256 is `86f53ce9a8ab73857f4020a5db7dd82694bef2162572c432ecda7c27e22ad0fa`.
+   The historical recipe replay in `replay.sh` reports combinational
+   ABC delays. The earlier driver file, binary and complete endpoint
+   reports could not be recovered. The Chapter 15 adder figures and
+   the scalar stage estimates retain their original values.
+2. Use `study.sh`, `study.sh check` and `report.py` with the LEF and
+   study directory specified in the flow instructions. Yosys 0.52
+   (`fee39a3`) and OpenSTA 3.1.0 were used. The 1,000 ps test clock,
+   50 ps nonclock input transitions, zero I/O delays and 2 fF output
+   loads are in `core.sdc`. Core arrays map to flip-flops and logic.
+   The external scratchpads do not contribute timing arcs or area.
+   The earlier 10 ns, 5 fF Nangate45 results remain 45 nm controls.
+3. Run `route.sh` with the matching public ORFS ASAP7 platform at
+   `df44b09f7fa26c05714b9670d860253315c9145d` and OpenROAD
+   `26Q2-1164-g08f67ee5ec`. Use `physical.py` for the placement,
+   clock-tree, global and available extracted rows. The control plot
+   divides full setup periods in ps by 1,000 to display ns. Use
+   `replay_global.tcl` from the saved clock-tree databases to verify
+   internal hold. A global guide alone does not restore the RC model.
+   Check `verify_route.tcl` output for placement, full connectivity,
+   power-grid and SPEF readback checks before using an extracted row.
+
+Each mapped netlist reproduced byte for byte. The 12 physical comparisons
+also reproduced the global guides and slack pairs. The 22-image IPCs
+come from the same RTL measurements as the preceding sections.
+Multiplying by a reciprocal setup period produces a rate estimate.
+The reported setup and electrical violations preclude a closure claim.
+
 
 ## Recover the cache tables
 
