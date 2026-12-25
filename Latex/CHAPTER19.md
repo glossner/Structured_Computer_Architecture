@@ -1,4 +1,16 @@
-# Chapter 19 experiment record v1.19.0
+# Chapter 19 experiment record v1.20.0
+
+[Can the next block arrive in time?](04_19_4r_blocks.tex) compares Tag,
+Tandem, Scout and Coupled. The [replay guide](chapter19/blocks/README.md)
+links to the proposed hardware at [ecf2cf4](https://github.com/Ypologist/KryptoNyte/tree/ecf2cf4ac25a03a8be4b8de58c9857e595c4dcaf).
+It separates the measured four-bank designs from the idealized
+[replay experiments](chapter19/taxonomy/README.md) and compares
+Flow32 on the 21 common algorithms in its own ISA cohort. The last
+comparison now covers 53 RV32I mappings, 15 Zmmul mappings including
+the historical timeout, and two unmeasured configurations. The
+teaching release pin is unchanged.
+
+## Version 1.19.0
 
 [Physical names in flight](04_19_4o_cadence.tex) keeps the eight-row
 Retimed window fixed and varies physical capacity from 64 to 76.
