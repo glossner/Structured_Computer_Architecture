@@ -1,4 +1,4 @@
-# Chapter 19 experiment record v1.6.0
+# Chapter 19 experiment record v1.6.2
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. It leaves the teaching snapshot unchanged.
@@ -22,6 +22,7 @@ give each change relative to its own baseline.
 | SpecuNyte issue and recovery controls | [b8abb23f9449ae780e3b95c0ab52769bee63eb6f](https://github.com/Ypologist/KryptoNyte/tree/b8abb23f9449ae780e3b95c0ab52769bee63eb6f) | Pending [PR #61](https://github.com/Ypologist/KryptoNyte/pull/61), based on #60 |
 | ASAP7 mapping and physical design | [b3c8ce52e2dae4f7b61600a40ae6a12a5e11b073](https://github.com/Ypologist/KryptoNyte/tree/b3c8ce52e2dae4f7b61600a40ae6a12a5e11b073/physical_design/asap7) | Pending [PR #62](https://github.com/Ypologist/KryptoNyte/pull/62), based on #61 |
 | Balanced recovery, tests and ASAP7 reporting | [0d9c8ed47efcd3dd569a5c15def31fdcacfe028f](https://github.com/Ypologist/KryptoNyte/tree/0d9c8ed47efcd3dd569a5c15def31fdcacfe028f) | Pending [PR #63](https://github.com/Ypologist/KryptoNyte/pull/63), based on #62 |
+| One-step multiply repair | [8d1e55fa3cf297c4468c3dbc4a451aca1eb6d49b](https://github.com/Ypologist/KryptoNyte/tree/8d1e55fa3cf297c4468c3dbc4a451aca1eb6d49b/textbook/rv32i) | Pending [PR #64](https://github.com/Ypologist/KryptoNyte/pull/64), independent of #63 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -362,7 +363,7 @@ The clock is ideal. Nonclock inputs have 50 ps transitions. Both I/O
 delays are zero. Each output has a 2 fF load. The netlist includes
 standard-cell arrays. It excludes external memory and wire RC.
 The 1,000 ps period provides a common reference for setup slack.
-All 25 netlists have negative setup slack at that test point.
+All 26 netlists have negative setup slack at that test point.
 
 The [public STA script](https://github.com/Ypologist/KryptoNyte/blob/0d9c8ed47efcd3dd569a5c15def31fdcacfe028f/physical_design/asap7/mapped.tcl)
 writes two reports on the same constrained netlist.
@@ -407,7 +408,7 @@ distribution before adopting a frequency.
   instead yields `geomean_speedup`, a different statistic.
   `geomean_Minst_s` multiplies geometric mean IPC by that design's
   own MHz. It is a rate estimate and never enters the time calculation.
-* The six Zmmul builds use only `dsp_bench.bin` with `zfe` as reference.
+* The seven Zmmul builds use only `dsp_bench.bin` with `zfe` as reference.
   Each valid run retires 804 instructions and writes 1,809. Both existing
   Zmmul sbt tests default to the split multiplier. Their printed time
   estimates use assumed periods. Explicitly disabling the split in the
@@ -415,8 +416,18 @@ distribution before adopting a frequency.
   second stage on bypass and writeback. The probe `6 * 7 + 1` writes 1
   instead of 43 with both zero and four intervening NOPs. The DSP run
   times out at 500,000 cycles. Its mapped clock is diagnostic only.
-  `replay_scalars.py` requires that exact failure and the ten successful
-  probes on the other builds. Revalidate a corrected revision separately.
+  The proposed repair (`zmulfix`) keeps exactly this image and selects
+  the split result only when that stage exists. Its ordinary ALU result
+  feeds both bypasses and writeback. The launcher checks nine unchanged
+  RTL controls and explicitly requires distinct one-step builds. All
+  twelve probes on the other six designs must return 43.
+* The forwarded repair and the split design each took 999 cycles.
+  The repaired build has 27,479 mapped cells, 1,500 flops and
+  2,958.12 µm² of cell area. The launch at `ex_mem_pc[2]` and capture
+  at `id_ex_rs1Data[2]` give 2,856.0623 ps for both timing boundaries.
+  Its 350.1324 MHz estimate gives 2.8532 µs. The split version needs
+  2.2035 µs. These times use actual cycles and mapped clocks. None of the
+  old stage-budget clocks enter this calculation.
 * The cached and barrel implementations lack matching timing and workload
   evidence. Their rows have no performance values. Cache-event models,
   alternate register-file estimates and hypothetical stage counts do not
@@ -443,6 +454,29 @@ minus 100. Rate uses geometric mean IPC times internal MHz. For
 For `quad32` to `deep` the estimated mean rate rises 61.25% and
 estimated suite time falls 38.17% (1.6175× speedup).
 The two statistics give different weights to the long images.
+
+### Check the proposed one-step repair
+
+Use a second KryptoNyte checkout (`FIX`) at the #64 source commit
+listed above. Run `sbt test` and `sbt 'runMain generators.GenerateRiscvCores'`
+in its `textbook/rv32i` directory. The final review commit
+[`c915167b41ba`](https://github.com/Ypologist/KryptoNyte/tree/c915167b41bafe8353e1a0c8673c0e28e62721ae/textbook/rv32i)
+adds signed and low-word wrap checks with identical processor sources.
+The book snapshot stays at its released version. Any future refresh must
+be reviewed against a tagged release. When refreshing, pass
+`enablePipelinedMul = false` explicitly for the one-step benchmark
+and conformance cases. Do not infer hardware from the benchmark title.
+
+A temporary integration build used the book's conformance driver with
+the repaired source and both forwarding settings. Spike 1.1.1-dev
+provided the references for MUL, MULH, MULHSU and MULHU. The four
+signatures contain 616, 616, 680 and 754 words. The 38 RV32I and four
+multiply signatures and the sequence of retired PCs and instructions
+also matched in Verilator with forwarding. The public tests came from
+riscv-arch-test `9bceaf5c02fa1131625bc6228b834e9e884c5801`. Compile
+with `-mno-relax` to avoid compressed alignment padding. Reassembly
+changed trailing padding in 33 binaries. Both sets passed. This
+coverage excludes the separate privileged trap tests.
 
 ### Recreate the portable record
 
@@ -472,7 +506,8 @@ cp "$here/GenerateNoForward.scala" "$project/generators/"
   sbt 'runMain generators.GenerateRiscvCores' 'runMain generators.GenerateNoForward' \
       'testOnly scabook.riscv.RiscvBenchmarkSpec -- -z "Zmmul"'
 )
-python3 -B "$here/replay_scalars.py" --synth "$project/synth" --code "$K" \
+fixed="$FIX/textbook/rv32i/synth"
+python3 -B "$here/replay_scalars.py" --synth "$project/synth" --repaired-synth "$fixed" --code "$K" \
   --study "$STUDY" --images "$project/src/test/resources/benchmark" \
   --out "$WORK/scalars" --jobs 6
 ```
@@ -481,7 +516,7 @@ The replay adapts the public Verilator Gshare driver in scratch. A
 fetch/execute model has no stall or flush pins, so the passive cache
 monitor sees every fetch. Cycle budget expiry returns 124 to distinguish
 the known failure from a crash. All runs check the binary SHA-256 before
-simulation. Map the six hardware-multiply designs with the same scripts
+simulation. Map the seven hardware-multiply designs with the same scripts
 and constraints as the RV32I set.
 
 ```sh
@@ -500,6 +535,8 @@ do
   "$pd/map.sh" "$name" "$top" "$project/synth/zmmul_$suffix"
   "$pd/sta.sh" "$ASAP7_OUT/$name"
 done
+"$pd/map.sh" zmulfix RiscvPipelined "$fixed/zmmul_pipelined"
+"$pd/sta.sh" "$ASAP7_OUT/zmulfix"
 python3 -B "$here/collect.py" --code "$K" --study "$STUDY" \
   --scalars "$WORK/scalars" --mapped "$MAPPED" --zmap "$ASAP7_OUT" \
   --liberty "$ASAP7_LIB" --lef "$LEF" --out "$WORK/records.json"
@@ -509,9 +546,9 @@ cmp "$WORK/records.json" "$here/records.json"
 The collector verifies port constraints, timing units, mapped netlist
 hashes, cell areas and path classes. It checks the scalar elaborations
 against their simulated RTL fingerprints, and the 19 RV32I mappings
-against the public revision manifest. The six additional netlists and
+against the public revision manifest. The seven additional netlists and
 their setup and hold reports also reproduced on a second mapping.
-We repeated static timing analysis on all 25 unchanged mapped netlists
+We repeated static timing analysis on the 25 original mapped netlists
 in fresh directories with the same OpenSTA script. Both setup reports
 and the hold reports matched the originals byte for byte. To repeat
 this analysis without remapping, use a new empty `REPLAY` directory.

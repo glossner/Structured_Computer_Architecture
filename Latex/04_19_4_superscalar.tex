@@ -163,9 +163,10 @@ DeepNyte and mapping scripts & Pending PR \#60 & \texttt{cdb023a582c5} \\
 SpecuNyte issue and recovery & Pending PR \#61 & \texttt{b8abb23f9449} \\
 ASAP7 mapping and routing & Pending PR \#62 & \texttt{b3c8ce52e2da} \\
 Balanced recovery & Pending PR \#63 & \texttt{0d9c8ed47efc} \\
+One-step multiply repair & Pending PR \#64 & \texttt{8d1e55fa3cf2} \\
 \bottomrule
 \end{tabular}
-\caption{KryptoNyte sources for Chapter 19, data revision 1.6.0.
+\caption{KryptoNyte sources for Chapter 19, data revision 1.6.2.
 The combined run includes the width experiment.}\label{tab:issue_sources}
 \end{table}
 
@@ -509,8 +510,9 @@ program and examined how to compare them.
     to a dependent integer add without inserting a stall.
     \item On the hardware multiply image, the split multiplier with
     forwarding took 999 cycles and the Gshare variant took 847.
-    Section~\ref{sec:cpu_cumulative} separates these results from
-    the four-stage one-step multiplier that failed validation.
+    The repaired one-step design also took 999 cycles. Its longer
+    mapped period changes the comparison in
+    Section~\ref{sec:cpu_cumulative}.
     \item Control hazards in the 4-stage pipeline were reduced through Static BTFN (Backward Taken, Forward Not-Taken) and Dynamic Gshare branch prediction. In the baseline pipeline, not-taken branches execute with 0 bubbles, but taken branches incur an unavoidable 2-cycle penalty (2 bubbles) due to EX-stage resolution, imposing an artificial CPI floor of $\sim 1.25\text{--}1.35$ on loop-intensive workloads.
     \item Static BTFN with a 32-entry Branch Target Buffer (BTB) in the IF stage predicts backward branches ($\text{Target} < \text{PC}$) and unconditional jumps (\texttt{JAL}) taken, eliminating bubbles on tight loops (0 bubbles). Dynamic Gshare combines an 8-bit Global History Register (GHR) XORed with branch PC to index a 256-entry Pattern History Table (PHT) of 2-bit saturating counters, adapting dynamically to correlated branches and loop exits.
     \item A short path through a standalone predictor leaves open

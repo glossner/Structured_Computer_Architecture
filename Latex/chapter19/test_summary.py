@@ -67,6 +67,19 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(case["time_us"], "")
         self.assertEqual(case["normalized_time"], "")
 
+    def test_repaired_one_step_uses_its_own_timing_and_measured_cycles(self):
+        cases, _ = self.compute()
+        dsp = {r["processor"]: r for r in cases if r["suite"] == "zmmul"}
+        fixed = dsp["zmulfix"]
+        self.assertEqual(fixed["status"], "completed")
+        self.assertEqual((int(fixed["cycles"]), int(fixed["retired"])), (999, 804))
+        self.assertEqual(fixed["image_sha256"], dsp["zmul"]["image_sha256"])
+        self.assertEqual(fixed["cycles"], dsp["zpipe"]["cycles"])
+        self.assertNotEqual(fixed["mapped_r2r_period_ps"], dsp["zpipe"]["mapped_r2r_period_ps"])
+        self.assertEqual(D(fixed["time_us"]), D(999) * D("2856.0623") / 10**6)
+        self.assertNotEqual(RECORDS["designs"]["zmul"]["rtl_sha256"],
+                            RECORDS["designs"]["zmulfix"]["rtl_sha256"])
+
     def test_extra_measured_profile_uses_the_same_reference(self):
         # A copy of the reference tests extension without inventing a clock.
         profiles, records = deepcopy(PROFILES), deepcopy(RECORDS)
