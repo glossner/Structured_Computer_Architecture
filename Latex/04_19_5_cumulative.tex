@@ -296,6 +296,54 @@ are outside this five-program sum. The final table returns to the
 original 22 RV32I images.
 
 \clearpage
+\subsection{One pass through the 22 Zmmul load/store programs}
+\label{sec:cumulative_lsu}
+
+Each row includes short CoreMark, Dhrystone, 19 Embench programs
+and the long FIR once. O1 retires 142,662,227 instructions and O3
+138,590,048. Every design is four-wide with a 32-entry ROB and
+ten stages through completion plus commit. Local C has 64 physical
+names. Flow32 and the three corrected load/store designs have 80
+and permit successive full-row retirements. All have four
+four-stage product lanes and one data port.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}llrrrrrrrr@{}}
+\toprule
+ & Core & Clocks & IPC & GM & Reg. & All & ms & Rel. & $S$\\
+\midrule
+\LsuTotals
+\bottomrule
+\end{tabular}
+\end{center}
+
+IPC divides total retirements by total clocks. GM is the geometric
+mean of the 22 program IPCs. Reg.\ and All give mapped ASAP7 RVT
+TT MHz at the register and all-path boundaries, respectively.
+Time uses total clocks times the unrounded register period.
+Relative time and speedup compare with Flow32 at the same
+optimization level. The cell mapping excludes external memory
+delay, routing and clock distribution.
+
+Paced finishes sooner than Flow32 on 16 of 22 programs at O1
+and 15 at O3. The aggregate savings are 6.64\% and 5.46\%.
+Even at the all-path boundary the times fall from 215.06 to
+208.78\,ms and from 212.58 to 209.00\,ms. The mapped cell
+area rises by 0.88\%. Rapid and Swift save cycles but lose
+time on both batches.
+
+\RVWorked{Paced B took only 196.87\,ms on O1 and
+197.07\,ms on O3. Why keep the slower revision?}
+{Paced B could suppress a required read after a matching store.
+The corrected implementation passes the read-fault test in
+Section~\ref{sec:deep_lsu_alias}. It executes the same number
+of clocks on these private RAM inputs, but the limiting register
+period rises from 684.4733 to 693.3984\,ps. For example,
+$287{,}628{,}213\times693.3984$\,ps gives 199.44\,ms.
+The benchmark cannot establish correct device behavior.}
+
+\clearpage
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 
