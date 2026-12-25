@@ -12,6 +12,7 @@ p.add_argument("repo", type=Path)
 p.add_argument("library", type=Path)
 p.add_argument("mapped", type=Path)
 p.add_argument("output", type=Path)
+p.add_argument("--cores", nargs="+", default=("rapid","swift","rapidb","swiftb","swiftc","paced","pacedb","rapids","swifts","paceds"))
 args = p.parse_args()
 sys.path.insert(0, str(args.repo / "physical_design/asap7"))
 import report
@@ -33,7 +34,7 @@ def budget(directory):
 
 areas = report.areas(args.library, None)
 rows = []
-for name in ("rapid","swift","rapidb","swiftb","swiftc","paced","pacedb","rapids","swifts","paceds"):
+for name in args.cores:
     directory = args.mapped / name
     item = report.row(directory, areas, {})
     for filename, field in (("rtl.sha256","rtl_manifest_sha256"), ("netlist.v","netlist_sha256")):

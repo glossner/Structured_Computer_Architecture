@@ -10,6 +10,11 @@ for core in "$@"; do
   obj="$SIM/build/$core"_obj
   if [[ $core == tag && ${TAG_ZMMUL:-0} == 1 ]]; then obj="$SIM/build/tagz_obj"; fi
   flags=(-DISSUE_WIDTH=4 -DSPECULATIVE -DREGISTERED_RECOVERY)
+  if [[ $core == pstack || $core == pahead || $core == ptag || $core == plink || $core == pqueue || $core == pslice || $core == pburst || $core == pfinish || $core == ptwin ]]; then
+    flags+=(-DD7_LSU -DD7_BTB -DD7_RAS -DD7_STACK_ONLY)
+    if [[ $core != pstack ]]; then flags+=(-DD7_AHEAD); fi
+  fi
+  if [[ $core == pslice || $core == pburst || $core == pfinish || $core == ptwin ]]; then flags+=(-DD7_TWO_LOADS); fi
   if [[ $core == rapid || $core == swift || $core == paced ]]; then flags+=(-DD7_LSU); fi
   if [[ $core == tag || $core == scout ]]; then flags+=(-DD7_BTB -DD7_RAS -DD7_STACK_ONLY -DD7_AHEAD); fi
   if [[ $core == scout ]]; then flags+=(-DD7_PROBE -DD7_BLOCKS); fi
