@@ -1,4 +1,17 @@
-# Chapter 19 experiment record v1.27.0
+# Chapter 19 experiment record v1.28.0
+
+[Where did the four-wide filter go?](04_19_4y_carry.tex) combines
+the 64-entry Flow64 window with Pfinish. It follows one grant
+bubble through four implementations. Pulse64 retires 7,168
+interleaved instructions in 1,861 clocks and finishes the compiled
+filter calls in an estimated 6.937 and 6.721 microseconds. Flow64
+still wins elapsed time on the register-only schedule. The later
+100-iteration CoreMark check holds Pulse64 fixed. See the
+[engineering record and data](chapter19/carry64/README.md) and
+[separate cumulative panel](04_19_5_cumulative.tex).
+The original comparisons and teaching release pin are unchanged.
+
+## v1.27.0
 
 [Can we keep the gains from both pipelines?](04_19_4x_ports.tex)
 recombines return prediction and forwarding with the corrected

@@ -1,0 +1,333 @@
+% Chapter 19 experiment record v1.28.0
+\input{chapter19/carry64/panels}
+\begingroup\normalfont\raggedbottom
+\clearpage
+\section{Where did the four-wide filter go?}
+\label{sec:carry_filter}
+\index{DeepNyte!combining the 64-entry window with the load pipelines}
+\index{finite impulse response!instruction scheduling}
+
+\subsection{Read the configuration before reading the IPC}
+
+On the same interleaved filter, Flow64 retired 7,168 instructions
+in 2,053 clocks. Pfinish needed 2,818. Did a better load pipeline
+hurt an arithmetic schedule with no loads?
+
+Trace the constructors in \texttt{GenerateDeep.scala}. Paced
+inherited Flow32's eight rows. Pfinish kept them through the
+experiments of Section~\ref{sec:deep_ports}. Flow64 already had
+sixteen. A comparison of those two machines changes both window
+capacity and the paths that let a consumer use a result. Carry64
+changes only the window setting on Pfinish. It also increases the
+structures whose size comes from that setting.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lclll@{}}
+\toprule
+Setting & ROB/PRF & Return, steer & ALU gap & Memory\\
+\midrule
+Flow32 & 32/80 & --- & 4 & Head\\
+Flow64, Pair64 & 64/112 & --- & 4 & Head\\
+Paced & 32/80 & --- & 4 & 1 read\\
+Pstack & 32/80 & RAS & 4 & 1 read\\
+Pahead & 32/80 & RAS, WB & 4 & 1 read\\
+Ptag, Plink & 32/80 & RAS, WB & 2, 1 & 1 read\\
+Pqueue, Ptwin & 32/80 & RAS, WB & 2 & SQ8, 1 then 2\\
+Pslice & 32/80 & RAS, WB & 2 & SQ8, 2 reads\\
+Pburst, Pfinish & 32/80 & RAS, WB & 1 & SQ8, 2 reads\\
+All four new trials & 64/112 & RAS, WB & 1 & SQ8, 2 reads\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The gap is the interval between grants of dependent integer adds.
+All these settings use four independent four-stage product lanes,
+streaming retirement and full-row turnover. A product reserves
+its writeback slot. Its bypass supports a five-clock dependent
+grant interval. Each new trial keeps the short integer bypass,
+Tag's parallel comparisons, the 64 direction counters, direct
+targets and eight return addresses. Ahead prepares a corrected
+fetch at writeback. Commit confirms the surviving prefix.
+
+The separate indirect BTB increased estimated time on the
+earlier RV32I batch (Section~\ref{sec:deep_ports}). Ahead uses
+the return stack alone for indirect prediction. Pair64 finds
+no partners on either register FIR schedule. Its paired result
+path remains a separate control.
+
+\RVWorked{Why keep 112 physical names when only 64 instructions
+fit in the ROB?}
+{The map can hold 32 architectural values. Up to 64 writers
+can keep replacements live. Four more groups of four cover
+reserved names and delayed releases. That gives $32+64+16=112$.
+The capacity test holds one load and 63 dependent writers.
+Neither a larger free list nor a wider tag by itself adds a ROB row.}
+
+\clearpage
+\subsection{Count the clocks with an empty retirement group}
+
+The same four taps, input sequence and 1,024 outputs appear in
+two straight-line schedules. Sliding forms one sum at a time.
+Interleaving keeps four adjacent outputs in distinct accumulators.
+Both schedules contain 4,096 products and 3,072 adds. Each time
+span below includes the clocks of the first and last kernel
+retirements. The independent MUL column counts clocks for 4,096
+instructions. Times use the internal mapped periods in
+Section~\ref{sec:carry_paths}.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & MUL & \multicolumn{3}{c}{Interleaved} & \multicolumn{3}{c}{Sliding}\\
+Setting & Clocks & Clocks & IPC & $\mu$s & Clocks & IPC & $\mu$s\\
+\midrule
+\CarryRegisters
+\bottomrule
+\end{tabular}
+\end{center}
+
+Every interleaved run retired exactly 1,792 groups of four and
+no partial groups inside the interval. Everything above 1,792
+is a clock with zero retirements. Flow64 lost 261 such clocks,
+Pfinish 1,026 and Carry64 only 69. Pfinish blocked allocation
+for lack of a ROB row on 1,021 clocks in that interval. Carry64
+did so on 63. Neither exhausted the free list. A blocked allocation
+and a missed retirement can occur together or on different
+clocks. Adding these counters would count some delays twice.
+
+\RVWorked{How close is Pulse64 to four? Is it completing nearly
+four filter outputs per clock?}
+{It retires $7{,}168/1{,}861=3.852$ instructions per clock,
+or $96.3\%$ of four. Useful work is $1{,}024/1{,}861=0.550$
+outputs per clock. The four-way retirement limit alone bounds
+this schedule at $4/7=0.571$ outputs per clock. The full program
+retires 7,187 instructions in 1,880 clocks, including setup and exit.}
+
+\clearpage
+\subsection{A short result can arrive before the consumer is waiting}
+\label{sec:carry_wakeup}
+
+A ready bit normally comes from sampling a source in an occupied
+issue row. Consider the independent MUL test. The setup packet
+writes the two source registers. All four multiply lanes can use
+the short result announcement on clock 7. A second consumer row
+enters on that very edge. The old occupant could not have recorded
+readiness for these new sources.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrrl@{}}
+\toprule
+Clock & 6 & 7 & 8 & 9 & 10 & 11 & Longest run of four\\
+\midrule
+Carry64 & 0 & 4 & 0 & 4 & 4 & 4 & 1,023 clocks\\
+Launch64 & 0 & 4 & 4 & 4 & 4 & 4 & 1,024 clocks\\
+Pulse64 & 0 & 4 & 4 & 0 & 4 & 4 & 1,022 clocks\\
+Surge64 & 0 & 4 & 4 & 4 & 4 & 4 & 1,024 clocks\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Entries count actual product grants. At clock 6 the setup uses
+the integer lanes. Launch64 samples the readiness of every
+incoming operand. Pulse64 keeps only a matching short broadcast
+on insertion. Its following row misses that broadcast one edge
+later. Surge64 also checks the ordinary scoreboard for an incoming
+product. It fills the gap without advancing every incoming load.
+
+\smallskip
+\noindent\textbf{What moves across a boundary?}
+In Carry64 a producer's read-stage valid and operation class
+feed the consumer tag comparisons and oldest-ready selection.
+Pulse64 records the qualified destination with the producer
+when it enters the issue bank. Grant selects that name for a
+registered broadcast. Zero means no short writer. A check in
+register read compares the broadcast with the actual producer.
+The consumer must still be pending. Cleanup cancels the promise.
+The existing bypass carries the value. Loads, store fragments
+and long products cannot announce short results.
+
+\RVWorked{Should we pick Surge64 because it sustains four MULs
+for the entire stream?}
+{Pulse64 takes one more clock on independent MUL. In the filter,
+Surge64 starts the first product group one clock earlier and
+changes the subsequent grant order. Its interleaved retirement
+interval contains 147 empty clocks versus 69. Both still retire
+1,792 full groups. Pulse64 saves 78 clocks on that kernel.}
+
+\clearpage
+\subsection{Repeat the experiment with loads and stores}
+
+Use the original Clang 21.1.8 RV32I plus Zmmul binaries at
+\texttt{-O1} and \texttt{-O3}. The C function uses run-time
+coefficients. Verify every output and the complete architectural
+stream before reading the call interval. Count clocks after the
+start marker through the end marker. The two calls retire 9,999
+and 9,871 instructions, respectively, including 4,096 hardware
+multiplies in each. Unlike the register schedules, they also
+move data and execute loop control.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{O1 call} & \multicolumn{3}{c}{O3 call}\\
+Setting & Clocks & IPC & $\mu$s & Clocks & IPC & $\mu$s\\
+\midrule
+\CarryCalls
+\bottomrule
+\end{tabular}
+\end{center}
+
+Pulse64 was selected on these filter results before measuring
+CoreMark. It has the shortest compiled call time here in both
+builds. For a job that includes startup and checking, the original
+O1 and O3 programs retire 32,575 and 32,447 instructions. Pulse64
+runs them in 17,752 and 17,553 clocks. The two whole-program
+estimates are 19.280 and 19.064\,$\mu$s.
+
+\RVWorked{How large is the O3 improvement?}
+{State the reference. Against Flow64, $18.525/6.721=2.76$.
+Against the fast O3 call on Ptwin, $7.257/6.721=1.08$.
+Against Pfinish, $9.204/6.721=1.37$. All three ratios use
+the same C image and outputs. None measures a whole-suite speedup.}
+
+\clearpage
+\subsection{When two ports are busy}
+
+The following counts cover early attempts in the call interval.
+Each attempt is either unproven (U), displaced on port zero by
+an ordered read (R) or write (W), or successful (OK). Last counts
+binding reads separately. Speculative attempts can disappear on a
+redirect. Their sum need not equal the retired load count.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Setting & Build & Attempts & U & R & W & OK & Last\\
+\midrule
+\CarryMemory
+\bottomrule
+\end{tabular}
+\end{center}
+
+Launch64 at O3 often presents an address before the older stores
+can be ruled out. It has 447 unproven attempts against Carry64's
+43. The O1 comparison teaches a second lesson. From Carry64 to
+Pulse64 unproven attempts increase by 63, yet 126 fewer attempts
+lose the port to an ordered write. The net gain is 63 early successes.
+
+\smallskip
+\noindent\textbf{One pair from the mixed test.}
+At clock 139 in \texttt{cumulative.S}, Pulse64 grants loads at
+\texttt{80000300} and \texttt{80000304}. At 142 the older store
+at \texttt{80000220} uses port zero. Port one successfully reads
+the second word. The first load retries in order at 158. The
+second retires at 160. An initial checker assumed that both loads
+always succeeded three clocks after grant. The larger window
+exposed the older store still in flight.
+
+Keep that program and check each refusal and ordered retry at
+zero wait. In a second test, 128 extra no-ops separate the store
+from the bandwidth probe. Each of two 128-load regions gives
+64 consecutive pairs, with both responses checked on their own
+ports. Two issue banks sharing a single port take 128 grant clocks.
+Separate Spike checks exercise waits of 0, 6 and 19 clocks.
+
+\RVWorked{Could we let the second load retire at 142?}
+{No. Its value can be ready, but the first load has yet to
+complete. If that older access faults, the younger load must
+leave no architectural result. Only the ordered access can
+take a fault or change external state.}
+
+\clearpage
+\subsection{Did the critical path move?}
+\label{sec:carry_paths}
+
+The common mapped ASAP7 RVT TT setup uses 0.70\,V, $25^\circ$C,
+2\,fF outputs and the same 1,000\,ps test constraint. Reg.\ is
+register-to-register and All includes interfaces. The core contains
+the PRF and store queue. External RAM, clock trees and routed wires
+are outside this boundary. The dual-read design needs an actual
+second read path in that RAM. These estimates establish no routed
+clock guarantee.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Setting & Cells & Flops & $\mu$m$^2$ & Reg.\ ps & All ps\\
+\midrule
+\CarryClocks
+\bottomrule
+\end{tabular}
+\end{center}
+
+Carry64's longest internal path starts at the read-valid bit
+of bank 3 and ends at the next selected destination. Its budget
+is $42.7842+1124.5663+7.0968$\,ps for clock-to-Q, combinational
+delay and setup. The critical path on Pulse64 now goes from the
+registered store address to the busy table. Its corresponding terms are
+$43.6522+1022.3552+20.0682$\,ps. The source-tag to issue-count
+output sets the slightly longer interface estimate.
+The change costs 604 mapped flops. No extra pipeline stage is needed.
+
+\RVWorked{Pulse64 beats Flow64 on interleaved IPC. Which one
+finishes this register-only kernel first?}
+{Flow64 takes $2{,}053\times760.3494$\,ps or
+1.561\,$\mu$s. Pulse64 takes $1{,}861\times1086.0756$\,ps
+or 2.021\,$\mu$s. It would need a period below
+$1{,}560{,}997.3/1{,}861=838.795$\,ps to win here. The C
+filter reverses the decision because it can use the extra read path.}
+\clearpage
+\subsection{Hold the machine fixed and change the workload}
+\label{sec:carry_timer}
+
+Run the same two GU images for 100 iterations with GCC 14.2,
+\texttt{-O3 -funroll-loops}, RV32I plus Zmmul. The timer starts
+with the first instruction after the start call returns and
+includes the call to stop it. Count the two boundary clocks but
+only the timed retirement slots. The performance interval retires
+27,853,338 instructions and validation retires 27,880,413.
+The complete programs retire 27,865,900 and 27,893,064.
+The two final CRCs are \texttt{988c} and \texttt{844d} in hex.
+Both complete streams match the Spike reference. All five
+CRCs per input agree with the native runs, which are shorter
+than the ten seconds required for a CoreMark score. Here we
+measure architectural IPC in RTL.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{CoreMark timer} & \multicolumn{2}{c}{Whole program}\\
+Input & Setting & Clocks & IPC & ms & Clocks & ms\\
+\midrule
+\CarryTimer
+\bottomrule
+\end{tabular}
+\end{center}
+
+The performance timer on Pulse64 has 8,141,324 clocks with no
+grants and 13,215,228 with no retirements. Only 2,525,445 clocks
+retire four. The ROB blocks allocation on 6,655,784 clocks.
+There are no free-name stalls. These are overlapping observations.
+The whole performance run uses 137,353 return-stack hits, reuses
+413,823 early targets and completes two physical reads together
+805,457 times. The faster mechanisms all operate in this run.
+
+\RVWorked{If Pulse64 saves 1,240,482 timed clocks over Pfinish,
+has it passed Ptag or reached two IPC?}
+{It saves about $4.2\%$ of Pfinish's estimated time.
+Ptag's shorter clock still gives 30.377\,ms against
+30.500\,ms. Two IPC would require at most 13,926,669 timed
+clocks for this same instruction count. No instruction count
+from the filter can establish that result on CoreMark.}
+
+The implementation\footnote{\url{https://github.com/Ypologist/KryptoNyte/pull/103}}
+and \texttt{chapter19/carry64/README.md} identify the checked
+revisions, matching inputs, failed trials and measurement scripts.
+See Section~\ref{sec:cumulative_carry} for the filter comparison.
+\endgroup
