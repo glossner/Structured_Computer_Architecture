@@ -15,6 +15,11 @@ for core in "$@"; do
     if [[ $core != pstack ]]; then flags+=(-DD7_AHEAD); fi
   fi
   if [[ $core == pslice || $core == pburst || $core == pfinish || $core == ptwin ]]; then flags+=(-DD7_TWO_LOADS); fi
+  case "$core" in
+    carry64|launch64|pulse64|surge64)
+      flags+=(-DD7_LSU -DD7_BTB -DD7_RAS -DD7_STACK_ONLY -DD7_AHEAD -DD7_TWO_LOADS -DD7_ROB_ROWS=16)
+      ;;
+  esac
   if [[ $core == rapid || $core == swift || $core == paced ]]; then flags+=(-DD7_LSU); fi
   if [[ $core == tag || $core == scout ]]; then flags+=(-DD7_BTB -DD7_RAS -DD7_STACK_ONLY -DD7_AHEAD); fi
   if [[ $core == scout ]]; then flags+=(-DD7_PROBE -DD7_BLOCKS); fi
