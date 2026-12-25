@@ -1,4 +1,14 @@
-# Chapter 19 experiment record v1.22.0
+# Chapter 19 experiment record v1.23.0
+
+[Can DeepNyte reach 2.4 IPC on CoreMark?](04_19_4t_coremark.tex)
+compares seven 100-iteration builds on Tag and Flow32 plus a matched
+Scout run. The [replay guide](chapter19/coremark/README.md) gives the
+source revision, flags, CRC and retirement checks, model assumptions,
+and instructions for regenerating every table. This is a separate
+processor experiment. It leaves the previous compiler trials, the
+cumulative comparison and the released teaching snapshot intact.
+
+## Version 1.22.0
 
 [Whose IPC is the average?](04_19_4s_weighting.tex) follows the
 block-supply experiments. It separates the original 22 images, 21
