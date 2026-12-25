@@ -20,6 +20,7 @@ import weighting_tables
 import coremark_tables
 import scalar_zmmul_tables
 import fp_tables
+import lsu_tables
 import taxonomy_tables
 import smt_tables
 from statistics import geometric_mean
@@ -326,6 +327,7 @@ def main():
     outputs["coremark/panels.tex"] = coremark_tables.render(coremark_tables.read())
     outputs.update(scalar_zmmul_tables.render(scalar_zmmul_tables.read(), timing_rows(records), csv_text))
     outputs.update(fp_tables.render(fp_tables.read(), csv_text))
+    outputs.update(lsu_tables.render(lsu_tables.read(), csv_text))
     outputs.update(taxonomy_tables.render(records, taxonomy_tables.read()))
     for name, text in outputs.items():
         path = HERE / name
