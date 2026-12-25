@@ -1,0 +1,288 @@
+\section{Why does a two-wide machine leave an issue port idle?}
+\label{sec:issue_recovery}
+\index{issue queue}\index{branch recovery}
+
+Two instructions are ready. The processor has two idle integer units.
+Can it start both instructions? On SpecuNyte the answer depends on
+where the instructions entered the window. If both arrived in lane
+zero of different packets, only one selector can see them. The other
+selector searches an empty bank.
+
+There is a second way to lose cycles. A branch can already have its
+answer while an older load waits for memory. Waiting to change the
+fetch PC until the branch retires postpones the first useful fetch
+on the corrected path. How much does each restriction cost?
+
+\subsection{Change one decision at a time}
+
+Start with the \texttt{specu} row of Table~\ref{tab:window_configs}.
+Keep two lanes, two integer units, 16 ROB entries in eight rows, 48
+physical registers, the same 64 prediction counters and the single
+ordered data port. Use the same eight stages and separate in-order
+commit throughout. Try each change alone and then both together.
+
+\begin{description}
+\item[\texttt{unified}] Form a single list of eligible slots from the
+two banks. Start at the head of the circular ROB and visit each row in
+lane order. Choose the oldest ready operation, remove it from the list,
+then choose again. Either unit can read either bank. Carry the original
+row and lane with the operation so that both results can return to the
+same bank in different rows.
+\item[\texttt{early}] Keep the banked selectors. On a misprediction,
+change the fetch PC at execute and discard only the work younger than
+the branch. The branch still retires in program order.
+\item[\texttt{combined}] Use global selection and correct the path at
+execute. This fourth case lets us measure the value of each change in
+the presence of the other.
+\end{description}
+
+Watch the delayed load in the \texttt{control} program. Two of its
+consumers, at hexadecimal offsets \texttt{20} and \texttt{28} from
+\texttt{0x80000000}, are an exclusive OR and an OR. Both entered in
+lane zero. With \texttt{early} they issue in cycles 25 and 26. With
+\texttt{combined} they both issue in cycle 25. The OR has gained one
+cycle. Its consumer must still wait for its result.
+
+\subsection{How much state must a redirect preserve?}
+
+Suppose a branch in lane zero was predicted to fall through. Lane one
+renames a write to \texttt{x5} from $p_{33}$ to $p_{34}$. If the branch
+is taken, the next reader of \texttt{x5} must see $p_{33}$. That name
+might belong to a writer still waiting to retire. Copying the committed
+map could return an even older value.
+
+At dispatch we save the speculative map \emph{after} the packet has
+been renamed. A branch in lane one can use the whole checkpoint. For
+a branch in lane zero we first undo the second lane's destination,
+restoring $p_{33}$ in this example. We also recover the tag of the
+nearest preceding store. Older operations can finish while the front
+end restarts. Only the head may write the scratchpad.
+
+What if an older instruction has retired since the checkpoint? Its
+old name may have become free. Build the set of occupied names from
+the committed map after this cycle's retirement and the destinations
+of \emph{all} surviving uncommitted writers. Two outstanding writes to
+\texttt{x5} can own two different names even though only one appears
+in the speculative map. The complement gives the new free list.
+
+If two branches discover mistakes together, the older branch wins.
+If a younger branch resolves first, an older branch may still discard
+it and its target instructions later. A known older fault blocks a
+younger correction. A fault at the head takes priority even on the
+cycle of a proposed redirect. Only retiring branches train the predictor.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.80cm,y=0.78cm,font=\small]
+\foreach \x in {0,...,11} {
+  \draw[black!18] (\x,0.15) -- (\x,2.45);
+  \node[below] at (\x,0.15) {\the\numexpr71+\x\relax};
+}
+\foreach \y/\name/\last in {1.85/unified/11,0.75/combined/9} {
+  \node[left] at (-0.52,\y) {\texttt{\name}};
+  \draw[fill=orange!25,draw=orange!55!black]
+     (2.5,\y-0.28) rectangle (\last-0.5,\y+0.28);
+  \fill[blue!70!black] (2,\y) circle (0.115);
+  \fill[blue!70!black] (\last,\y) circle (0.115);
+}
+\draw[->,thick] (2,2.6) -- (2,2.03);
+\draw[->,thick] (0,1.5) -- (0,0.91);
+\node at (6.5,1.85) {8 empty cycles};
+\node at (5.5,0.75) {6 empty cycles};
+\node[below] at (5.5,-0.49) {Simulation cycle};
+\end{tikzpicture}
+\caption{Both machines use global selection. The arrows mark the
+redirect of the branch at \texttt{58} in cycle 73 on \texttt{unified}
+and 71 on \texttt{combined}. The dots mark its retirement and the next
+retirement, when \texttt{64} and \texttt{68} commit together.}
+\label{fig:control_gap}
+\end{figure}
+
+In Figure~\ref{fig:control_gap} the branch retires in cycle 73 on both
+machines. The correction in cycle 71 recovers two cycles of useful
+fetch time. The next retirement moves from cycle 82 to 80. Count the
+empty cycles strictly \emph{between retirements} to compare the two
+designs. Starting the second count at cycle 71 would hide the gain.
+
+\subsection{Which change helped more?}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Image & \texttt{specu} & \texttt{unified} & \texttt{early} & \texttt{combined} \\
+\midrule
+Dhrystone & 23,093 & 23,070 & 22,386 & 22,363 \\
+CoreMark & 1,361,685 & 1,343,559 & 1,216,525 & 1,193,747 \\
+FIR + dot & 7,872 & 7,780 & 7,407 & 7,293 \\
+\midrule
+aha-mont64 & 14,776,634 & 14,462,347 & 13,854,572 & 13,438,459 \\
+crc32 & 13,137,991 & 12,962,887 & 12,083,894 & 11,908,791 \\
+cubic & 57,254,604 & 55,962,298 & 50,342,515 & 49,048,085 \\
+edn & 79,132,248 & 76,666,755 & 74,259,469 & 71,865,609 \\
+huffbench & 5,288,480 & 5,190,018 & 5,022,033 & 4,922,652 \\
+matmult-int & 63,367,501 & 61,810,410 & 57,072,514 & 55,584,787 \\
+minver & 24,482,706 & 23,969,486 & 21,579,188 & 21,209,945 \\
+nbody & 51,287,553 & 49,912,993 & 45,982,820 & 44,575,876 \\
+nettle-aes & 3,189,167 & 3,178,737 & 3,153,619 & 3,142,004 \\
+nettle-sha256 & 5,829,054 & 5,756,225 & 5,757,585 & 5,683,801 \\
+nsichneu & 6,105,109 & 6,105,109 & 5,801,930 & 5,801,929 \\
+picojpeg & 8,083,725 & 8,042,975 & 7,828,030 & 7,789,055 \\
+qrduino & 12,779,534 & 12,560,952 & 11,713,383 & 11,505,890 \\
+sglib-combined & 5,979,292 & 5,961,959 & 5,474,128 & 5,445,651 \\
+slre & 4,707,085 & 4,713,523 & 4,248,622 & 4,244,737 \\
+st & 33,736,279 & 32,979,305 & 30,143,126 & 29,328,742 \\
+statemate & 2,243,486 & 2,119,626 & 2,054,767 & 1,930,909 \\
+ud & 9,128,266 & 9,108,960 & 7,458,443 & 7,396,242 \\
+wikisort & 10,781,866 & 10,634,931 & 9,643,106 & 9,478,962 \\
+\midrule
+Total & 412,683,230 & 403,473,905 & 374,720,062 & 365,525,529 \\
+\bottomrule
+\end{tabular}
+\caption{Measured cycles for the same 22 RV32I images. The baseline
+column repeats the original measurements in Table~\ref{tab:window_cycles}.
+Each column retires 236,802,283 instructions.}
+\label{tab:control_cycles}
+\end{table}
+
+Table~\ref{tab:control_cycles} holds the program binaries, inputs and
+immediate scratchpad response fixed. The delayed response in the
+worked example was a separate test. Every image matched the one-wide
+reference result, retirement count and digest of the ordered retirement
+records. Each new build also passed the 40 architectural ELFs against
+Spike both with and without variable memory waits, and five directed
+ELFs at both latencies. Directed hardware tests included two misses
+in one cycle, a later correction by an older branch, register reuse,
+a fault coincident with a redirect and wrong-path stores.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Build & IPC & CPI & ROB full & Contention & Imbalance & Same bank \\
+\midrule
+\texttt{specu} & 0.5951 & 1.6803 & 31.75\% & 22.27\% & -- & 0.00\% \\
+\texttt{unified} & 0.6045 & 1.6543 & 30.26\% & 18.01\% & 2.68\% & 7.54\% \\
+\texttt{early} & 0.6469 & 1.5458 & 28.65\% & 22.94\% & 8.56\% & 0.00\% \\
+\texttt{combined} & 0.6586 & 1.5183 & 26.64\% & 18.75\% & 2.67\% & 7.79\% \\
+\bottomrule
+\end{tabular}
+\caption{Measured geometric means and fractions of all cycles.
+Contention and imbalance describe ready operations. The last column
+counts cycles with two grants from one bank. The original run did not
+record imbalance.}
+\label{tab:control_perf}
+\end{table}
+
+The 22.27\% contention figure for \texttt{specu} in
+Table~\ref{tab:control_perf} counts cycles with at least two ready
+instructions in one bank. The other bank might also have useful work.
+If both ports are already busy, moving a grant cannot add a third port.
+
+The narrower \emph{imbalance} count requires an empty ready set in
+the other bank and excludes flushes. With \texttt{early}, one port
+went unused in those cycles. With global selection both ports worked
+on \emph{every} such cycle. Global selection can also give both grants
+to one bank when its two candidates are older than the other bank's
+candidate. This explains why the last column can exceed the imbalance
+column. Each design changes what is ready on subsequent cycles.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Build & Redirects & Retired misses & Empty cycles & Mean gap \\
+\midrule
+\texttt{specu} & 15,053,569 & 15,053,569 & 120,428,552 & 8.00 \\
+\texttt{unified} & 15,053,569 & 15,053,569 & 120,428,552 & 8.00 \\
+\texttt{early} & 15,627,789 & 15,135,727 & 82,757,316 & 5.47 \\
+\texttt{combined} & 15,670,613 & 15,187,203 & 82,763,259 & 5.45 \\
+\bottomrule
+\end{tabular}
+\caption{Measured redirects and retirement gaps pooled over the suite.
+The mean is empty cycles per retired prediction miss.}
+\label{tab:control_gaps}
+\end{table}
+
+An execute-time redirect can itself be squashed or still be in flight
+when the program stops. Only a miss that retires starts a gap in
+Table~\ref{tab:control_gaps}. Even the counts of retired misses differ.
+Earlier fetches can read a prediction counter before an older branch
+has updated it. The predictor and the retired instruction sequence
+are the same in all four cases.
+
+Global selection alone raised geometric mean IPC by 1.57\%. It helped
+20 images, left \texttt{nsichneu} unchanged and cost \texttt{slre}
+6,438 cycles. Early correction alone raised IPC by 8.70\%. It saved
+37.96 million cycles in total, of which 37.67 million are accounted
+for by the change in the empty intervals. Other stalls may overlap
+those intervals. Enabling both raised IPC by 10.67\% over the baseline
+and reduced cycles on every image. Adding global selection to
+\texttt{early} gained 1.81\% in IPC. Adding early recovery to
+\texttt{unified} gained 8.96\%. Even the combined machine requires more
+than one cycle per retired instruction on average across the suite.
+
+\subsection{What does the earlier decision cost?}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Build & Cells & Area ($\mu$m$^2$) & Reg. (ns) & All (ns) & MHz & M inst/s \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Fixed ABC sequence}} \\
+\texttt{specu} & 60,114 & 121,033 & 2.4809 & 2.9858 & 334.9 & 199.3 \\
+\texttt{unified} & 67,608 & 134,675 & 2.4286 & 2.8965 & 345.2 & 208.7 \\
+\texttt{early} & 67,798 & 135,565 & 3.8404 & 3.8404 & 260.4 & 168.5 \\
+\texttt{combined} & 74,199 & 147,893 & 3.6708 & 3.6708 & 272.4 & 179.4 \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Default ABC sequence}} \\
+\texttt{specu} & 59,491 & 108,022 & 2.9591 & 2.9591 & 337.9 & 201.1 \\
+\texttt{unified} & 72,327 & 118,175 & 2.8379 & 2.8379 & 352.4 & 213.0 \\
+\texttt{early} & 65,490 & 119,894 & 4.7124 & 4.7124 & 212.2 & 137.3 \\
+\texttt{combined} & 76,339 & 129,445 & 4.7466 & 4.7466 & 210.7 & 138.8 \\
+\bottomrule
+\end{tabular}
+\caption{Core-only pre-layout estimates. The two ABC flows use the
+constraints and columns of Tables~\ref{tab:window_ppa} and
+\ref{tab:window_default}. Compare machines within one flow.}
+\label{tab:control_map}
+\end{table}
+
+At a fixed clock the combined machine wins this comparison.
+How much longer could its period be before it lost that advantage?
+Equate instructions per unit time on the two machines.
+\[
+ \frac{\mathrm{IPC}_{\rm combined}}{T_{\rm combined}}
+   = \frac{\mathrm{IPC}_{\rm specu}}{T_{\rm specu}},
+ \qquad
+ \frac{T_{\rm combined}}{T_{\rm specu}}
+   = \frac{0.6586}{0.5951} \simeq 1.107 .
+\]
+With the default mapping in Table~\ref{tab:control_map}, the baseline
+period of 2.9591~ns leaves a budget of about 3.27~ns. The combined
+design needs an estimated 4.7466~ns.
+
+The execute decision controls which writes may proceed. In the default
+mapping, the longest path for \texttt{early} starts at an instruction
+in execute and ends at the physical register file. For
+\texttt{combined} the path reaches a register in the operand-read
+stage. This is a cost of deciding in one cycle which instructions survive
+and gating their updates.
+
+Both mappings give the highest estimated throughput of these four
+machines to \texttt{unified}. Moving from \texttt{specu} to
+\texttt{unified} in the default mapping increased cell area by 9.4\%
+and estimated throughput from 201.1 to 213.0 million instructions
+per second. The longest fixed paths for the two commit-time designs end
+at observation pins, which is why the register-only columns matter.
+A placed design with real memories and wires could give a different
+answer.

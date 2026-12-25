@@ -1,4 +1,4 @@
-# Chapter 19 experiment record v1.1.0
+# Chapter 19 experiment record v1.2.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. It leaves the teaching snapshot unchanged.
@@ -15,6 +15,7 @@ The source of each result matters when repeating the experiments.
 | SpecuNyte | [9c51016e4d010c0374fcd05278c86ec09d9d7b3a](https://github.com/Ypologist/KryptoNyte/tree/9c51016e4d010c0374fcd05278c86ec09d9d7b3a) | Pending [PR #58](https://github.com/Ypologist/KryptoNyte/pull/58), based on #57 |
 | Two-wide control and both QuadReorderNyte configurations | [03392562b76e91dd9e7a100db808c515cab01f3b](https://github.com/Ypologist/KryptoNyte/tree/03392562b76e91dd9e7a100db808c515cab01f3b) | Pending [PR #59](https://github.com/Ypologist/KryptoNyte/pull/59), based on #58 |
 | DeepNyte and matched mapping scripts | [cdb023a582c52edf470fd624a53d2b08c81e7dce](https://github.com/Ypologist/KryptoNyte/tree/cdb023a582c52edf470fd624a53d2b08c81e7dce) | Pending [PR #60](https://github.com/Ypologist/KryptoNyte/pull/60), based on #59 |
+| SpecuNyte issue and recovery controls | [b8abb23f9449ae780e3b95c0ab52769bee63eb6f](https://github.com/Ypologist/KryptoNyte/tree/b8abb23f9449ae780e3b95c0ab52769bee63eb6f) | Pending [PR #61](https://github.com/Ypologist/KryptoNyte/pull/61), based on #60 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -180,6 +181,62 @@ mapping the longest constrained path on `quad64` ends at the instruction
 output for the fourth retirement lane. The register-only result excludes
 this output.
 
+## Reproduce the two-wide issue and recovery controls
+
+Use the preserved `specu` result from #58 and its two #60 mappings.
+Use the [tested source at 74a3aaccd4db9da61ab30cc6514da0b3c00b136e](https://github.com/Ypologist/KryptoNyte/tree/74a3aaccd4db9da61ab30cc6514da0b3c00b136e)
+for the three new settings. The [#61 experiment notes](https://github.com/Ypologist/KryptoNyte/blob/b8abb23f9449ae780e3b95c0ab52769bee63eb6f/rtl/SpecuNyte/rv32i/CONTROLS.md)
+were the only subsequent change, alongside a link in the core README.
+These are proposed commits. The book's release lock remains unchanged.
+
+Keep the benchmark inputs, reference streams, `BOOK` and `LIBERTY` from
+the preceding experiments. Run from the KryptoNyte repository root.
+
+```sh
+set -eu
+for name in unified early combined
+do
+  tests/sim/check_window.sh "$name"
+  JOBS=4 python3 tests/sim/issue_study/window.py "$name"
+  tests/sim/issue_study/map_window.sh "$name" --direct
+  python3 tests/sim/issue_study/report_window.py "$name" --direct
+  tests/sim/issue_study/map_window.sh "$name"
+  python3 tests/sim/issue_study/report_window.py "$name"
+done
+```
+
+All three settings retain two issue ports, eight two-slot ROB rows, 48
+physical registers, the 64-entry predictor and the ordered data port.
+`unified` changes selection, `early` changes redirect timing, and
+`combined` changes both. Each build passed the architectural tests twice
+and the four earlier directed ELFs plus `control` with both responses.
+The trace for the figure is in
+`rtl/SpecuNyte/rv32i/target/<name>/control.6.exec`. Check the two grants
+at PC offsets 0x20 and 0x28, the first redirect, and the retirement cycles
+for 0x58 and 0x64. The empty gap is the difference between the last two
+cycles minus one. For example, the combined run gives 80 − 73 − 1 = 6.
+
+In `tests/sim/build/study/<name>.json`, pool each event count over all
+images. Divide `recoveryBubbles` by `recoveries`, which equals the sum
+of `retiredMisses`. The original build redirects at retirement. With
+execute-time corrections, `redirects` also includes speculative actions
+that never reach retirement within the run. Divide `contention`,
+`imbalanced`, `sameBank` and `robFull` by summed cycles. The first two
+count ready distributions. The third counts successful pairs from one
+bank. The original run has no `imbalanced` counter. Its bank wiring
+permits only one grant per bank. All three new results reproduced the
+first run's per-image counters and retirement digests exactly.
+
+Across the 22 images, geometric mean IPC increased by 1.57% with global
+selection alone, 8.70% with execute recovery alone and 10.67% with both.
+The rerouted control paths also affect the period. The default mapping
+gave 2.8379 ns for global selection and 4.7466 ns with both changes.
+The longest path of the latter runs from execute to the operand-read
+stage. With this mapping, the combined design would need a period at or
+below 3.2748 ns to match the baseline's estimated throughput. Both
+mappings favor global selection alone among these four implementations.
+The estimates use the same constraints and include observation pins.
+
 ## Recover the cache tables
 
 The separate `gshare.json` holds measured direct cycles and replayed
@@ -262,3 +319,6 @@ file digest without changing any measurement.
 | `quad32.json` | `c3ac09b5ed6864dceeca080e96f6bcba629f2d90c4ce84e00d1913d1983f4d43` |
 | `quad64.json` | `48b4f521c8b59da11d5b2ab651355295759d570d4df80df3b8767249ff2063e3` |
 | `deep.json` | `629273aa6d5682dfe2e73fb2d7acd1a6deb25e78b714833f85ac487f09d0534a` |
+| `unified.json` | `c5c16a660928d081888a1c9317ae21ac68e2eb7e16d5e89a088bb9ebea8f40aa` |
+| `early.json` | `1c560defe8ee1d0cc63e95d4b3dc6b662045307415489f4eb665cd7dc848c7a5` |
+| `combined.json` | `77229f9098993c2d8cc1a4fdc53fba05915ed555d87df444d24ae1c6214b78ad` |

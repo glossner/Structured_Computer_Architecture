@@ -160,9 +160,10 @@ ReorderNyte and combined run & Pending PR \#57 & \texttt{4899a920d030} \\
 SpecuNyte & Pending PR \#58 & \texttt{9c51016e4d01} \\
 QuadReorderNyte and control & Pending PR \#59 & \texttt{03392562b76e} \\
 DeepNyte and mapping scripts & Pending PR \#60 & \texttt{cdb023a582c5} \\
+SpecuNyte issue and recovery & Pending PR \#61 & \texttt{b8abb23f9449} \\
 \bottomrule
 \end{tabular}
-\caption{KryptoNyte sources for Chapter 19, data revision 1.1.0.
+\caption{KryptoNyte sources for Chapter 19, data revision 1.2.0.
 The combined run includes the width experiment.}\label{tab:issue_sources}
 \end{table}
 
@@ -461,6 +462,7 @@ faults. The evidence is limited to the implemented environment and
 test cases. It confers no ISA certification.
 
 \input{04_19_4a_speculation}
+\input{04_19_4b_controls}
 
 The in-order and out-of-order designs both choose instructions in
 hardware from an ordinary sequential binary. We next consider what
@@ -553,6 +555,10 @@ program and examined how to compare them.
     committed register maps. They allow early execution while reserving
     external stores for commit. DeepNyte adds two stages and pays two
     extra empty retirement cycles on the measured redirect.
+    \item Giving both issue ports access to all ready slots raised
+    SpecuNyte IPC by 1.57\%. Redirecting at execute gained 8.70\%
+    alone and 10.67\% with global issue. The longer recovery path
+    reduced estimated throughput in both mappings.
     \item VLIW encodes parallel work in an instruction packet.
 \end{itemize}
 
@@ -853,5 +859,20 @@ Set $8/f_1=10/f_2$. The second clock must run at $10/8=1.25$ times
 the first frequency. This compares only the empty intervals. For a
 complete program we also need the number of redirects and the cycles
 spent doing other work. Compare total cycles divided by frequency.
+$\diamond$
+\end{problem}
+
+\begin{problem}
+The branch at \texttt{58} in Figure~\ref{fig:control_gap} redirects
+in cycle 71 on the combined machine. A student counts the eight
+cycles between cycles 71 and 80 as lost retirement slots. Which
+event should start the count? How many empty cycles does it give?
+
+\textbf{Solution.}
+The branch itself retires in cycle 73. Count cycles 74 through 79,
+giving six empty cycles. The two cycles saved by starting the refill
+early overlap the end of the branch's own execution and retirement.
+At width two those six empty cycles contain twelve unused retirement
+slots. A slot and a cycle are different units.
 $\diamond$
 \end{problem}
