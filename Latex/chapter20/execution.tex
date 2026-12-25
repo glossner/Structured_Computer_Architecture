@@ -19,33 +19,14 @@ A divide by zero and a signed overflow have defined integer
 results in RISC-V. Neither should be turned into an accidental
 host language exception.
 
-The following measurements use the single-thread window with
-direct RAM. Each recurrence test executes 64 dependent instructions
-and compares all 63 intervals between successive retirements.
-The operands keep the answer constant while preserving a real RAW
-dependence. These intervals include scheduling and writeback.
-Other programs may also stall on older work.
-
-\begin{center}\small
-\begin{tabularx}{\linewidth}{@{}lXrr@{}}
-\toprule
-Operation & Eligible resources and use & New per clock & Chain gap\\
-\midrule
-\texttt{addi} & Eight integer lanes & 8 & 1\\
-\texttt{mul} & Two product lanes, four cuts & 2 & 5\\
-\texttt{divw} & Two dividers, 32 iterations & $2/33$ & 33\\
-\texttt{div} & Two dividers, 64 iterations & $2/65$ & 65\\
-\texttt{fmadd.d} & Serialized FP assist & see text & 7\\
-\texttt{fmadd.d} & Six registered FP paths & 6 & 8\\
-\bottomrule
-\end{tabularx}
-\end{center}
-The rate column gives an admission limit. The divider fractions
-include the final busy cycle. The assist drains the window and
-restarts it around a single instruction. The chain gap is in clocks.
-A separate independent integer test achieved 1,024 consecutive
-eight-instruction groups. Four branch grants and two products per
-clock were also observed in dedicated streams.
+A 64-operation dependent probe on the direct-memory window
+checks all 63 intervals between successive retirements. The
+operands keep the answer constant while preserving a true dependence.
+The original serialized double-precision FMA takes seven clocks per
+dependent result. In a separate independent integer stream the
+processor sustained 1,024 consecutive eight-instruction groups.
+Four branch grants and two products per clock were also observed
+in dedicated streams. Other programs can wait behind older work.
 
 \subsection{Where to place the FP registers}
 The first control executes the arithmetic part of a fused
@@ -106,6 +87,92 @@ Six FMAs represent twelve floating-point arithmetic operations,
 yet only six architectural instructions. The entire zero-wait
 test retires $2163/728=2.97$ instructions per clock.}
 
+\subsection{Six results, one sticky register}
+An exception in IEEE arithmetic usually produces a value and sets
+one or more flags. This differs from a synchronous RISC-V fault
+that prevents the instruction from retiring. Here the five bits,
+from high to low, indicate invalid operation (NV), division by zero
+(DZ), overflow (OF), underflow (UF) and inexact result (NX).
+A CSR read must see the accumulated flags of older instructions.
+
+On clock 96 of the zero-wait Flight run of \texttt{flag-group.S},
+six double-precision FMAs and two integer instructions retire
+together. The table shows the individual contributions, in
+hexadecimal. All six results update their own destinations.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXll@{}}
+\toprule
+Dest. & Arithmetic case & Contribution & Bits\\
+\midrule
+\texttt{f16} & Largest finite value times two & OF, NX & \texttt{05}\\
+\texttt{f17} & Least subnormal times one half & UF, NX & \texttt{03}\\
+\texttt{f18} & Zero times infinity plus one & NV & \texttt{10}\\
+\texttt{f19} & Signaling NaN operand & NV & \texttt{10}\\
+\texttt{f20} & One half times two & Exact & \texttt{00}\\
+\texttt{f21} & One plus the least subnormal & NX & \texttt{01}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Take the bitwise OR of the contributions from \emph{retiring} FP
+instructions and the prior \texttt{fflags}. Selecting only the
+youngest operation would leave just its new NX bit. Using every
+completed result could record flags from a squashed instruction.
+The test compares all 54 retirements with Spike. It also checks
+the flags and edge of each result, then the architectural readback.
+Five designs each passed four wait schedules.
+
+\summitquestion{The old value is \texttt{08}. What should a CSR
+read immediately after this group return? What if software clears
+the flags and repeats the cases in a different order in single
+precision?}{The new bits alone give \texttt{17}. The first read
+returns \texttt{1f}, including the old DZ. After the clear, the
+single-precision group on clock 175 gives \texttt{17}. A final
+clear and read must give zero.}
+
+\subsection{Time the caller as well as the operation}
+The companion \texttt{rates.py} experiment compares 32 operations
+on Flight and Split. Each program first repeats a group of independent
+operations 64 times, then executes 64 dependent operations. Use the
+63 gaps between the first retirements of consecutive groups to find
+steady throughput. Compare these with the 63 gaps in the dependent
+chain. Each implementation matched 17,288 retirements across the
+32 tests. The measured gaps below are in clocks.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+Operation & Per group & Group gap & RAW gap\\
+\midrule
+ADD & 8 & 1 & 1\\
+MUL, MULH, MULHSU, MULHU, MULW & 2 & 1 & 5\\
+DIV, DIVU, REM, REMU & 2 & 65 & 65\\
+DIVW, DIVUW, REMW, REMUW & 2 & 33 & 33\\
+FADD, FSUB, FMUL and four FMA forms, S and D & 6 & 1 & 8\\
+FDIV.S and FSQRT.S, Flight & 1 & 34 & 34\\
+FDIV.S and FSQRT.S, Split & 1 & 35 & 35\\
+FDIV.D and FSQRT.D, Flight & 1 & 63 & 63\\
+FDIV.D and FSQRT.D, Split & 1 & 64 & 64\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Only the last four operations change spacing. They use the precise
+assist and re-enter the window through the fetch stages each time.
+Even independent instructions pay this cost. The arithmetic circuit
+did not acquire a stage. These results describe the chosen operands
+and unimpeded memory. The traces in the laboratory distinguish
+this retirement interval from internal execution latency.
+
+\summitquestion{The independent DIV test retires 128 divisions
+from its first through its last group in 4,096 clocks. Is its
+sustained throughput $128/4096$?}{There are only 63 intervals
+between the 64 groups. The inclusive span is $63\times65+1$.
+The sustained rate is two divisions every 65 clocks, about
+0.03077 divisions per clock. A finite interval can exclude
+nearly a full operation at its boundary.}
+
 \subsection{A shorter critical path still has a cost}
 For the full serial hart, the uncut design mapped to
 $14{,}205.05\,\mu\mathrm{m}^2$ with a period estimate of
@@ -120,5 +187,28 @@ processor would ignore the slower paths around the unit.
 afford on the same job?}{At the mapped clock estimates the break-even
 ratio is $7999.23/5076.27=1.576$. A job taking 60 percent more
 cycles would already lose. Area grew by about 6.1 percent.}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+Standalone circuit & Area ($\mu\mathrm{m}^2$) & R2R (ps) & All paths (ps)\\
+\midrule
+Simple integer & 485.92 & --- & 1,134.19\\
+Integer product & 2,682.87 & 1,220.69 & 1,220.69\\
+Integer quotient & 338.61 & 893.00 & 1,231.51\\
+Original FP & 4,694.37 & 1,023.22 & 6,947.79\\
+Registered FP arithmetic & 3,968.98 & 1,901.45 & 1,901.45\\
+Sv39 translation & 896.20 & 645.72 & 657.57\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+R2R means register to register. The simple integer circuit has
+no registers, so its first register-only analysis had no endpoints.
+A virtual clock constrains its input-to-output path. All six rows
+use the mapped typical-corner methodology described at the end
+of this chapter. The two FP units support different operation sets.
+Adding these areas would omit shared logic and include circuits
+that never coexist in a given design.
 
 \input{chapter20/budgets}

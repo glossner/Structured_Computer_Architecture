@@ -1,6 +1,9 @@
 \chapter{Designing an Eight-Wide RV64GC Processor}\label{ch:summit}
 \index{SummitNyte}\index{RISC-V!RV64GC}
+\begingroup
+\linespread{0.88}\small
 \localtoc
+\endgroup
 
 \begingroup
 \normalfont
@@ -204,6 +207,23 @@ selected alignment exceptions and matched the RAM extent. The two
 reference simulators produced the same 1,272 signatures. The tests
 are still ACT3 executables. We have no ACT4 rule-coverage result.\footnote{\url{https://github.com/riscv/riscv-arch-test}.}
 
+The \texttt{signatures.csv} table in the companion lab separates
+the wait settings and test families. The protected control and
+Guarded each passed $1272\times2=2544$ comparisons. W320, Six,
+Flight, Paired and Split each passed $1236\times2=2472$.
+A second collector read the saved bytes for every case directly.
+The count excludes short development subsets, retries and smaller
+smoke tests. The W160 and W640 sweeps used a smaller 318-comparison
+gate and the same 22 complete programs as W320.
+
+\summitquestion{Why does a signature count of 2,544 tell us less
+than a list of the tested operations?}
+{The count includes two waits per program. Of the 1,272 programs,
+679 and 342 come from the two shared floating-point groups.
+Only 18 come from the atomic group. Passing a larger number of
+arithmetic cases cannot establish memory ordering, interrupt
+delivery or operating-system behavior.}
+
 \subsection{Can we check a whole window at once?}
 The Guarded variant combines a precise controller with the speculative
 engine. Suppose the first physical protection rule grants read, write
@@ -342,20 +362,65 @@ again from the correct target. The test asserts the displacement
 in the linked program and checks every retired instruction.
 
 \begin{center}\small
-\begin{tabular}{@{}lrrr@{}}
+\begin{tabular}{@{}lrrrr@{}}
 \toprule
-Wait bound & Flight clocks & Paired clocks & Retirements each\\
+Wait bound & Flight clocks & Paired clocks & Split clocks & Retired\\
 \midrule
-0 & 808 & 552 & 2,589\\
-5 & 4,697 & 3,161 & 2,589\\
+0 & 808 & 552 & 811 & 2,589\\
+5 & 4,697 & 3,161 & 3,161 & 2,589\\
 \bottomrule
 \end{tabular}
 \end{center}
 
-\summitquestion{Why does the zero-wait test save exactly 256 clocks?}
+\summitquestion{Why does Paired save exactly 256 clocks at zero wait?}
 {The program contains 256 pairs of nearby jumps. The second jump can
 share its predecessor's packet. The observed difference is one clock
-per repeated pair. A jump outside those bytes has no such guarantee.}
+per repeated pair. Split discarded 260 of 520 guesses at zero wait.
+Only two lookups hit in this mostly unrolled stream. A target outside
+the returned bytes would need another request even on Paired.}
+
+\subsection{Predict a packet boundary, then check it}
+The two jumps expose a new timing problem. Slot zero must identify
+the target before the scanner can even find the next instruction.
+With compressed instructions the next offset then depends on a
+sequence of halfword choices. Registering the returned bytes breaks
+the path from the instruction bus, but where should fetch start
+during the new clock?
+
+Split uses a 64-entry table indexed by halfword address. Each
+entry holds the full packet PC and its last predicted successor.
+On a miss, guess that eight full-length instructions consume
+32 bytes. This table guesses where the next \emph{packet} starts.
+The direction and indirect-target predictors still make individual
+branch predictions. Both levels can be wrong.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXX@{}}
+\toprule
+Clock & Request and first prediction & Packet scan and check\\
+\midrule
+$n$ & Read packet $P$. Guess successor $G$. & Finish the preceding packet.\\
+$n+1$ & Request $G$ if the slot is free. & Scan $P$. Compute successor $S$.\\
+$n+2$, match & Continue from the guess for $G$. & Scan $G$.\\
+$n+2$, mismatch & Request $S$ instead. & No packet from $G$ can enter rename.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+This example assumes ready memory and space in the queue. A stall
+holds the registered packet. A redirect cancels the tentative work.
+An independent execution check can still reject a branch inside a
+packet that passed this address check.
+
+\summitquestion{At one PC, a program jumps eight times to
+PC $+64$, writes a new jump, executes \texttt{fence.i}, then jumps
+eight times to PC $+192$. Must we clear every advisory table entry?}
+{Here a stale entry can waste a request but cannot authorize a
+packet. The scanner must see the new bytes and validate the next
+address. At each of four wait settings Split discarded four
+mismatched hits and matched all 149 Spike retirements. The guard
+store never retired. This check cannot substitute for instruction
+cache invalidation on a cached implementation.}
 
 \input{chapter20/execution}
 \input{chapter20/memory}

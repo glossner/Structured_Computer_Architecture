@@ -62,3 +62,41 @@ still blocks the suffix.
 Cut needs 675.41\,ms. The extra 371,960 clocks cost far less than
 the time saved on every clock. This comparison covers the serial
 harts. A wide implementation needs its own timing analysis.}
+
+\subsection{Did the critical path move?}
+Re-run the capture queries on the integrated circuits. All entries
+are maximum register-to-register delays in ps, including setup.
+The global search includes all registers, even a new register
+whose name does not match an old group.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+Capture group & W320 & Six & Flight\\
+\midrule
+Architectural FP file & 8,041.14 & 4,329.71 & 2,439.56\\
+Architectural integer file or PC & 8,023.89 & 4,377.42 & 3,060.17\\
+Memory credits and window control & 4,293.13 & 4,108.17 & 2,051.40\\
+Issue queue or rename map & 4,259.19 & 4,128.48 & 2,135.03\\
+Fetch and prediction & 4,155.30 & 4,075.35 & 1,836.91\\
+\midrule
+All register pairs & 8,041.14 & 4,377.42 & 3,308.88\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The FP arithmetic cuts first expose the path to the integer file.
+Six still spends over 4,000\,ps on four other groups. Flight moves
+work off the retiring prefix, but its new assist result register
+now limits the clock. From a saved operand to bit 63 of that
+register the budget is $44.27+3246.15+18.46=3308.88$\,ps.
+The first term is clock-to-Q and the last is setup.
+These edits travel together in Flight. The experiment measures
+their combined effect and cannot assign each edit its own speedup.
+
+\summitquestion{A report limited to the five named capture groups
+gives Flight a period of 3,060.17\,ps. Is that sufficient?}
+{No. It misses a new capture point by 248.71\,ps. A design can
+appear to improve simply because the old query no longer asks
+about its limiting path. Always compare the grouped reports
+with the unrestricted register search and check the ports too.}

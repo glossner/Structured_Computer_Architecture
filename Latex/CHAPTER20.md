@@ -31,3 +31,10 @@ Short questions include their answers at the point of use. The
 units. The [timing inventory](chapter20/mapping.csv) includes endpoint
 names, logic area and netlist digests. No binaries, benchmark sources
 or generated hardware accompany the chapter.
+
+The [system table](chapter20/systems.csv) distinguishes basic and extended
+two-hart Linux boots. The [signature table](chapter20/signatures.csv)
+identifies the two wait bounds and the omitted PMP-dependent cases.
+For the arithmetic and memory experiments see the
+[operation measurements](chapter20/rates-flight.csv) and
+[port comparison](chapter20/ports.csv).
