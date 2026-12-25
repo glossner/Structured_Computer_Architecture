@@ -163,7 +163,9 @@ class SummaryTests(unittest.TestCase):
     def test_rv32i_table_ends_chapter(self):
         latex = SUMMARY_DIR.parent
         book = (latex / "00_main.tex").read_text()
-        before_next = book.split(r"\include{04_20_", 1)[0].rstrip()
+        before_next, chapter, _ = book.partition(r"\include{04_20a_SummitNyte}")
+        self.assertTrue(chapter, "Missing SummitNyte chapter after Chapter 19")
+        before_next = before_next.rstrip()
         self.assertTrue(before_next.endswith(r"\include{04_19_4_superscalar}"))
         last = (latex / "04_19_4_superscalar.tex").read_text().rstrip()
         self.assertTrue(last.endswith(r"\input{04_19_5_cumulative}"))
