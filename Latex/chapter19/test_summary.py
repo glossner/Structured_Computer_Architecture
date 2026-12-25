@@ -28,6 +28,18 @@ class SummaryTests(unittest.TestCase):
             with self.subTest(table=key, field=field), self.assertRaises(ValueError):
                 module.render(RECORDS, broken)
 
+    def test_predicted_blocks(self):
+        self.check_new_tables(summary.blocks_tables, (
+            ("cadence", "cycles"), ("timing", "r2r"), ("stages", "period_ps"),
+            ("sizing", "hit32"), ("fir", "outputs"), ("suite", "trace"),
+            ("suite", "grant3"), ("suite", "noReady"), ("suite", "group0"),
+            ("pilot", "cycles"), ("suite", "multiTaken"), ("flow", "retired")))
+        data = summary.blocks_tables.read()
+        row = next(x for x in data["suite"] if x["core"] == "scout")
+        row["rereads"] = str(int(row["previews"]) + 1)
+        with self.assertRaises(ValueError):
+            summary.blocks_tables.render(RECORDS, data)
+
     def test_physical_names(self):
         self.check_new_tables(summary.names_tables, (
             ("cadence", "cycles"), ("trace", "free"), ("trace", "allocated"),
