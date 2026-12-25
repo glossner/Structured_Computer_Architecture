@@ -1,4 +1,4 @@
-# Chapter 19 experiment record v1.3.0
+# Chapter 19 experiment record v1.4.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. It leaves the teaching snapshot unchanged.
@@ -17,6 +17,7 @@ The source of each result matters when repeating the experiments.
 | DeepNyte and matched mapping scripts | [cdb023a582c52edf470fd624a53d2b08c81e7dce](https://github.com/Ypologist/KryptoNyte/tree/cdb023a582c52edf470fd624a53d2b08c81e7dce) | Pending [PR #60](https://github.com/Ypologist/KryptoNyte/pull/60), based on #59 |
 | SpecuNyte issue and recovery controls | [b8abb23f9449ae780e3b95c0ab52769bee63eb6f](https://github.com/Ypologist/KryptoNyte/tree/b8abb23f9449ae780e3b95c0ab52769bee63eb6f) | Pending [PR #61](https://github.com/Ypologist/KryptoNyte/pull/61), based on #60 |
 | ASAP7 mapping and physical design | [b3c8ce52e2dae4f7b61600a40ae6a12a5e11b073](https://github.com/Ypologist/KryptoNyte/tree/b3c8ce52e2dae4f7b61600a40ae6a12a5e11b073/physical_design/asap7) | Pending [PR #62](https://github.com/Ypologist/KryptoNyte/pull/62), based on #61 |
+| Balanced recovery, tests and ASAP7 reporting | [0d9c8ed47efcd3dd569a5c15def31fdcacfe028f](https://github.com/Ypologist/KryptoNyte/tree/0d9c8ed47efcd3dd569a5c15def31fdcacfe028f) | Pending [PR #63](https://github.com/Ypologist/KryptoNyte/pull/63), based on #62 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -65,7 +66,6 @@ Keep `BOOK` from the previous step and set the following absolute paths.
 | `ORIGINAL` | Original benchmark archive with `bench.ld`, `binaries`, `coremark` and `dhrystone`. Source rebuilds require this external archive. |
 | `EMBENCH` | Clean [Embench-IoT 1.0 tree at 0466a18e4f6b47e19598d7c6ba72916d54b68f65](https://github.com/embench/embench-iot/tree/0466a18e4f6b47e19598d7c6ba72916d54b68f65) |
 | `PICOLIBC` | Picolibc 1.8.10 with headers and `lib/rv32i/ilp32` |
-| `LIBERTY` | [Nangate45 typical library](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/7c931f87e6721e37d180ea049f6812710115e21e/flow/platforms/nangate45/lib/NangateOpenCellLibrary_typical.lib) used for both mapping experiments |
 
 The [build script](https://github.com/Ypologist/KryptoNyte/blob/4899a920d0303e5a6ae09b2787bf0e43403c1b37/tests/sim/issue_study/build.py)
 checks Clang, LLD and llvm-objcopy 21.1.8. Use the RV32I libgcc from
@@ -90,8 +90,6 @@ python3 tests/sim/issue_study/build.py
 python3 tests/sim/issue_study/measure.py
 python3 tests/sim/issue_study/reorder.py
 python3 tests/sim/issue_study/gshare.py
-tests/sim/issue_study/map.sh
-python3 tests/sim/issue_study/report.py
 ```
 
 * The architectural gate uses strict alignment, Verilator 5.032, the
@@ -111,13 +109,11 @@ python3 tests/sim/issue_study/report.py
   agreed across designs for each image. Repeating all 110 runs reproduced
   the counters and digests. No official scores or certification follow.
 * In the ignored `tests/sim/build/study` directory, `measurements.json`
-  and `reorder.json` give cycle and retirement counts. `widths.csv`
-  adds the in-order mapping estimates from Yosys 0.52 and OpenSTA 2.0.17.
+  and `reorder.json` give cycle and retirement counts.
   For each design take the geometric mean of the 22 ratios
   `retired / cycles`. Do not divide the totals to reproduce that mean.
-  The combined FIR and dot product is one image. The original Nangate45
-  (45 nm) control mapped the four in-order cores only. The separate
-  ASAP7 study below includes ReorderNyte.
+  The combined FIR and dot product is one image. Use the matched
+  ASAP7 flow below for the scalar, width and scheduling comparisons.
 
 ## Reproduce the speculative window experiments
 
@@ -125,8 +121,7 @@ The three proposed changes share the same integer decoder, ALU, memory
 adapter and stored inputs as the original run. Use the #60 commit for
 the combined harness. To reproduce the exact original RTL build of a
 configuration, generate `specu` at #58, `pair32`, `quad32` and `quad64`
-at #59 and `deep` at #60. Use the #60 mapping scripts with these
-generated files. The scalar book lock stays at its existing release.
+at #59 and `deep` at #60. Retain these generated files for ASAP7. The scalar book lock stays at its existing release.
 
 Run from the KryptoNyte root after the original manifest and baseline
 streams have been generated. Preserve the ignored study directory when
@@ -137,8 +132,6 @@ for name in specu pair32 quad32 quad64 deep
 do
   tests/sim/check_window.sh "$name"
   python3 tests/sim/issue_study/window.py "$name"
-  tests/sim/issue_study/map_window.sh "$name" --direct
-  python3 tests/sim/issue_study/report_window.py "$name" --direct
 done
 ```
 
@@ -166,32 +159,15 @@ A redirect includes an indirect jump predicted sequentially. Subtract
 one from the cycle difference between a redirect and the next retirement
 to count empty cycles. The predictor trains only from committed branches.
 
-The matched `--direct` tables use the same fixed
-[ABC script](https://github.com/Ypologist/KryptoNyte/blob/cdb023a582c52edf470fd624a53d2b08c81e7dce/tests/sim/issue_study/window.abc)
-for all five. The Yosys 0.52 flow flattens the core, implements internal
-arrays in gates and flip-flops, and maps to Nangate45 typical. The
-script hashes the network structurally, maps and buffers it. It omits
-the longer default optimization sequence. OpenSTA 2.0.17 uses a 10 ns
-ideal clock, 0.05 ns input transition, zero I/O delays and 5 fF output
-loads. The maximum of the constrained paths includes observation pins.
-The register-only path is reported separately. Derive a period estimate
-by subtracting worst slack from 10 ns. Multiply its reciprocal in MHz
-by geometric mean IPC to estimate millions of instructions per second.
-For the second table, repeat the five mapping and reporting commands
-without `--direct`. Keep each comparison within one flow. In the default
-mapping the longest constrained path on `quad64` ends at the instruction
-output for the fourth retirement lane. The register-only result excludes
-this output.
-
 ## Reproduce the two-wide issue and recovery controls
 
-Use the preserved `specu` result from #58 and its two #60 mappings.
+Use the preserved `specu` result from #58.
 Use the [tested source at 74a3aaccd4db9da61ab30cc6514da0b3c00b136e](https://github.com/Ypologist/KryptoNyte/tree/74a3aaccd4db9da61ab30cc6514da0b3c00b136e)
 for the three new settings. The [#61 experiment notes](https://github.com/Ypologist/KryptoNyte/blob/b8abb23f9449ae780e3b95c0ab52769bee63eb6f/rtl/SpecuNyte/rv32i/CONTROLS.md)
 were the only subsequent change, alongside a link in the core README.
 These are proposed commits. The book's release lock remains unchanged.
 
-Keep the benchmark inputs, reference streams, `BOOK` and `LIBERTY` from
+Keep the benchmark inputs, reference streams and `BOOK` from
 the preceding experiments. Run from the KryptoNyte repository root.
 
 ```sh
@@ -200,10 +176,6 @@ for name in unified early combined
 do
   tests/sim/check_window.sh "$name"
   JOBS=4 python3 tests/sim/issue_study/window.py "$name"
-  tests/sim/issue_study/map_window.sh "$name" --direct
-  python3 tests/sim/issue_study/report_window.py "$name" --direct
-  tests/sim/issue_study/map_window.sh "$name"
-  python3 tests/sim/issue_study/report_window.py "$name"
 done
 ```
 
@@ -231,13 +203,9 @@ first run's per-image counters and retirement digests exactly.
 
 Across the 22 images, geometric mean IPC increased by 1.57% with global
 selection alone, 8.70% with execute recovery alone and 10.67% with both.
-The rerouted control paths also affect the period. The default Nangate45 (45 nm) mapping
-gave 2.8379 ns for global selection and 4.7466 ns with both changes.
-The longest path of the latter runs from execute to the operand-read
-stage. With this mapping, the combined design would need a period at or
-below 3.2748 ns to match the baseline's estimated throughput. Both
-mappings favor global selection alone among these four implementations.
-The estimates use the same constraints and include observation pins.
+The matched ASAP7 flow gives 1,582 ps for global selection and 3,116 ps
+for the initial combined version. The exercise below keeps the earlier
+redirect while shortening the path that suppresses a younger write.
 
 ## Reproduce the ASAP7 comparison
 
@@ -264,7 +232,6 @@ files for each core. Use a separate scratch directory for all outputs.
    50 ps nonclock input transitions, zero I/O delays and 2 fF output
    loads are in `core.sdc`. Core arrays map to flip-flops and logic.
    The external scratchpads do not contribute timing arcs or area.
-   The earlier 10 ns, 5 fF Nangate45 results remain 45 nm controls.
 3. Run `route.sh` with the matching public ORFS ASAP7 platform at
    `df44b09f7fa26c05714b9670d860253315c9145d` and OpenROAD
    `26Q2-1164-g08f67ee5ec`. Use `physical.py` for the placement,
@@ -281,6 +248,49 @@ come from the same RTL measurements as the preceding sections.
 Multiplying by a reciprocal setup period produces a rate estimate.
 The reported setup and electrical violations preclude a closure claim.
 
+
+## Reproduce balanced recovery
+
+Use [the tested RTL, harness and reporting revision](https://github.com/Ypologist/KryptoNyte/tree/0d9c8ed47efcd3dd569a5c15def31fdcacfe028f)
+and [the paired implementation instructions](https://github.com/Ypologist/KryptoNyte/blob/eb99594512748dc36a585c64e7bcf9595f997e79/physical_design/asap7/BALANCE.md).
+The second link includes the documentation commit. Preserve the #61 input
+fingerprint and results for `combined`. The new configuration uses the same
+two ports, eight rows, 48 names, 64 prediction counters and ordered memory
+port. It registers one inclusive age mask and three flags per grant.
+
+```sh
+set -eu
+(cd rtl/SpecuNyte/rv32i && sbt test)
+tests/sim/check_window.sh balanced
+JOBS=6 python3 tests/sim/issue_study/window.py balanced
+cmp tests/sim/build/study/combined.json tests/sim/build/study/balanced.json
+```
+
+All five sbt suites passed. The 40 Spike comparisons at each latency and
+five directed ELF pairs passed. The worked example uses cycles 69–73 in
+`rtl/SpecuNyte/rv32i/target/balanced/control.6.exec`. Offsets are relative
+to `0x80000000`. Both complete 22-image runs matched the prior combined JSON,
+including counters and ordered retirement digests. Its SHA-256 is
+`77229f9098993c2d8cc1a4fdc53fba05915ed555d87df444d24ae1c6214b78ad`.
+
+For a fresh study set `BALANCED` to the absolute path of
+`rtl/SpecuNyte/rv32i/generated/balanced`. Use `study.sh check` to verify all
+19 elaborations and mapped netlists. Pass `--balanced` and `--study` to
+`report.py` to check every benchmark field. Compare `combined` and `balanced`
+with `GLOBAL_ONLY=1 THREADS=2`. The original 18 mapped rows are unchanged.
+Replaying both global routes from CTS reproduced the guides and timing.
+The balanced estimate uses 3,942.631 ps including I/O, with −6.553 ps
+minimum slack from reset, +55.555 ps internal hold and 385 slew failures.
+Detailed routing and extracted parasitics remain limited to the forwarded
+scalar design and the two-slot in-order design.
+
+## Historical diagnostic tables
+
+The four archived Nangate45 tables in `04_19_4e_historical.tex` retain the
+original numbers and units. The [prior experiment record](https://github.com/glossner/Structured_Computer_Architecture/blob/419929468f7e91275dfb8360a391eb57b208b049/Latex/CHAPTER19.md)
+preserves the library, scripts and commands for those 45 nm diagnostics.
+Their 10 ns clock and 5 fF load differ from the ASAP7 setup. All current
+physical comparisons, including the baselines, use ASAP7.
 
 ## Recover the cache tables
 

@@ -1,0 +1,149 @@
+% Chapter 19, data revision 1.4.0
+\subsection{Can we shorten recovery without adding a cycle?}
+\label{sec:balanced_recovery}
+\index{pipeline balancing!branch recovery}
+\index{reorder buffer!recovery mask}
+
+In the global route for \texttt{combined}, the longest path starts
+at bit 2 of an instruction in execute. It ends at bit 29 of physical
+register 8. Why should a branch instruction affect a register that it
+does not write? A younger instruction may be about to write that
+register. A redirect must cancel the write before the clock edge.
+Otherwise, the wrong result could wake a consumer or corrupt a
+physical name that the allocator is free to reuse.
+
+The two issue ports already present their grants in age order.
+We also know both ROB slot numbers one cycle before we know the
+branch outcomes. The \texttt{balanced} variant uses these two facts.
+During register read it asks a hypothetical question for each port.
+If this instruction redirects, which slots survive? It records the
+answer as a 16-bit mask. For a head slot $h$ and candidate slot $b$,
+slot $s$ survives if
+\[
+  ((s-h)\bmod 16) \leq ((b-h)\bmod 16).
+\]
+The redirecting instruction itself must survive.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.61cm,y=0.62cm,font=\small]
+\foreach \k in {0,...,15} {
+  \node at (\k,2.1) {\k};
+  \foreach \y in {0,1} {
+    \draw[black!50] (\k-0.46,\y-0.42) rectangle (\k+0.46,\y+0.42);
+  }
+}
+\foreach \k in {14,15,0,1} {
+  \fill[blue!18] (\k-0.45,0.59) rectangle (\k+0.45,1.41);
+  \node at (\k,1) {1};
+}
+\foreach \k in {2,...,13} {\node[black!65] at (\k,1) {0};}
+\foreach \k in {14,15,0,1,2,3} {
+  \fill[orange!25] (\k-0.45,-0.41) rectangle (\k+0.45,0.41);
+  \node at (\k,0) {1};
+}
+\foreach \k in {4,...,13} {\node[black!65] at (\k,0) {0};}
+\node[left] at (-0.6,2.1) {ROB slot};
+\node[left] at (-0.6,1) {Port 0, $b=1$};
+\node[left] at (-0.6,0) {Port 1, $b=3$};
+\draw[->,thick] (14,3.05) -- (14,2.52);
+\node[above] at (14,3) {Head};
+\end{tikzpicture}
+\caption{Two possible recovery masks computed during register read.
+The head is at slot 14. Age increases through 15 and wraps to 0.
+Only occupied slots selected by the winning mask survive.}
+\label{fig:balanced_masks}
+\end{figure}
+
+Suppose slots 14 and 15 retire as we enter execute in
+Figure~\ref{fig:balanced_masks}. Their mask bits are still set,
+but those slots have left the live set. Retirement cannot pass an
+instruction that has yet to execute. A full buffer cannot allocate
+its departing row on the same edge. Hence the saved bits still give
+the correct answer for every live instruction. A design that can
+reallocate a departing row immediately would have to revisit this
+argument.
+
+In execute, compare the operands and check the low address bits in
+parallel with the integer ALU. A fault at the head has first priority.
+A fault discovered earlier blocks any redirect younger than itself.
+If port 0 discovers a fault or misprediction, port 1 cannot redirect.
+Otherwise port 1 may select its own mask. The complete ALU result
+and exception record still go to writeback. Stores still wait for
+commit. The two masks and three one-bit checks per port cost
+$2(16+3)=38$ additional flip-flops. We have used the existing
+register boundary.
+
+\paragraph{Checking the cycle in which the redirect occurs.}
+In the delayed-memory trace, the two instructions at offsets
+\texttt{58} and \texttt{68} (hexadecimal) issue together in cycle 69.
+The machine reads their operands and prepares the masks in cycle 70.
+It redirects in cycle 71 and retires the branch at offset
+\texttt{58} in cycle 73. Both implementations produce the same
+trace. An extra stage on the branch path would have changed this test.
+
+The balanced core passed the same 40 architectural tests against
+Spike both with immediate replies and with variable waits.
+Five directed programs also matched the original cycle and
+retirement traces at both latencies. In simulation, assertions compare
+the winning redirect and the surviving instructions with the
+original arbitration. On each of the 22 benchmark images, every
+recorded counter and retirement digest matched \texttt{combined} in both runs.
+Each complete run retired 236,802,283 instructions in 365,525,529
+cycles. The geometric mean IPC remained 0.658629.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Build & Cells & Flops & Area ($\mu$m$^2$) & Placed (ps) & CTS (ps) \\
+\midrule
+\texttt{combined} & 142,135 & 11,766 & 12,188 & 5,413 & 5,430 \\
+\texttt{balanced} & 142,547 & 11,804 & 12,236 & 3,751 & 3,777 \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Stage & Build & Period (ps) & MHz & M inst/s & Area ($\mu$m$^2$) \\
+\midrule
+Mapped & \texttt{combined} & 3,116.042 & 320.9 & 211.4 & 12,188 \\
+       & \texttt{balanced} & 1,775.002 & 563.4 & 371.1 & 12,236 \\
+Global & \texttt{combined} & 5,743.919 & 174.1 & 114.7 & 12,946 \\
+       & \texttt{balanced} & 3,942.631 & 253.6 & 167.1 & 12,971 \\
+\bottomrule
+\end{tabular}
+\caption{Balancing the two-wide recovery path with the same ASAP7
+constraints. The upper table gives mapped cell counts and area,
+then setup periods after placement and clock-tree synthesis.
+The lower table uses each stage's cell area and all-path period.
+Rates combine simulated IPC with estimated clock frequency.}
+\label{tab:balance_cost}
+\end{table}
+
+\paragraph{Where did the limiting path go?}
+After mapping, the longest path starts at the ROB head and ends
+at a physical register. The estimated instruction rate rises 75.55\%
+for 0.39\% additional cell area. After global routing, the longest
+path starts at the lane-zero completion read address and ends at
+bit 0 of physical register 11. The worst paths into control,
+rename, issue/read and writeback now require 2,962, 3,130, 3,523
+and 3,943\,ps, respectively. Their common starting point suggests
+examining how completion and fault information reaches each write
+enable before adding another stage.
+
+The global rate estimate rises 45.69\% for 0.19\% additional cell
+area. At 167.1 million instructions per second, the new design
+still trails \texttt{unified} at 173.8. Faster recovery in cycles
+does not guarantee faster completion in seconds.
+
+The global router reported no overflow. Repeating global routing from
+the saved clock trees reproduced the guides and timing. Yet the
+balanced design misses the 1,000\,ps setup constraint by 2,943\,ps.
+The minimum slack from reset is $-6.553$\,ps and internal hold slack
+is $+55.555$\,ps. Slew violations rose from 346 to 385.
+Neither design in this pair has a detailed route with extracted
+parasitics. These periods remain estimates.

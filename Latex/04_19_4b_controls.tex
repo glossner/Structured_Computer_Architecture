@@ -230,33 +230,6 @@ than one cycle per retired instruction on average across the suite.
 
 \subsection{What does the earlier decision cost?}
 
-\begin{table}[htbp]
-\centering
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lrrrrrr@{}}
-\toprule
-Build & Cells & Area ($\mu$m$^2$) & Reg. (ns) & All (ns) & MHz & M inst/s \\
-\midrule
-\multicolumn{7}{@{}l}{\emph{Fixed ABC sequence}} \\
-\texttt{specu} & 60,114 & 121,033 & 2.4809 & 2.9858 & 334.9 & 199.3 \\
-\texttt{unified} & 67,608 & 134,675 & 2.4286 & 2.8965 & 345.2 & 208.7 \\
-\texttt{early} & 67,798 & 135,565 & 3.8404 & 3.8404 & 260.4 & 168.5 \\
-\texttt{combined} & 74,199 & 147,893 & 3.6708 & 3.6708 & 272.4 & 179.4 \\
-\midrule
-\multicolumn{7}{@{}l}{\emph{Default ABC sequence}} \\
-\texttt{specu} & 59,491 & 108,022 & 2.9591 & 2.9591 & 337.9 & 201.1 \\
-\texttt{unified} & 72,327 & 118,175 & 2.8379 & 2.8379 & 352.4 & 213.0 \\
-\texttt{early} & 65,490 & 119,894 & 4.7124 & 4.7124 & 212.2 & 137.3 \\
-\texttt{combined} & 76,339 & 129,445 & 4.7466 & 4.7466 & 210.7 & 138.8 \\
-\bottomrule
-\end{tabular}
-\caption{Nangate45 (45\,nm) core estimates before layout. The two ABC flows use the
-constraints and columns of Tables~\ref{tab:window_ppa} and
-\ref{tab:window_default}. Compare machines within one flow.}
-\label{tab:control_map}
-\end{table}
-
 At a fixed clock the combined machine wins this comparison.
 How much longer could its period be before it lost that advantage?
 Equate instructions per unit time on the two machines.
@@ -267,22 +240,14 @@ Equate instructions per unit time on the two machines.
  \frac{T_{\rm combined}}{T_{\rm specu}}
    = \frac{0.6586}{0.5951} \simeq 1.107 .
 \]
-With the default mapping in Table~\ref{tab:control_map}, the baseline
-period of 2.9591~ns leaves a budget of about 3.27~ns. The combined
-design needs an estimated 4.7466~ns.
+With an ASAP7 mapped period of 1,629\,ps for \texttt{specu},
+the combined design has a budget of about 1,803\,ps.
+Its measured IPC is higher, but its estimated period is 3,116\,ps.
+The issue-only change, \texttt{unified}, gives the best rate of
+these four designs at 382.1 million instructions per second
+(Table~\ref{tab:asap7_suite}).
 
-The execute decision controls which writes may proceed. In the default
-mapping, the longest path for \texttt{early} starts at an instruction
-in execute and ends at the physical register file. For
-\texttt{combined} the path reaches a register in the operand-read
-stage. This is a cost of deciding in one cycle which instructions survive
-and gating their updates.
-
-Both mappings give the highest estimated throughput of these four
-machines to \texttt{unified}. Moving from \texttt{specu} to
-\texttt{unified} in the default mapping increased cell area by 9.4\%
-and estimated throughput from 201.1 to 213.0 million instructions
-per second. The longest fixed paths for the two commit-time designs end
-at observation pins, which is why the register-only columns matter.
-A placed design with real memories and wires could give a different
-answer.
+A misprediction must suppress writes by younger instructions before
+the clock edge. The branch result therefore reaches far beyond the
+fetch PC. Let us follow that path, then see whether we can move
+part of its work to an earlier stage.
