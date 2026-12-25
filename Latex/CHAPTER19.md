@@ -538,6 +538,74 @@ python3 -B "$here/collect.py" --code "$K" --study "$STUDY" \
 cmp "$REPLAY/records.json" "$here/records.json"
 ```
 
+### Reproduce the stage budgets
+
+Teaching revision v1.6.1 adds the [pipeline balancing method](04_19_4c_asap7.tex)
+before the [recovery example](04_19_4d_balance.tex). The v1.6.0 data,
+workloads and timing boundary are unchanged. To reproduce the table,
+reuse the replay above with the same `K`, `ASAP7_LIB`, `REPLAY` and
+`WORK`. Use fresh output directories. Each query restricts the
+launch and capture registers on the same mapped netlist. The selectors
+match the part of a logical name preceding its first underscore or
+array index, so `a` selects both operand lanes and excludes `atWb`.
+
+```sh
+set -eu
+export pd="$K/physical_design/asap7" ASAP7_LIB
+cat > "$WORK/budgets.tcl" <<'TCL'
+read_liberty $::env(ASAP7_LIB)
+read_verilog netlist.v
+link_design [string trim [exec cat top]]
+read_sdc $::env(pd)/core.sdc
+proc cells_for {args} {
+    return [get_cells [exec python3 -c {
+import json, re, sys
+names = json.load(open("registers.json"))
+print(*(cell for cell, q in names.items() if re.split(r"[_\[]", q)[0] in sys.argv[1:]))
+    } {*}$args]]
+}
+set any [all_registers]
+set ex {x a b executing}
+if {$::env(build) eq "balanced"} {
+    lappend ex prefixes badDirect indirect decodedFault
+    report_checks -from $any -to [cells_for prefixes] -path_delay max -digits 4 > masks.rpt
+}
+foreach {name capture} {read {read reading} operands {a b} valid executing
+                        writeback {results atWb wbValid}} {
+    report_checks -from $any -to [cells_for {*}$capture] -path_delay max -digits 4 > $name.rpt
+}
+foreach {name launch} [list execute $ex head head] {
+    report_checks -from [cells_for {*}$launch] -to [cells_for prf] -path_delay max -digits 4 > $name.rpt
+}
+TCL
+for build in combined balanced
+do
+  export build
+  (
+    mkdir "$WORK/$build-budgets"
+    cd "$WORK/$build-budgets"
+    for f in netlist.v netlist.sha256 top registers.json r2r.rpt
+    do
+      cp "$REPLAY/$build/$f" .
+    done
+    sha256sum -c netlist.sha256
+    sta -threads 2 -no_init -exit "$WORK/budgets.tcl"
+    groups="read operands valid writeback execute head r2r"
+    if [ "$build" = balanced ]; then groups="$groups masks"; fi
+    for name in $groups
+    do
+      grep -H ' slack (' "$name.rpt"
+    done
+  )
+done
+```
+
+Subtract each reported slack from 1,000 ps. The mask group exists
+only in `balanced`. The `execute.rpt` and `head.rpt` periods change
+from 3,116.0417 and 1,849.2709 ps to 1,705.0914 and 1,775.0016 ps.
+Check both against the unrestricted `r2r.rpt`. The largest path in
+a subset need not limit the clock.
+
 ### Add a design
 
 1. Keep [the comparison](04_19_5_cumulative.tex) after all Chapter 19

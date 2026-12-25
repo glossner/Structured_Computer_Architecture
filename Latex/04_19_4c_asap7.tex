@@ -194,14 +194,98 @@ Estimated rate improves 61.25\%, while total execution time falls
 38.17\%. Including the allocation output in the baseline would
 overstate the benefit of cutting the internal path.
 
-In \texttt{unified}, a source tag now affects which preceding store
-tag enters the read stage. A local comparison tree could reduce
-the selection delay. In both execute-recovery designs the longest
-path starts at an instruction bit in execute and ends in the physical
-register file. Moving the redirect earlier improved IPC, but it also
-put the decision to suppress a younger write in this cycle.
-In Section~\ref{sec:balanced_recovery} we move the age comparisons
-into register read and measure the change.
+In \texttt{unified}, a source tag affects which preceding store tag
+enters the read stage. A local comparison tree might help there.
+In \texttt{early} and \texttt{combined}, moving the redirect to execute
+improved IPC but put the decision to suppress a younger write on the
+longest path. Can we keep the earlier redirect and shorten that path?
+
+\subsection{Balancing work across pipeline stages}
+\label{sec:pipeline_balancing}
+\index{pipeline balancing!stage budgets}
+\index{static timing analysis!launch and capture}
+
+Suppose one stage finishes early while its neighbor misses the clock
+edge. An edge-triggered register prevents the slower stage from
+borrowing the unused time. Can we change \emph{what} crosses that
+boundary so that each stage finishes sooner than the old limit?
+
+\paragraph{Locate the work.}
+For each stage, use static timing analysis (STA) to find the worst
+setup path into its registers. Record the launch register, the logic
+along the path and the capture register. Trace feedback separately.
+For example, a valid bit at the entrance to execute may depend on a
+branch already in execute. Keep the library corner, mapping procedure,
+clock and I/O constraints fixed. With our ideal 1,000\,ps reference
+clock, a group with worst setup slack $s_i$ needs
+$T_i=1{,}000\,{\rm ps}-s_i$, including clock-to-Q and setup.
+Take the maximum over all captures in a stage, then over the whole
+core. Look for a neighboring stage with time to spare.
+
+\paragraph{Move the part that is ready.}
+Work backward from the late decision. Which inputs are available one
+stage earlier? For a branch, the PC and displacement can be ready
+before the comparison operands. Compute the target early, carry it
+through the existing register and let the comparison select the next
+PC. Conversely, delay work only if every consumer can wait. Check the
+forwarding path as well as the register file. A dependent instruction
+may need the value long before it is written back.
+
+\paragraph{Check each clock edge.}
+Carry the instruction's tag and valid bit with each partial result.
+A stall must hold them together and a flush must kill them together.
+Keep exception priority, redirect latency and the cycle in which a
+result can be forwarded unchanged. Only a committed store may change
+memory. Count the extra flip-flops and measure cell area after mapping.
+Extra multiplexers and fanout can consume the time saved.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Launch & Capture & \texttt{combined} & \texttt{balanced} \\
+\midrule
+Any register & Read-stage inputs & 2,881 & 1,678 \\
+Any register & Execute operands & 534 & 542 \\
+Any register & Recovery masks & --- & 610 \\
+Any register & Execute valid bits & 2,538 & 1,095 \\
+Any register & Writeback inputs & 2,440 & 1,378 \\
+Execute inputs & Physical register file & \textbf{3,116} & 1,705 \\
+ROB head & Physical register file & 1,849 & \textbf{1,775} \\
+\bottomrule
+\end{tabular}
+\caption{Stage budgets before and after balancing recovery. Each
+entry gives the worst mapped ASAP7 TT setup requirement in ps from
+the launch group to the capture group. Bold marks the core limit.
+The original design has no mask registers.}
+\label{tab:stage_budgets}
+\end{table}
+
+\paragraph{Find the new limit.}
+Table~\ref{tab:stage_budgets} previews the experiment in
+Section~\ref{sec:balanced_recovery}. Register read now prepares
+recovery masks in parallel with reading the operands. Allow 610\,ps
+for the slower of these two tasks. The parallel paths do not add.
+The execute valid bits need 1,095\,ps. The path from execute to the
+physical file falls to 1,705\,ps. Why would shortening it further
+have no effect on this clock? A separate path from the ROB head to
+the same file now needs 1,775\,ps.
+
+\paragraph{Did the program finish sooner?}
+Compare retirement traces, measured IPC and cycle counts $C$ on the
+same inputs. With mapped period $T$, the estimated time ratio is
+\[
+  \frac{t_{\rm after}}{t_{\rm before}} =
+  \frac{C_{\rm after}}{C_{\rm before}}\,
+  \frac{T_{\rm after}}{T_{\rm before}} .
+\]
+Adding a stage costs another clock-to-Q and setup interval and may
+delay forwarding or add a cycle to every misprediction. A shorter
+period wins only if the product falls below one. In the next
+example the cycle ratio is exactly one, so the period alone
+determines the time saved.
 
 \input{04_19_4d_balance}
 
