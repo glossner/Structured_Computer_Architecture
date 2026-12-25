@@ -1,7 +1,8 @@
-# Chapter 19 experiment record v1.8.0
+# Chapter 19 experiment record v1.9.0
 
 This revision records the RV32I measurements behind the cache, issue-width
-and scheduling sections. It leaves the teaching snapshot unchanged.
+and scheduling sections. The [SMT experiment](#replay-simulnyte) adds a
+separate concurrent comparison. It leaves the teaching snapshot unchanged.
 The [final comparison](#reproduce-and-extend-the-final-processor-tables)
 combines measured cycles with mapped ASAP7 TT register-to-register
 setup periods. The [path data](chapter19/timing.csv) also identify
@@ -30,6 +31,8 @@ check of which instructions actually retire.
 | Scalar trials through S3 | [c36d2608a6cdc7d20af6009355d47234ccfa4959](https://github.com/Ypologist/KryptoNyte/tree/c36d2608a6cdc7d20af6009355d47234ccfa4959) | Pending [PR #67](https://github.com/Ypologist/KryptoNyte/pull/67), based on #66 |
 | DeepNyte through D7 | [c061ff3cc19930b46436ae3a0be64a81de33fd58](https://github.com/Ypologist/KryptoNyte/tree/c061ff3cc19930b46436ae3a0be64a81de33fd58) | Pending [PR #68](https://github.com/Ypologist/KryptoNyte/pull/68), based on #67 |
 | All trial fingerprints and reports | [cf96c53c486a8f6eac3fd42c0d21c43dc986346a](https://github.com/Ypologist/KryptoNyte/tree/cf96c53c486a8f6eac3fd42c0d21c43dc986346a) | Reporting revision of #68 |
+| SimulNyte and reference tests | [ac8ed3cf21798bf77bdd26d6871f969902bec94a](https://github.com/Ypologist/KryptoNyte/tree/ac8ed3cf21798bf77bdd26d6871f969902bec94a) | Pending [PR #69](https://github.com/Ypologist/KryptoNyte/pull/69), based on #68 |
+| SimulNyte measurements | [d24730626f61327635bdbbe1ccb16a15d9a96756](https://github.com/Ypologist/KryptoNyte/tree/d24730626f61327635bdbbe1ccb16a15d9a96756) | Pending [PR #70](https://github.com/Ypologist/KryptoNyte/pull/70), based on #69 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -347,6 +350,105 @@ per replayed event, so those results describe cycles per event.
 The four-stream data were checked against the archived records. They
 were not regenerated in the five-core run.
 
+## Replay SimulNyte
+
+Revision v1.9.0 adds an [SMT teaching section](04_19_4h_smt.tex).
+[SimulNyte 1](chapter19/rv32i.tex) belongs to the single-thread cohort.
+The [equal-work tables](chapter19/smt.tex) keep concurrent workloads
+separate. The previous v1.8.1 precise-exception trace, D7 experiment,
+scalar listings and release pin remain in place. The proposed hardware
+and measurements have not been released.
+
+### Distinguish sharing from duplication
+
+Start with [D7 at #68](https://github.com/Ypologist/KryptoNyte/tree/cf96c53c486a8f6eac3fd42c0d21c43dc986346a).
+In [the shared D7 window](https://github.com/Ypologist/KryptoNyte/blob/ac8ed3cf21798bf77bdd26d6871f969902bec94a/rtl/SpecuNyte/rv32i/src/main/scala/scabook/riscv/RiscvSpeculative.scala)
+trace how `admitted` guards prefix acceptance, `grant` qualifies
+dequeue and the pipeline carries the local tag. In
+[the new top](https://github.com/Ypologist/KryptoNyte/blob/ac8ed3cf21798bf77bdd26d6871f969902bec94a/rtl/SimulNyte/rv32i/src/main/scala/scabook/riscv/RiscvSimul.scala)
+compare the loop over harts with the loop over four banks. Only the
+latter creates execution lanes. A hart can win multiple banks. Its
+private map, PRF, eight four-slot ROB rows, load/store state and 64
+predictor counters survive another hart's cleanup. Inspect
+[the directed fault test](https://github.com/Ypologist/KryptoNyte/blob/ac8ed3cf21798bf77bdd26d6871f969902bec94a/rtl/SimulNyte/rv32i/src/test/scala/scabook/riscv/IsolationSpec.scala).
+The printed issue masks on cycles 16 and 17 are `8,0,2,0` and
+`2,0,13,0`. At 24 a store error stops H0 from changing memory.
+H0's stopped bit is visible on 26. H2 retires a store on 25 and a
+load on 27. H1's skipped word never writes.
+
+The [hardware recipe](https://github.com/Ypologist/KryptoNyte/blob/ac8ed3cf21798bf77bdd26d6871f969902bec94a/rtl/SimulNyte/rv32i/README.md)
+starts with `tests/sim/check_simul.sh`. All 240 single-active-hart
+runs matched D7's per-cycle retirement files. All 480 concurrent
+architectural hart-runs and 24 directed hart-runs matched their own
+Spike signatures and streams at immediate and variable latency. During
+memory waits the external store or load must retain its owner and
+payload. The gate reconstructs strict memory records and checks the
+actual number of wait cycles. The 40 architectural cases and the
+four directed programs do not establish certification or side-channel
+isolation.
+
+### Repeat the measurement
+
+Use the exact [reporting checkout](https://github.com/Ypologist/KryptoNyte/tree/d24730626f61327635bdbbe1ccb16a15d9a96756).
+The checked inputs are the same RV32I images from the width study.
+Follow the [recipe](https://github.com/Ypologist/KryptoNyte/blob/d24730626f61327635bdbbe1ccb16a15d9a96756/physical_design/asap7/smt/README.md)
+through the simulation, mapping, stage and activity commands, using
+the same external scratch directory. The [engineering record](https://github.com/Ypologist/KryptoNyte/blob/d24730626f61327635bdbbe1ccb16a15d9a96756/physical_design/asap7/smt/RESULTS.md)
+reports the path decomposition and exact control. From the book root
+compare every regenerated table.
+
+~~~bash
+for file in Latex/chapter19/smt/smt-*.csv; do
+  cmp "$file" "$scratch/tables/$(basename "$file")"
+done
+python3 -B Latex/chapter19/summary.py --check
+python3 -B -m unittest discover -s Latex/chapter19 -v
+~~~
+
+* [Hart rows](chapter19/smt/smt-harts.csv) record 202 measured jobs
+  and 1,856,676,733 actual retirements. Per-hart IPC uses time until
+  the job finishes. Lateness in cycles and estimated milliseconds
+  compares service with the same image alone. Projected start and
+  finish include previous batches of the same four-job list.
+* [Batch rows](chapter19/smt/smt-batches.csv) cover 94 launches. The
+  longest job sets makespan. Jain's index compares service rates
+  relative to each job's own baseline. Fast jobs leave their hart idle.
+  Independent batches may run concurrently on the simulation host.
+* [Work rows](chapter19/smt/smt-work.csv) use repeated homogeneous
+  batches for the 88-job comparison. This is an equal-work calculation,
+  with 947,209,132 retired instructions per configuration. For a mixed
+  list, start consecutive groups of one, two or four jobs. Sum measured
+  batch durations with a barrier and no modeled relaunch overhead.
+  These are separate four-job comparisons. Never add their retirements
+  to the 88-job denominator.
+* [Timing](chapter19/smt/smt-timing.csv) and [119 register groups](chapter19/smt/smt-stages.csv)
+  give the independent periods, area, limiting pins and delay budgets.
+  The register-to-register limit of 911.9418 ps on four harts precedes
+  a 1009.7224 ps all-path limit at retirement data bit 16. A single
+  context matches D7 cycles but has a different mapped clock.
+* [Energy](chapter19/smt/smt-energy.csv) applies only to six verified
+  Dhrystone and software DSP batches. In a separate 500 MHz, 2 ns
+  pilot, OpenSTA used observed high fractions and toggle counts on
+  every cell driver and non-clock input. Two runs reproduced the
+  activity hashes and reported totals. Multiply total watts by cycles
+  and 2 ns, then divide by the number of copies for nJ/job.
+  The model omits glitches, external memories, distribution of the
+  clock and routed wiring. It gives no suite-wide power result.
+
+| List | Job 0 | Job 1 | Job 2 | Job 3 |
+|---|---|---|---|---|
+| Compute | aha-mont64 | crc32 | nettle-sha256 | nettle-aes |
+| Control | nsichneu | huffbench | statemate | slre |
+| Data | nettle-aes | sglib-combined | nettle-sha256 | picojpeg |
+| Varied | coremark | crc32 | nettle-aes | nsichneu |
+
+Each mix contains several instruction classes. For example, `nsichneu` has many loads as well as branches.
+[The table generator](chapter19/smt_tables.py) checks per-image identity,
+work, schedule, ratios, timing budgets and energy before typesetting.
+For a new SMT machine keep the hardware quotas explicit and add its own
+clock, area, jobs, tests and batch definition. Keep a different image
+set or ISA in a separate cohort.
+
 ## Reproduce and extend the final processor tables
 
 The [configuration list](chapter19/processors.csv) covers the implemented
@@ -390,10 +492,10 @@ arithmetic. The [earlier all-path dataset](https://github.com/glossner/Structure
 remains available for comparison. The RTL, netlists, input hashes,
 cycle counts and validation outcomes did not change.
 
-Six builds have stricter interface limits. Instruction inputs drive
+Seven single-thread builds have stricter interface limits. Instruction inputs drive
 the worst setup paths on `fe` and `zfe`. Allocation event bit 2 is
 the limiting output on `pair32`, `quad32` and `quad64`. D7 has a slightly
-slower pending-count output. The printed
+slower pending-count output. SimulNyte 1 is limited at a retirement data pin. The printed
 equals sign means the two periods coincide. A system using these ports
 must account for the interface paths, external memory and clock
 distribution before adopting a frequency.
@@ -401,11 +503,11 @@ distribution before adopting a frequency.
 ### Read the numbers
 
 * The RV32I reference is `issue1`, the one-slot version of the width
-  study. The 31 designs each retired 236,802,283 instructions across
+  study. The 32 designs each retired 236,802,283 instructions across
   the same 22 images. Each run starts from reset and stops at the
   first nonzero mailbox store. Each of the five scalar designs was
   replayed twice. The 15 previously reported scalar counts reproduced.
-  Scalar runs check image identity, result and retire count. The 26
+  Scalar runs check image identity, result and retire count. The 27
   later designs also agree on a retirement digest per image.
 * Use `mapped_r2r_period_ps = 1000 - r2r_slack_ps` and
   `mapped_r2r_MHz = 10^6 / mapped_r2r_period_ps`. The fields
@@ -446,7 +548,7 @@ distribution before adopting a frequency.
 
 ### Compare each change with its baseline
 
-The [21 paired rows](chapter19/comparisons.csv) use the exact
+The [22 paired rows](chapter19/comparisons.csv) use the exact
 revisions in the Sources table. For the issue and recovery controls,
 compare `unified`, `early` and `combined` at #61 with `specu` at #58.
 Compare `balanced` at #63 with `combined` at #61. At #59 use `pair32`
@@ -454,10 +556,11 @@ to isolate width and `quad32` to study window size. Use `quad32`
 at #59 for the equally wide, equally sized window in `deep` at #60.
 The eighth and ninth rows pair `deep` with `retimed` and `issue1` with `staged`.
 
-The other twelve pairs compare neighboring trials and both selected
+The next twelve pairs compare neighboring trials and both selected
 variants against their respective controls. The first nine feed the
 earlier percentage table. The feedback section uses `trials.tex` for
-absolute values before and after each change.
+absolute values before and after each change. The last pair compares
+D7 with the one-hart SMT control on the same instruction stream.
 
 These designs passed the 40 architectural comparisons against Spike
 at each memory latency, their directed tests and the 22-image retirement
@@ -723,12 +826,13 @@ coverage excludes the separate privileged trap tests.
 
 First reproduce the experiments above with the documented revisions,
 toolchain and library. Use these absolute paths without spaces. `K` is
-a KryptoNyte checkout at `cf96c53c486a8f6eac3fd42c0d21c43dc986346a`.
+a KryptoNyte checkout at `d24730626f61327635bdbbe1ccb16a15d9a96756`.
 `STUDY` contains the 22-image manifest, binaries, `measurements.json`
 and the ReorderNyte and speculative JSON files through `balanced.json`,
 plus `retimed.json`, `staged.json` and the ten feedback trial JSONs.
 `MAPPED` contains the 31 matching ASAP7 report directories from
-`study.sh`. Set `ASAP7_LIB` to the verified TT Liberty file and `LEF`
+`study.sh` plus the verified `simul1` directory from the SMT experiment.
+Keep the six checked SMT files under `Latex/chapter19/smt`. Set `ASAP7_LIB` to the verified TT Liberty file and `LEF`
 to `asap7sc7p5t_28_R_1x_220121a.lef`. Set `WORK` to a new empty scratch
 directory. Keep the original runs and generated files separate.
 
@@ -787,8 +891,9 @@ cmp "$WORK/records.json" "$here/records.json"
 
 The collector verifies port constraints, timing units, mapped netlist
 hashes, cell areas and path classes. It checks the scalar elaborations
-against their simulated RTL fingerprints, and the 31 RV32I mappings
-against the public revision manifest. The seven additional netlists and
+against their simulated RTL fingerprints, and the 31 earlier RV32I mappings
+against the public revision manifest. It also checks the new wrapper
+against the SMT fingerprint and requires D7 cycle equality. The seven additional netlists and
 their setup and hold reports also reproduced on a second mapping.
 We repeated static timing analysis on the 25 original mapped netlists
 in fresh directories with the same OpenSTA script. Both setup reports

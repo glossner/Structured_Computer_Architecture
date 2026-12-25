@@ -17,6 +17,16 @@ class SummaryTests(unittest.TestCase):
     def compute(self, records=None):
         return summary.compute(PROFILES, deepcopy(records or RECORDS))
 
+    def test_smt_evidence(self):
+        data = summary.smt_tables.read()
+        self.assertEqual(summary.smt_tables.render(RECORDS, data), (SUMMARY_DIR / "smt.tex").read_text())
+        for table, key in (("harts", "trace"), ("energy", "nJ_per_job"), ("work", "cycles"),
+                           ("stages", "comb_ps"), ("batches", "jain")):
+            broken = deepcopy(data)
+            broken[table][-1][key] = "0"
+            with self.subTest(table=table), self.assertRaises(ValueError):
+                summary.smt_tables.render(RECORDS, broken)
+
     def test_rv32i_table_ends_chapter(self):
         latex = SUMMARY_DIR.parent
         book = (latex / "00_main.tex").read_text()

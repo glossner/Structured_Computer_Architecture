@@ -171,7 +171,7 @@ DeepNyte trials D1--D7 & Pending PR \#68 & \texttt{c061ff3cc199} \\
 \bottomrule
 \end{tabular}
 \caption{KryptoNyte sources for Chapter 19, data revision 1.8.0.
-The combined run includes the width experiment.}\label{tab:issue_sources}
+The combined run includes the width experiment. Section~\ref{sec:simulnyte} gives the later SMT revisions.}\label{tab:issue_sources}
 \end{table}
 
 \subsection{Measuring useful issue width}
@@ -447,9 +447,10 @@ test cases. It confers no ISA certification.
 \input{04_19_4b_controls}
 \input{04_19_4c_asap7}
 \input{04_19_4e_historical}
+\input{04_19_4h_smt}
 
-The in-order and out-of-order designs both choose instructions in
-hardware from an ordinary sequential binary. We next consider what
+In all these designs, hardware selects instructions from ordinary
+sequential binaries. We next consider what
 changes when the compiler specifies which operations belong together.
 
 \section{VLIW Processors}\label{riscvVLIW}
@@ -562,6 +563,7 @@ program and examined how to compare them.
     211.4 to 371.1 million instructions per second. The comparison
     uses one typical corner and excludes wire delays.
     \item VLIW encodes parallel work in an instruction packet.
+    \item SimulNyte shares four issue lanes across hardware threads. More jobs can finish per second even as each job takes longer. Compare equal work, the clock period and individual service times in Section~\ref{sec:cumulative_smt}.
 \end{itemize}
 
 
