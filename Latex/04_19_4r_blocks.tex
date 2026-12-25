@@ -1,0 +1,401 @@
+% Chapter 19 experiment record v1.20.0
+\begingroup\normalfont
+\input{chapter19/blocks}
+\section{Can the next block arrive in time?}
+\label{sec:packet_speculation}
+\index{speculation!successive basic blocks}
+\index{branch prediction!packet successor}
+
+Suppose a loop jumps from block $A$ to $B$, which jumps to $C$.
+The four integer lanes can resolve several branches together.
+How many of those target addresses can the front end follow in
+one clock? On Tag the answer is one. Yet an older branch can
+still be unresolved after several younger branches have entered
+the window. Prediction bandwidth and the number of outstanding
+predictions measure different things.
+
+Keep four issue banks, eight ROB rows of four positions each
+and 80 physical names. The same hart uses a 4\,MiB scratchpad.
+Tag is the RV32I control. The late
+return-stack check and two-clock ALU dependence remain in place.
+KryptoNyte revision \texttt{ecf2cf4} adds two independent controls
+in \texttt{RiscvSpeculative.scala}. See \texttt{chapter19/blocks/}
+for source links and measurements. The release pin is unchanged.
+
+\paragraph{Change one edge.}
+Tag fetches four words at a time. When decode predicts a taken
+transfer, it discards the sequential packet already being fetched.
+\emph{Tandem} remembers a successor for the starting PC of a
+packet. In this example both guesses agree with decode.
+
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Stage & $t$ & $t+1$ & $t+2$\\
+\midrule
+Tag fetch & $A$ & $A+16$ discarded & $B$\\
+Tandem fetch & $A$ & $B$ & $C$\\
+Tandem decode & previous & $A$ checks $B$ & $B$ checks $C$\\
+Tandem rename & older & previous & $A$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A packet may contain several fall-through branches. The first
+predicted exit ends it. Neither machine fills the remaining slots
+with words from a taken target. In a 24-iteration test the warmed
+front end visits word offsets 8, 16 and 24 on consecutive clocks.
+The final loop exit reverses direction. Only the final store of zero
+is accepted.
+
+\paragraph{Size the table before building it.}
+Start cold on each original retirement stream. End a packet after
+four words or at a nonsequential successor. Train a direct-mapped,
+full-tag table immediately. This replay ignores speculative
+fetches and delayed training. A jump to the next word looks like
+fall-through. Over the original 22 images there are 45,407,061
+nonsequential successors. Tables of 16, 32, 64 and 128 entries supply 31.66, 32.74, 33.99 and 35.12 million
+correct targets. We chose 32 entries for a small hardware trial.
+
+\RVWorked{Why does the 32-entry result give two different percentages?}
+{It supplies $32{,}739{,}006/45{,}407{,}061=72.1\%$ of the observed
+exits and $32{,}739{,}006/35{,}122{,}390=93.2\%$ of the 128-entry
+hit count. It also suggests an unnecessary target on 4,647,361
+sequential edges. Neither percentage measures clocks saved.}
+
+\clearpage
+\subsection{Which decisions can be undone?}
+\index{precise exceptions!speculative scratch reads}
+\index{memory ordering!speculative reads}
+
+\paragraph{Two different recovery points.}
+Tandem saves a packet PC and its fall-through. Decode recomputes
+the first predicted exit using the same 64 direction counters
+and eight-entry return stack as Tag. On disagreement it discards
+the tentative successor before rename and fetches the decode choice.
+A match only means that two predictors agree.
+
+As in Tag, several packets can rename past an unresolved branch.
+Execution can park a corrected address at writeback. The oldest
+retiring correction decides whether to use it. The committed map,
+physical ownership and return stack form the architectural
+checkpoint. Cleanup discards all younger work. There is no map
+copy per branch. In one test two successive stale return addresses
+lead to stores. Neither store reaches the port. A second test holds
+an older load and then faults it. The younger jumps can issue,
+but none retires. This is the ordered boundary of
+Section~\ref{sec:rob} applied to synchronous faults.
+
+\paragraph{Can we use the value of a younger load?}
+\emph{Scout} keeps Tag's fetch unit. It tries a load on an idle
+data port after address calculation. Every load carries a count
+of preceding stores at dispatch, including earlier lanes in the
+same packet. The count must equal the number of accepted stores.
+An unknown older store address therefore blocks the preview too.
+The counts wrap at 64. At most 32 instructions can be live,
+and a younger store cannot retire past a waiting load.
+
+\begin{center}\small
+\begin{tabular}{@{}lp{0.65\linewidth}@{}}
+\toprule
+Event & What the machine may do\\
+\midrule
+Load writeback & Choose one eligible load and register its address and name.\\
+Idle port & With permission, read stable private RAM and wake consumers.\\
+Head of ROB & Read again in order. Only this access may commit or fault.\\
+Fault & Retain older effects. Squash the load and younger results, including any computed from the preview.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The normal request always wins. There is one port. The preview
+has no write mask or binding request. A refused or erroneous
+preview merely loses a chance to forward. This contract excludes
+devices and other writers. Disable the preview on an ordinary
+bus. A shared memory would need additional validation and replay. \emph{Coupled} enables both experiments.
+
+The \texttt{BranchFlightChecks} and \texttt{PreviewChecks} tests count
+the actual retirement PCs and accepted stores. The three settings
+also passed 40 RV32I programs against Spike, both normally and
+with memory waits. These checks cover the tested cases.
+
+\RVWorked{Does a consumer issuing before a load fault violate precision?}
+{No. In the directed test a preview returns 37 and an add can
+compute 38. An error on the binding read traps at the load.
+Only the 13 older instructions retire. The store of 38 is suppressed.}
+
+\clearpage
+\subsection{Did the extra predictions or the data help?}
+
+Start with the same 874,891 CoreMark retirements. Count an exit
+from dispatch through its writeback edge. Two or more predicted
+exits in the window must come from different packets. Even the
+control reaches seven. The table counts speculative work, including
+paths later abandoned. The No ready column counts active clocks
+with no eligible instruction. Bank slots count opportunities lost
+to competition in a single bank. Times use each
+machine's own mapped period.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Core & Clocks & $\geq 2$ exits & Peak & No ready & Bank slots & Rereads & $\mu$s\\
+\midrule
+\BlockPilotRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Follow a value to retirement.}
+Scout sees 88,284 candidate loads at writeback, including
+speculative ones. Of these, 58,187 have no older store left.
+Selection and recovery leave 48,773 offers. The port delivers
+45,101 early values. For 38,672 of the 63,521 retired loads,
+the ordered reread confirms the preview address and data.
+The others have to wait for their normal result.
+The confirmed values arrive a total of 417,694 clocks early.
+Several can wait concurrently.
+
+\paragraph{Follow a prediction to retirement.}
+Tandem supplies the decode choice on 108,481 taken edges.
+There are also 122,412 retries, including misses and false hints.
+It saves just 1,217 clocks. All four runs record 20,007 redirects
+at retirement. Tag has 243,284 empty retirement clocks
+between those corrections and the next commits. Scout still has
+243,281. A faster supply of speculative words does little to
+shorten that interval.
+
+\RVWorked{Can we add the two isolated cycle savings?}
+{Tandem saves 1,217 clocks and Scout saves 117,193. Coupled
+saves $1{,}149{,}899-1{,}027{,}752=122{,}147$, which is
+3,737 more than their sum. When data arrive earlier, a supplied
+target can become useful sooner. The counts show the interaction.
+They do not identify a unique cause for every saved clock.}
+
+\paragraph{Check the control.}
+Disable preview permission. On CoreMark, Dhrystone and the short
+DSP image, Scout matches Tag and Coupled matches Tandem on all
+78 common counters and the entire ordered retirement stream.
+A speedup from a different binary or a dropped memory operation
+would fail this comparison.
+
+\clearpage
+\subsection{Which new path sets the clock?}
+
+Keep the same ASAP7 RVT TT libraries at 0.70 V and $25\,^\circ$C,
+the 2 fF loads and the same ideal clock. Each group gives the
+maximum setup budget in ps to registers in that group. Reg.\ and
+All are the worst register and all-path periods in ps.
+Area sums mapped cell footprints in $\mu\mathrm{m}^2$. The external RAM
+and post-layout wiring are outside these estimates.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Core & Fetch & Stack & Grant & Write & Reg. & All & Flops & Area\\
+\midrule
+\BlockPathRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+In Tandem, PC bit 5 selects a successor that can change PC bit
+20 on the next edge. Clock-to-Q, combinational delay and setup
+cost $51.6479+928.1903+8.4769$ ps. Five buffers consume
+326.4401 ps of the middle term. The training path also needs
+981.9733 ps. In Scout, retirement control now limits the
+committed return stack. Changing the load path changes the fanout
+and mapping of shared signals. The load write path still takes
+739.98 ps. No grant path sets the clock here.
+
+\paragraph{Try a filter with independent outputs.}
+Each schedule produces the same 1,024 outputs. The first three
+unroll eight outputs and implement the fixed coefficients with
+adds and subtracts. LOAD reads the samples and STORE also writes
+the outputs. The compiled RV32I rows call software multiply.
+All counts exclude setup and termination.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Kernel & Retired & Tag & Tandem & Scout & Coupled\\
+\midrule
+\BlockFilterRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{The O1 filter takes fewer clocks on Coupled. Which one
+would you choose for latency?}
+{Tag takes $332{,}202(679.4829)$ ps, or $225.73\,\mu$s.
+Coupled takes $306{,}218(988.2696)$ ps, or $302.63\,\mu$s.
+Choose Tag. The ALU schedule reaches four IPC on all four,
+but every load in the LOAD schedule still needs ordered service.}
+
+\clearpage
+\subsection{Where did the four issue slots go?}
+\label{sec:packet_slots}
+
+Count the eligible entries $R$ in all four banks after sampling
+readiness and checking that the requests are still pending.
+Let $G$ be the number actually granted. First charge all four
+slots on a cleanup clock to recovery. On any other clock, if
+$R=0$, charge four to Empty. Otherwise charge
+$4-\min(4,R)$ to Scarce and $\min(4,R)-G$ to Bank.
+A bank can grant only one request even when another bank is idle.
+
+Over the run, divide granted slots between retired instructions
+and excess grants. Excess includes work on discarded paths and
+work still in flight when the program stops. These cores retire
+one ISA instruction for each useful grant. This last accounting
+step would need to change for a fused operation.
+
+\begin{center}\footnotesize
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Core & Build & Cleanup & Empty & Scarce & Bank & Excess & Retired\\
+\midrule
+\BlockSlotRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+The entries are percentages of four times total clocks. Each slot
+appears once before rounding. If the last column is $p$ percent,
+aggregate IPC is $4p/100$. A core must turn half its slots into
+retired instructions to average two IPC.
+
+\RVWorked{On Coupled, CoreMark takes 1,027,752 clocks. Of 1,211,002
+grants, 874,891 correspond to retired instructions. How many slots
+are unused, and how many grants are excess?}
+{There are $4(1{,}027{,}752)=4{,}111{,}008$ positions.
+The core leaves 2,900,006 ungranted and spends 336,111 on
+excess work. They are different losses. For example, issuing
+another wrong-path instruction reduces the first count and
+increases the second without completing more useful work.}
+
+\paragraph{Why this is a diagnostic.}
+A blocked head can fill the ROB, preventing new candidates from
+arriving. A branch correction can empty several banks. Either
+can contribute to Empty. Adding the full-window count or the
+entire redirect interval to the table would count the same slots
+again. Even a perfect selector can recover at most the Bank
+positions on the \emph{current} ready set. Different grants
+would change the next set.
+
+\clearpage
+\subsection{Which limit would you change first?}
+\label{sec:packet_diagnosis}
+
+Now follow the same runs through the rest of the machine.
+Exits gives the percentage of all clocks with at least two
+predicted exits in flight. Corrections counts redirects.
+Gap gives the percentage of clocks between a correcting retirement
+and the next retirement, excluding both endpoints. Full is the
+percentage with dispatch blocked by ROB capacity. These observations
+can overlap.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Core & Build & Exits & Corrections & Gap & Full & Early & Lead\\
+\midrule
+\BlockSymptomRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+Early gives the percentage of retired loads confirmed after an
+early value arrived. Lead is the mean number of clocks from delivery
+to confirmation for these loads. A dash indicates a feature or
+measurement absent from the run. Scout delivers 4,362,944 confirmed
+O1 values a total of 34,323,438 clocks early. It saves 5,698,250
+clocks. The intervals overlap, and a value may have no waiting
+consumer.
+
+\paragraph{Where does the new work go?}
+On the original suite Tandem follows 73,562,344 decode choices
+without retrying. Its 6,553,281 saved clocks include 3,152,776 on
+\texttt{edn} alone. Blocked dispatch grows from 63,198,462 clocks
+on Tag to 88,379,435. Of Tandem's 12,199,952 corrections,
+12,185,806 are conditional. A packet address remembered from a
+previous visit cannot settle the condition on this visit.
+
+\RVWorked{Could filling Tandem's idle banks alone explain two IPC?}
+{Freeze each ready set. Even granting useful work in every one
+of the 53,390,833 lost bank slots would give
+$(236{,}802{,}283+53{,}390{,}833)/348{,}655{,}252=0.832$ IPC.
+This is a diagnostic on recorded slots. A new scheduler changes
+future ready sets and would need a new measurement.}
+
+\paragraph{Revisit the model.}
+The FCBSU replay reaches 2.068 IPC at O1 and 2.029 at O3.
+It knows directions and targets, packs across transfers, retires
+across rows, forwards results, moves memory accesses earlier and
+selects across banks. Coupled still predicts one exit at a time,
+confirms reads at the head and retires within a row. The replay
+has no measured clock.
+
+\clearpage
+\subsection{Choose using elapsed time}
+\label{sec:packet_times}
+
+O1 uses the original 22 images. O3 uses the 21 reproducible
+source builds. The archived DSP image has no O3 mate. Within
+each group all four runs have identical ordered ISA records.
+IPC divides total retired instructions by total clocks.
+GM is the equal-weight geometric mean of the programs' IPC.
+Parity is the period in ps that would tie Tag's total time. Wins count faster individual programs.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Core & Build & Clocks & IPC & GM & ms & Parity & Wins\\
+\midrule
+\BlockTimeRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+Coupled saves 12,275,854 O1 clocks, only 24,323 more than
+the sum of the isolated savings. It needs a period below 703.81\,ps
+to win. It maps at 988.27\,ps. Keep Tag for RV32I elapsed time.
+None of the three alternatives beats it on an individual image.
+
+\paragraph{Change the question to equal algorithms.}
+Take only the 21 common inputs at each optimization level.
+Flow32 uses the four pipelined multipliers and the 32-entry
+window of the separate product experiment. It executes
+RV32I with Zmmul. Its 676.1512\,ps register period and
+680.6860\,ps all-path limit are estimates from its own map.
+The table uses each core's register period.
+
+\begin{center}\footnotesize
+\begin{tabular}{@{}lllrrrr@{}}
+\toprule
+Build & ISA & Core & Retired & Clocks & IPC & ms\\
+\midrule
+\BlockWorkRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Does the smaller IPC of Flow32 imply slower O1 execution?}
+{No. For these same inputs Flow32 retires 142,629,652 instructions
+instead of 236,795,772. Its 315,880,389 clocks take 213.58\,ms.
+Tag takes 241.35\,ms. The ratio measures two complete designs
+and their software. It cannot isolate the multiplier.}
+
+\paragraph{Next experiment.}
+On Tag, try a small queue of predicted blocks with direction
+prediction ahead of fetch. Count wrong directions and time lost
+refilling the queue. Require a shorter total time and preserve
+the older fault and store tests. Earlier Check and Prefix results
+warn against putting map repair on the critical path.
+
+\endgroup
+\clearpage
