@@ -1,4 +1,4 @@
-# Chapter 19 experiment record v1.11.0
+# Chapter 19 experiment record v1.12.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. The [call experiment](#replay-the-d7-call-experiment)
@@ -14,6 +14,13 @@ the worst paths including I/O. [Paired comparisons](chapter19/comparisons.csv)
 give each change relative to its own baseline. The [precise exception
 examples](#replay-the-precise-exception-examples) add a cycle-by-cycle
 check of which instructions actually retire.
+
+The [D7 compiler and ILP study](chapter19/ilp/README.md) compares
+the original 22 traces with idealized schedules and measured retirement
+gaps. It then pairs the 21 source-backed builds at O1, O3 and an
+experimental unrolling setting. The [per-program data](chapter19/ilp/programs.csv)
+and [cohort summaries](chapter19/ilp/totals.csv) stay separate from
+the fixed-image hardware comparison.
 
 ## Sources
 
