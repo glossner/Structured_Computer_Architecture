@@ -1,0 +1,236 @@
+% Chapter 19 experiment record v1.10.0
+\input{chapter19/calls}
+\section{Can two call instructions share one issue slot?}
+\label{sec:call_fusion}
+\index{macro-op fusion}
+\index{JALR!macro-op fusion}
+\index{linker relaxation}
+
+Consider the first call in a loop. The instruction at address
+\texttt{0x8000002c} puts its own PC in \texttt{x1}. Its successor
+jumps back 32 bytes from that value and overwrites \texttt{x1}
+with the return address.
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+PC & Instruction & New value of \texttt{x1}\\
+\midrule
+\texttt{8000002c} & \texttt{auipc x1,0} & \texttt{8000002c}\\
+\texttt{80000030} & \texttt{jalr x1,-32(x1)} & \texttt{80000034}\\
+\bottomrule
+\end{tabular}
+\end{center}
+The target is \texttt{0x8000000c}. On D7 the JALR waits for a
+physical register to become ready. A reader of the two instruction
+words can already calculate the target and the link. What would it
+cost to give that information to the hardware earlier?
+
+\subsection{One grant, two architectural results}
+
+\emph{Macro-op fusion} lets the implementation handle a sequence of
+instructions as one internal operation. The RV32I v2.1 discussion of
+control transfers identifies two possible pairs. The first word is
+\texttt{lui r,upper} or \texttt{auipc r,upper}. The second is
+\texttt{jalr r,offset(r)}. Here all three register fields designate
+the same link register, either \texttt{x1} or \texttt{x5}.
+
+Let $P$ be the upper instruction's PC and $U$ its result. For LUI,
+$U$ is the upper immediate shifted left 12 bits. AUIPC adds $P$.
+The JALR target is $U$ plus the signed offset with bit zero cleared
+after addition. The link is $P+8$. Arithmetic wraps at 32 bits.
+Both outputs can be computed from the packet alone.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Boundary & D7 & D7 with fusion (F1 or F2)\\
+\midrule
+Rename & Allocate two names & Allocate the same two names\\
+Dispatch & Queue both words & Prepare link and target in slot two\\
+Issue & Grant upper, wake JALR & Grant upper only\\
+Commit & Accept each when ready & Accept both in order, redirect\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Both words still occupy fetch, decode, rename and reorder-buffer
+slots. Dispatch marks the second completion ready. The new link
+name stays busy until commit. Only a completed first word lets the
+retirement prefix reach the second. In the loop above D7 retires
+the two instructions in cycles 15 and 19. F1 and F2 retire them in
+slots 0 and 1 of cycle 15. The first callee instruction moves from
+cycle 33 to 29.
+
+\clearpage
+\subsection{Where can a precise exception divide the pair?}
+\index{exceptions!fused instructions}
+
+Apply the rule of Section~\ref{sec:rob} and the store example in
+Table~\ref{tab:s3_precise_store}. If the JALR faults, what value must
+the handler see in the link register? The answer is $U$. Replacing
+the pair with just a write of $P+8$ would lose the first instruction.
+
+D7 uses four-byte instruction alignment. Both forms of $U$ have two
+low zeros. Clearing target bit zero leaves bit one equal to bit one
+of the immediate. Thus a set bit one can reject fusion before the
+adder finishes. The normal JALR path then reports the fault. The
+retirement logic takes the exception only after all older instructions
+have committed.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rlll@{}}
+\toprule
+Cycle & PC suffix & Offset 13 & Offset 15\\
+\midrule
+13 & \texttt{00} & Write 7 to \texttt{x2} & Same\\
+23 & \texttt{04} & Store 7 after six wait cycles & Same\\
+25 & \texttt{08} & \texttt{x1} gets \texttt{80000008} & Same\\
+25 & \texttt{0c} & \texttt{x1} gets \texttt{80000010} & No link write\\
+26 & \texttt{0c} & Recover from redirect & Halt, cause 0\\
+39 & \texttt{14} & \texttt{x3} gets \texttt{80000011} & No retirement\\
+\bottomrule
+\end{tabular}
+\caption{Two runs of the directed AUIPC test. PCs start with
+\texttt{800000} in hexadecimal. Cycle 1 is the first active clock.
+The offset changes the point at which architectural execution stops.}
+\label{tab:fusion_fault}
+\end{table}
+
+With offset 13 the adder produces \texttt{0x80000015}. The jump goes
+to \texttt{0x80000014} and squashes the younger fall-through store.
+With offset 15 the fault PC is \texttt{0x8000000c} and the bad target
+is \texttt{0x80000016}. No younger store reaches memory in either run.
+An error on the older store suppresses both words. A fetch error at
+the aligned target leaves both writes intact.
+
+The circuit requires two adjacent live words in one packet, with no
+fetch errors and a legal encoding. Entering directly at the JALR
+leaves it independent. Recovery discards a younger prepared link.
+A hardware assertion checks that a retiring folded link has an
+accepted predecessor at PC minus four, consumes its allocated name
+and reproduces the target computed from its actual result.
+
+A load and a folded link share the registered write port. Each ends
+a retirement prefix. In a separate test a forwarded load retires at
+cycle 20 and the pair at 22. With an external read the corresponding
+cycles are 25 and 27. A consumer checks both values. The educational
+interface halts on synchronous faults. It has no asynchronous interrupt,
+privileged handler or restart mechanism.
+
+\clearpage
+\subsection{Count opportunities in the executable}
+
+How often does this optimization apply? First scan the linked words.
+Then count consecutive retirements whose PCs differ by four. The first
+count measures sites. The second weights a loop by its trip count.
+A call to a nearby function may already have become a single JAL
+during \emph{linker relaxation}. A JAL alone cannot tell us its origin.
+
+The 22 original RV32I images contain zero eligible sites even when
+we scan every aligned word, including data. Of 236,802,283 retired
+instructions, 2,846,521 are JALs writing a link register and
+2,867,763 are JALRs. Exactly zero eligible pairs retire. A return
+such as \texttt{jalr x0,0(x1)} cannot qualify.
+
+A short conditional branch already compares and branches. A far
+conditional transfer might invert the condition and branch forward
+12 bytes over an AUIPC and a JALR. We found no such sequence, even
+allowing JALR to write \texttt{x0}. Combining three words would also
+require guarding both following effects and preserving independent
+entry at each PC. We leave the branch separate.
+
+\paragraph{Create a positive control.}
+Link the same object twice. Four calls in a loop run 256 times.
+Relaxation converts the two AUIPC pairs into JALs. The two LUI
+pairs remain. Compare processors \emph{within} each link choice.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}llrrrrrrrr@{}}
+\toprule
+Relax & Core & ISA & Fused & Macros & Cycles & Fetch & Grants & IPC & $\mu$s\\
+\midrule
+\CallLoopRows
+\bottomrule
+\end{tabular}
+\caption{Dense calls without added memory waits. ISA counts original
+retirements. Each fused pair saves one committed macro-op. IPC uses
+ISA instructions. Time uses each core's mapped register period.}
+\label{tab:fusion_loop}
+\end{table}
+
+Fetch counts enabled front-end clocks outside redirects. Grants
+count all issued operations, including those later squashed. For
+the unrelaxed loop F2 uses 25,128 of $4\times30{,}271$ issue slots
+(20.75\%). All 1,024 pairs fuse. Earlier redirects remove additional
+wrong-path work, so grants fall by more than 1,024. The number of
+redirects stays the same for each fixed image.
+
+A separate boundary test folds five of six eligible pairs. At offsets
+\texttt{0xac} and \texttt{0xb0} the words are in different packets.
+At \texttt{0x3c} and \texttt{0x40} they share a packet beginning at
+\texttt{0x34}. Crossing a multiple of 16 alone does not decide.
+
+\clearpage
+\subsection{Balance the adder and measure the whole core}
+
+F1 computes the upper value at reservation, then adds the signed
+displacement at rename. The second addition now sets the period.
+Can we use the same two stages and reduce the work in the second?
+
+For F2, let $B$ be $P$ for AUIPC or zero for LUI. In parallel with
+the high 20-bit sum, add the low 12 bits of $B$ to the signed offset.
+The low sum lies between $-2048$ and $6142$. Its top two bits in a
+14-bit signed representation give the page correction $-1$, 0 or
+$+1$. At rename, apply that correction to the high sum, concatenate
+the low result and clear bit zero. A stall holds both partial sums
+with the packet. The test exercises carries in both directions.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Core & Grant & Target & ROB & Period & Flops & $\mu\mathrm{m}^2$ & Suite ms\\
+\midrule
+\CallPathRows
+\bottomrule
+\end{tabular}
+\caption{Worst setup paths ending in three register groups and the
+overall register period, all in ps. Each group includes clock-to-Q
+and setup. D7 has no separate call target group. Area sums mapped
+cells. Suite time covers the original 22 images only.}
+\label{tab:fusion_stage}
+\end{table}
+
+The F1 displacement-to-target path takes
+$42.7842+675.8727+18.7375=737.3944$\,ps before rounding differences.
+F2 cuts the target group by 107.53\,ps. Yet the period improves by
+only 32.65\,ps. Preparing a completion at dispatch adds a write
+choice. The new limit runs from ROB count bit zero to a completion
+bit. Of 643.26\,ps of logic, buffers alone consume 352.63\,ps.
+Both variants miss the 666.667\,ps engineering target. These are
+matched ASAP7 RVT TT mapped estimates before layout, with the
+constraints in Section~\ref{sec:cpu_cumulative}.
+
+\paragraph{Which machine should we keep?}
+All three need 495,877,773 cycles on the original suite. Each uses
+346,423,979 fetch edges and 423,109,793 issue grants. Aggregate IPC
+is 0.47754. The geometric mean of the 22 IPCs is 0.4641. F2 costs
+5.93\% more area and 7.34\% more estimated time than D7. Even on
+the dense loop, cycle savings of 9.24\% and 7.67\% leave F1 slower.
+F2 reduces estimated time by 2.57\% and 0.89\%, respectively.
+Keep D7 for the suite and use the two variants to study fusion.
+
+The proposed source in PR \#71, revision \texttt{b4cf8f09a1ac},
+includes \texttt{FusionPrecisionSpec}. Each core passed the 40 Spike
+comparisons at both memory settings and all 22 retirement digests.
+The loop and boundary tests add 18 comparisons. The next experiment
+starts again from D7 with fusion disabled.
+\clearpage

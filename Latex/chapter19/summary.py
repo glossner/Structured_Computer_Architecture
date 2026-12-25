@@ -7,6 +7,7 @@ from io import StringIO
 import json
 from pathlib import Path
 import re
+import call_tables
 import smt_tables
 from statistics import geometric_mean
 
@@ -164,6 +165,9 @@ TRIALS = (
     ("drain6", "drain"),
     ("retimed", "drain"),
     ("drain", "simul1"),
+    ("drain", "fusion"),
+    ("drain", "fusion2"),
+    ("fusion", "fusion2"),
 )
 
 
@@ -175,7 +179,7 @@ def paired_rows(records):
         require(before["status"] == after["status"] == "completed" and
                 b.keys() == a.keys() == records["suites"]["rv32i"]["images"].keys(),
                 f"Unmatched runs for {base}/{variant}")
-        if variant in ("retimed", "staged", "simul1") or base in ("drain4", "drain5", "drain6"):
+        if variant in ("retimed", "staged", "simul1", "fusion", "fusion2") or base in ("drain4", "drain5", "drain6"):
             require(a == b, f"Retiming changed cycle counts for {variant}")
         # Equal instruction counts for each pair cancel in this IPC ratio.
         ipc = D(str(geometric_mean(b[k] / a[k] for k in b)))
@@ -263,7 +267,8 @@ def main():
     records = json.loads((HERE / "records.json").read_text())
     cases, totals = compute(profiles, records)
     pairs = list(paired_rows(records))
-    outputs = {"smt.tex": smt_tables.render(records, smt_tables.read()),
+    outputs = {"calls.tex": call_tables.render(records, call_tables.read()),
+               "smt.tex": smt_tables.render(records, smt_tables.read()),
                "comparisons.csv": csv_text(pairs), "changes.tex": changes_panel(pairs[:len(PAIRS)]),
                "trials.tex": trial_panel(totals, records),
                "timing.csv": csv_text(list(timing_rows(records))),

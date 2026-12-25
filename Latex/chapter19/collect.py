@@ -91,11 +91,22 @@ def main():
                                     result=int(r["result"]), trace=r["trace"]) for r in solo}
             require({k: r["cycles"] for k, r in runs.items()} == records["drain"]["cycles"],
                     "Solo SimulNyte timing differs from D7")
+        elif source == "fusion":
+            def call_rows(table):
+                data = (HERE / "calls" / (table + ".csv")).read_text().splitlines()
+                return [r for r in csv.DictReader(data) if r["core"] == key]
+            physical = call_rows("timing")
+            require(len(physical) == 1 and physical[0]["rtl_sha256"] == digest and
+                    physical[0]["netlist_sha256"] == netlist, f"Different call hardware for {key}")
+            measured = call_rows("suite")
+            require(len(measured) == len(manifest), f"Expected one call run per image for {key}")
+            runs = {r["name"]: dict(cycles=int(r["cycles"]), retired=int(r["retired"]),
+                                    result=int(r["result"]), trace=r["trace"]) for r in measured}
         elif source == "window":
             runs = load(args.study / (key + ".json"))
         else:
             raise ValueError(f"Unknown source {source}")
-        if suite == "rv32i" and source != "smt":
+        if suite == "rv32i" and source not in ("smt", "fusion"):
             require(f"{digest}  {key}" in expected, f"Unrecognized mapped RTL for {key}")
         if key == "balanced":
             require(runs == load(args.study / "combined.json"), "Recovery counters changed")
