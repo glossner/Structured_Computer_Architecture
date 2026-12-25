@@ -1,0 +1,263 @@
+% Chapter 19 experiment record v1.17.0
+\clearpage
+\begingroup\normalfont
+\input{chapter19/taxonomy}
+\section{A bottleneck taxonomy for a wide processor}
+\label{sec:d7_taxonomy}
+\index{performance analysis!bottleneck classification}
+\index{performance analysis!slot accounting}
+
+Why can a four-wide machine retire four additions for 8,192 clocks
+in a row, yet average only 0.486 instructions per clock on the original suite?
+Start with Sustained and its 486,878,624 clocks. On one clock an
+older load can occupy the head, a consumer can lack its value and
+a full window can stop dispatch. Three counters can increment.
+There is still only one elapsed clock.
+
+\paragraph{Choose a boundary and a unit.}
+For elapsed time, give each clock one label. Count a clock with
+any retirement first. On an empty clock use the first applicable
+cause in Table~\ref{tab:d7_retire_idle}. For utilization at a
+four-wide boundary give each of its four positions one label.
+An edge retiring one instruction counts as a productive clock
+and still leaves three retirement slots unused. Over the original
+22 images,
+\[
+  \underbrace{4(486{,}878{,}624)}_{\text{retirement slots}}
+  =\underbrace{236{,}802{,}283}_{\text{retired}}
+  +\underbrace{4(348{,}635{,}993)}_{\text{empty clocks}}
+  +\underbrace{316{,}168{,}241}_{\text{holes on productive clocks}} .
+\]
+
+\paragraph{Supply and allocation.}
+The probe counts \texttt{front0} when neither resource blocks
+advance and cleanup is inactive. It records 345,906,581 advances
+(71.05\% of clocks). Of these, 137,952,926 present an empty fetch
+mask to decode. A predicted transfer can cut off the rest of a
+packet and leave a gap before the target. Even a short packet
+uses an entire ROB row. Across 179,359,560 row allocations,
+162,708,014 of the possible positions go unused. Occupancy at
+allocation is 77.32\%. A full row queue need not contain 32 live
+instructions. The raw ROB block signal is high on 26.88\% of
+clocks. Charging cleanup first leaves 25.86\% for ROB blocking.
+
+\paragraph{Readiness and selection.}
+On 271,423,309 clocks outside cleanup no instruction is eligible.
+That is 55.75\% of all clocks. Add 15,053,569 cleanup clocks to
+obtain 58.84\% with no grant. A different counter, \texttt{blockedBank},
+sums the gap between capped eligibility and actual grants. Its
+65,563,868 missing grants mean 13.47 slots per hundred clocks,
+or 3.37\% of all issue slots. A single clock can lose several.
+Table~\ref{tab:d7_slots} accounts for the remaining issue slots.
+
+\paragraph{Follow the dependency.}
+At least four operations are eligible on 11.10\% of clocks,
+but four issue on only 2.68\%. If two ready operations share a
+bank, another selector could help. If both wait for a load,
+changing selectors buys nothing yet. A load has to reach the
+ordered port or receive forwarded data. The result must then
+wake its consumers in time for selection. Count an operation
+with two missing inputs once, using a fixed priority for the
+first blocking condition.
+\clearpage
+
+\subsection{Locate the loss in the program}
+\label{sec:d7_hotspots}
+
+Sort the original images by Sustained cycles. The first four
+consume 59.74\% of the suite. A small gain there can matter more
+than a large gain in a short diagnostic.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Image & M clocks & Gap & ROB & None & Bank & Test & Saved \\
+\midrule
+\DiagnosisRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+M clocks gives millions of measured clocks. Gap, ROB and None
+give the percentages spent in redirect gaps, blocked only by the
+ROB and without an eligible instruction outside cleanup, each
+divided by all clocks. Bank uses all issue \emph{slots} as its
+denominator. These columns can overlap. Saved gives the percentage
+reduction in estimated time from Sustained to Tag, with each
+circuit's own period. Negative values indicate a slowdown.
+
+Test gives the largest isolated cycle saving in the \emph{original
+D7 replay} of Section~\ref{sec:d7_interventions}. Compare perfect
+control (P), one-clock non-load reuse (A), idealized memory (M),
+cross-row retirement (C), unified selection (U) and a larger
+window (W). Use the letter to choose an experiment. The simulated
+saving need not transfer to another machine.
+
+Consider \texttt{crc32}. Dispatch frequently waits for a ROB
+row. The strongest intervention is A. Faster dependent execution
+can release that row sooner. In \texttt{nettle-aes}, memory wins
+the same comparison. Buying more ROB rows attacks a common symptom
+without distinguishing these two causes.
+\clearpage
+
+\subsection{Separate a wrong direction from a wrong address}
+\label{sec:d7_direction}
+\index{branch prediction!direction and target}
+
+On the original images 28.59\% of retired instructions transfer
+control or test a branch condition. A conditional needs a direction.
+When it is taken the instruction gives its displacement. Direct
+\texttt{jal} has a known direction and target. An indirect
+\texttt{jalr} needs a register value. A return also has a useful
+clue in the sequence of calls.
+
+Sustained redirects at ordered retirement. Each of its 15,053,569
+corrections leaves 13 empty clocks before retirement resumes.
+Of the resulting 195,696,397 clocks, 158,415,478 follow conditional
+misses and 37,280,919 follow indirect jumps. A return stack attacks
+the second term. How much of the first can a direction table recover?
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+&\multicolumn{4}{c}{Original 22}&\multicolumn{2}{c}{O3, 21}\\
+Policy & Bxx misses & Correct \% & M clocks & IPC & M clocks & IPC\\
+\midrule
+\DirectionRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+These are \emph{replays of original D7}, with one policy changed.
+Start cold for each image. Use the recorded control outcomes and
+keep indirect jumps sequential. Backward predicts a taken branch
+for a negative displacement. Bimodal indexes two-bit counters with
+the word PC. Gshare uses the exclusive OR of those index bits and
+the last 6, 8 or 10 retired conditional outcomes for tables of 64,
+256 or 1,024 entries. All four lanes read the same history before
+that clock's updates. Train the saved index at retirement, in order.
+Oracle Bxx supplies only the correct conditional direction.
+
+Gshare 1,024 saves 3.64\% of D7 cycles. It would have to fit below
+681.36\,ps to improve original-suite time. The replay prices neither
+the extra table ports nor the logic to combine several updates.
+Even a better hit rate can be misleading. On CoreMark, Gshare 256
+reduces conditional misses from 15,431 to 12,240, yet cycles rise
+from 1,597,517 to 1,607,106. An earlier correct fetch
+can expose a data dependence. Packet boundaries and predictor
+training times can change too.
+
+At 13 clocks per correction, the 12,185,806 conditional misses
+account for 158,415,478 empty clocks. With perfect direction the
+D7 replay saves 201,203,776 clocks in total. The other 42,788,298
+are the net change outside those gaps. This is why a ledger of where time went and an
+experiment that changes the schedule answer different questions.
+\clearpage
+
+\subsection{Decide which repairs to keep}
+\label{sec:d7_runtime_gate}
+\index{performance analysis!break-even period}
+
+For each real circuit choose a control with the same work.
+A candidate with $C_1$ cycles beats a control with $C_0$ cycles
+and period $T_0$ if its own period is below $T_0 C_0/C_1$.
+The following table uses measured Verilator cycles and the common
+mapped ASAP7 TT register boundary. Cycles and limits
+use the original 22 images. Limit is the break-even period in ps.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Circuit & Control & M clocks & Period ps & Limit ps & Orig.\ ms & O3 ms\\
+\midrule
+\ParityRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+A dash marks a reference or an unavailable comparison. The last
+column uses 21 source builds. The first pair has two lanes and
+16 ROB slots. The D7 rows have four lanes and 32 slots. Compare
+within a pair to isolate a change. The two widths also differ in
+pipeline, register allocation and predictor state.
+
+\paragraph{How early is early?}
+Specu waits for retirement. Early redirects in execute and restores
+the surviving rename state (Section~\ref{sec:issue_recovery}).
+The mean gap per retiring miss drops from 8.00 to 5.47 clocks.
+In four-wide Ahead, a writeback hint parks an address but cannot
+admit corrected work before cleanup. Checkpoint (Check) can
+dispatch again while older operations are outstanding. Prefix
+moves mask generation across writeback. Both remove 17,844,279
+cycles from Ahead. Both exceed the period budget. A speculative
+repair must still yield to an older fault, and stores still wait
+for ordered acceptance.
+
+\paragraph{Apply the same rule to the bypass.}
+Stream is a rejected timing experiment. Sustained fixes the
+alternating drain, saving 1.54\% in time. Relay and Tag have
+identical cycles. Only Tag beats Ahead over the whole suite.
+Tag reduces time by 25.86\% against original D7 even though
+its period misses the 666.67\,ps engineering target.
+\clearpage
+
+\subsection{What would it take to reach two IPC?}
+\label{sec:d7_joint32}
+
+Return to the calibrated D7 scheduler. Hold the window at 32
+entries until the last row. Keep four issue and retirement slots,
+the same dependences and the same images. Count a program in the
+column marked Two only if its own IPC reaches two. Pool the
+instructions and cycles for each IPC column.
+
+\begin{center}\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+&\multicolumn{3}{c}{Original 22}&\multicolumn{3}{c}{O3, 21}\\
+Replay & M clocks & IPC & Two & M clocks & IPC & Two\\
+\midrule
+\JointRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Data dependencies and memory order.}
+B forwards ordinary non-load results for reuse two clocks after
+issue. S lets a load issue before reaching the head. Sustained
+services memory in order and permits limited store forwarding.
+Its retired loads spend a mean 24.70 clocks from grant to retirement.
+That includes waiting behind older work, even with immediate memory
+response. A faster scratchpad cannot remove the queueing interval.
+
+In S, keep stores at commit. Give a retiring store priority for
+the port. Wait until every older live store has issued at least
+four clocks earlier. Assume correct forwarding on an overlap.
+A consumer can issue four clocks after the load. A real load/store
+queue must match the right bytes from the youngest applicable
+older stores, or wait. Unresolved addresses cannot be assumed safe.
+These schedules model readiness and order, with no speculative
+device accesses or claims about circuit timing.
+
+\paragraph{Supply and retirement interact.}
+C retires a ready prefix across rows without the post-pop and
+post-memory gaps. U selects across banks.
+P supplies perfect direction and target while retaining the
+first-taken packet limit. F also packs across taken transfers.
+With CBSU held fixed, that last supply change saves 31,670,397
+clocks. Only eight original programs reach two IPC even as the
+aggregate crosses two. W then doubles the window and spare names.
+The 2.507 result needs all those assumptions. The best measured
+D7 variant here still delivers 0.667 IPC.
+
+\paragraph{Design exercise.}
+Starting with Tag, isolate a second predicted block and a
+conservative early load port, then combine them. Keep younger
+results speculative until ordered retirement. Use an older fault,
+an unresolved store and two successive wrong targets as tests.
+How much period growth can the measured cycle saving repay?
+\endgroup
+\clearpage

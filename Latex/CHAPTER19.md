@@ -1,4 +1,12 @@
-# Chapter 19 experiment record v1.16.0
+# Chapter 19 experiment record v1.17.0
+
+[A bottleneck taxonomy for a wide processor](04_19_4p_bottlenecks.tex)
+connects the retirement experiment, branch studies, calibrated replay
+and wakeup comparisons. The [reproduction guide](chapter19/taxonomy/README.md)
+defines units and overlapping counters, compares two- and four-wide
+recovery and gives a clock budget against each control. Alternative
+direction predictors and joint schedules are replay experiments only.
+The cumulative hardware profiles and release pin are unchanged.
 
 [Where did the next issue group go?](04_19_4o_cadence.tex) follows
 the grants and retirements on the original cores and on four new

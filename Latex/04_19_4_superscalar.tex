@@ -455,6 +455,7 @@ test cases. It confers no ISA certification.
 \input{04_19_4m_targets}
 \input{04_19_4n_products}
 \input{04_19_4o_cadence}
+\input{04_19_4p_bottlenecks}
 
 In all these designs, hardware selects instructions from ordinary
 sequential binaries. We next consider what
@@ -837,6 +838,7 @@ A mean cannot determine an individual program's speedup.
 $\diamond$
 \end{problem}
 
+\newpage
 \begin{problem}
 Suppose the load in Table~\ref{tab:rob_trace} signals an access fault
 in cycle 13. Which writes to \texttt{x19} may become visible? What
@@ -852,7 +854,6 @@ memory state after all older instructions have retired.
 $\diamond$
 \end{problem}
 
-\newpage
 \begin{problem}
 In Table~\ref{tab:rename_prefix}, suppose \texttt{x6} holds 4 and
 lane 3 encounters an instruction access fault. Which name should
@@ -911,6 +912,7 @@ to the rename map.
 $\diamond$
 \end{problem}
 
+\newpage
 \begin{problem}
 The balanced core uses the same number of cycles as \texttt{combined}.
 Use the mapped register periods in Table~\ref{tab:balance_cost} to compute the
@@ -940,6 +942,28 @@ $T_3=598.7325\times529{,}309{,}596/415{,}372{,}446
 \simeq 762.97$\,ps. S3 could miss the 666.667\,ps engineering
 budget and still win this comparison. A real layout could change
 the limiting path on either design.
+$\diamond$
+\end{problem}
+
+\begin{problem}
+The 32-entry FCBSU replay in Section~\ref{sec:d7_joint32}
+takes 114,487,555 clocks for 236,802,283 instructions. How many
+extra clocks can a design spend and still reach two IPC on that
+suite? Repeat the calculation for the 21 O3 images with
+114,634,881 clocks and 232,590,208 instructions. Suppose for this
+exercise that every correction adds exactly 13 clocks and nothing
+else changes. How many corrections would fit in each budget?
+
+\textbf{Solution.}
+Two IPC requires $C\leq\lfloor I/2\rfloor$. Subtract the replay
+cycles to leave 3,913,586 clocks on the original set and 1,660,223
+on O3. Integer division by 13 permits 301,045 and 127,709
+corrections respectively. The original Sustained machine makes
+more than 15 million corrections. Even a small fraction of those
+misses could exhaust the allowance. The calculation holds every
+other event fixed. An actual miss changes packet formation,
+resource use and the overlap of work. Remeasure the entire
+execution with the chosen predictor and its own clock period.
 $\diamond$
 \end{problem}
 
