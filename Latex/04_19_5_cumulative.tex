@@ -79,33 +79,26 @@ Core & $W$ & $D$ & Configuration & IPC & MHz / time \\
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 
-Each core retired 236,802,283 instructions running Dhrystone 2.1,
-CoreMark 1.0, FIR and dot product together and all 19 Embench-IoT
-1.0 programs. All used one thread, software multiplication and a
-4\,MiB direct memory with one data transfer per cycle. We checked
-image hashes, results and retirements through the first nonzero
-mailbox store. See \texttt{chapter19/execution.csv} for individual times.
+Every design retired 236,802,283 instructions on Dhrystone 2.1,
+CoreMark 1.0, FIR plus dot and all 19 Embench-IoT 1.0 programs.
+Each used one thread, software multiplication, 4\,MiB of direct
+memory and one data port. See \texttt{chapter19/execution.csv}
+for individual times.
 
-IPC is the geometric mean of 22 ratios $I_i/C_{di}$. Rate is IPC times
-Reg. MHz in millions of instructions per second. Time $t_d=\sum_i t_{di}$
-counts each image once. With reference $r$, relative time is $t_d/t_r$
-and speedup $S=t_r/t_d$.
+IPC is the geometric mean of 22 ratios $I_i/C_{di}$. Rate is IPC
+times Reg. MHz in millions of instructions per second. For one pass
+$t_d=\sum_i t_{di}$. Relative time is $t_d/t_r$ and speedup $S=t_r/t_d$
+for reference $r$.
 
-Three slots win the original width sweep. Staged 1 keeps the one-slot
-cycles and finishes sooner at 327.43\,ms. The interface limits
-fetch/execute, Pair 32 and both Quad builds even with zero I/O delays.
-
-\paragraph{Reading the configurations.}
-$D$ ends at writeback for SpecuNyte and QuadReorderNyte and completion
-read for DeepNyte. Commit follows. ReorderNyte uses ROB tags. Other
-windows use $32+\mathrm{ROB}$ physical names. Unified selects globally,
-Early redirects in execute and Combined does both. Balanced prepares
-recovery in register read. Retimed delays DeepNyte's physical writes.
+$W$ is issue width. Depth $D$ for the speculative cores ends at
+writeback or, for DeepNyte, the completion read. Commit follows.
+ReorderNyte uses ROB tags. Other windows use $32+\mathrm{ROB}$ names.
+Section~\ref{sec:cycle_budget} defines S1--S3 and D1--D7.
 
 \begin{table}[H]
 \centering
-\small
-\renewcommand{\arraystretch}{0.94}
+\footnotesize
+\renewcommand{\arraystretch}{0.93}
 \setlength{\tabcolsep}{4.3pt}
 \begin{tabular}{@{}lrrrrrrrrrr@{}}
 \toprule

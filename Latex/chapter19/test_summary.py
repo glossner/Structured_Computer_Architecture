@@ -42,11 +42,24 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(summary.period(RECORDS["designs"]["staged"], "r2r"), D("990.9430"))
 
     def test_retiming_rejects_one_changed_cycle(self):
-        for variant in ("staged", "retimed"):
+        for variant in ("staged", "retimed", "drain5", "drain6", "drain"):
             records = deepcopy(RECORDS)
             records["designs"][variant]["cycles"]["coremark"] += 1
             with self.assertRaisesRegex(ValueError, "Retiming changed"):
                 list(summary.paired_rows(records))
+
+    def test_feedback_trials_use_their_own_cycles_and_clock(self):
+        cases, totals = self.compute()
+        rows = {x["processor"]: x for x in totals}
+        for base, trial in summary.TRIALS:
+            self.assertEqual(rows[trial]["completed"], 22)
+            self.assertEqual(rows[trial]["retired"], rows[base]["retired"])
+            for case in (r for r in cases if r["processor"] == trial):
+                t = summary.period(RECORDS["designs"][trial], "r2r")
+                self.assertEqual(D(case["time_us"]), D(case["cycles"]) * t / 10**6)
+        # S2 has the faster mapped clock. S3 finishes the suite sooner.
+        self.assertLess(D(rows["cycle2"]["mapped_r2r_period_ps"]), D(rows["cycle"]["mapped_r2r_period_ps"]))
+        self.assertGreater(D(rows["cycle2"]["total_ms"]), D(rows["cycle"]["total_ms"]))
 
     def test_reference_normalizes_to_one(self):
         cases, totals = self.compute()
@@ -139,7 +152,7 @@ class SummaryTests(unittest.TestCase):
 
     def test_r2r_alone_sets_performance_and_all_path_is_reported(self):
         cases, totals = self.compute()
-        for processor in ("pair32", "zfe"):
+        for processor in ("pair32", "zfe", "drain"):
             with self.subTest(processor=processor):
                 case = next(c for c in cases if c["processor"] == processor)
                 total = next(r for r in totals if r["processor"] == processor)
@@ -154,7 +167,7 @@ class SummaryTests(unittest.TestCase):
 
     def test_all_path_slack_only_changes_interface_diagnostics(self):
         original_cases, original_totals = self.compute()
-        for processor in ("pair32", "zfe"):
+        for processor in ("pair32", "zfe", "drain"):
             with self.subTest(processor=processor):
                 records = deepcopy(RECORDS)
                 records["designs"][processor]["all_path_slack_ps"] = str(
