@@ -26,6 +26,26 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def stream_checked(command, env, compare, retired, expected):
+    """Feed the same binary comparator and hash every unmodified RTL byte."""
+    h = hashlib.sha256()
+    size = 0
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE) as rtl, \
+            subprocess.Popen([*compare, "/dev/stdin"], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE) as checker:
+        with rtl.stdout, checker.stdin:
+            while data := rtl.stdout.read(256 * 1024):
+                h.update(data)
+                size += len(data)
+                checker.stdin.write(data)
+        report = checker.stdout.read().decode()
+        if checker.wait() or rtl.wait():
+            raise RuntimeError("simulation or Spike comparison failed")
+    if size != 28 * retired or h.hexdigest() != expected:
+        raise ValueError("incorrect stream length or SHA-256")
+    return report
+
+
 def verify(args):
     folder = args.work / args.case
     destination = args.output / args.cpu / args.case
@@ -42,20 +62,26 @@ def verify(args):
         assert int(golden[field]) == ref[field], field
     assert build["image"] == golden["image"] == baseline["image"] == digest(folder / "code.bin")
     trace = destination / "rtl.raw"
+    compare = [args.work / "reference", "compare", folder / "spike.raw"]
+    if args.stream and not args.sim:
+        raise ValueError("--stream requires --sim")
     if args.sim:
         env = dict(os.environ, D7_CALL_COUNTS="1", TIMER_BEGIN=str(build["start_time"]),
                    TIMER_END=str(build["stop_time"]), METER=str(destination / "meter"))
         env.pop("D7_ORDERED_ONLY", None)
-        with trace.open("wb") as output:
-            subprocess.run([args.sim.resolve(), "--bin", folder / "code.bin", "--tohost", "2147745792",
-                            "--max-cycles", "310000000", "--log", destination / "rtl.log"],
-                           stdout=output, env=env, check=True)
+        command = [args.sim.resolve(), "--bin", folder / "code.bin", "--tohost", "2147745792",
+                   "--max-cycles", "310000000", "--log", destination / "rtl.log"]
+        if args.stream:
+            checked = stream_checked(command, env, compare, ref["retired"], baseline["trace"])
+        else:
+            with trace.open("wb") as output:
+                subprocess.run(command, stdout=output, env=env, check=True)
+    if not args.stream:
+        assert trace.stat().st_size == 28 * ref["retired"] and digest(trace) == baseline["trace"]
+        checked = subprocess.check_output([*compare, trace], text=True)
     m = counts(destination / "meter")
     log = counts(destination / "rtl.log")
     assert log["result"] == 1 and log["retired"] == ref["retired"]
-    assert trace.stat().st_size == 28 * ref["retired"] and digest(trace) == baseline["trace"]
-    checked = subprocess.check_output([args.work / "reference", "compare",
-                                       folder / "spike.raw", trace], text=True)
     assert checked.strip() == f"matched={ref['retired']}"
     assert (m["begin"], m["end"]) == (ref["begin"], ref["end"])
     n, cycles = m["end"]-m["begin"], m["last"]-m["first"]+1
@@ -78,10 +104,14 @@ def verify(args):
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("run with assertions enabled")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path, help="CoreMark reference directory")
     parser.add_argument("output", type=Path)
     parser.add_argument("cpu", help="folder name of this measurement")
     parser.add_argument("case", choices=["gzu", "gzu-validation"])
     parser.add_argument("--sim", type=Path, help="observer binary, omit to verify saved artifacts")
+    parser.add_argument("--stream", action="store_true",
+                        help="check records as produced without saving another raw file (Linux)")
     verify(parser.parse_args())

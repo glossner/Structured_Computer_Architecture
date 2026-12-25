@@ -392,6 +392,46 @@ That gives about 905\,ps. Pfinish would have to remove about
 the choice for the filter in Section~\ref{sec:deep_ports_fir}.}
 
 \clearpage
+\subsection{The same filter on the cumulative machines}
+\label{sec:cumulative_carry}
+
+One hart, four-wide, ten stages through completion and separate
+ordered commit. Each setting has four pipelined multipliers.
+Use the two 1,024-output schedules of Section~\ref{sec:carry_filter}
+as separate experiments. The first column pair after the clocks
+uses the interleaved register kernel. The other two pairs use
+the original C calls. IPC divides the instructions in that
+interval by its clocks. Each time in microseconds uses the
+unrounded internal period. Reg.\ and All denote mapped ASAP7
+RVT TT MHz with the same limits as Section~\ref{sec:carry_paths}.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{2.25pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{MHz} & \multicolumn{2}{c}{Interleaved} &
+ \multicolumn{2}{c}{O1 call} & \multicolumn{2}{c}{O3 call}\\
+Setting & ROB & Reg. & All & IPC & $\mu$s & IPC & $\mu$s & IPC & $\mu$s\\
+\midrule
+\CarrySummary
+\bottomrule
+\end{tabular}
+\end{center}
+
+The earlier 22-program controls remain in
+Section~\ref{sec:cumulative_ports}. The new cases have a narrower
+measurement set. Keep their separate CoreMark timer results in
+Section~\ref{sec:carry_timer}. The accompanying
+\texttt{chapter19/carry64/times.csv} and \texttt{timer.csv}
+include whole-program estimates at both boundaries.
+
+\RVWorked{What can we conclude about the 22-program batch if
+Pulse64 wins both compiled filter calls?}
+{Only the filter has been compared here at both compiler settings.
+Its benefit tells us nothing quantitative about the other 21
+programs. A batch time needs their measured cycles as well.}
+
+\clearpage
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 

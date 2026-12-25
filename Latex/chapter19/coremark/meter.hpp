@@ -1,6 +1,9 @@
 // Software observer in the existing Verilator driver. All counts include
 // both boundary clocks, while instruction counts include only the timed slots.
 #include "VScalar___024root.h"
+#ifndef D7_ROB_ROWS
+#define D7_ROB_ROWS 8
+#endif
 using Count = uint64_t;
 using Word = uint32_t;
 struct Meter {
@@ -60,7 +63,7 @@ struct Meter {
     if (!cpu.events_blockedRob && !cpu.events_blockedPrf && !flush) {
       fetch++; fwords+=__builtin_popcount(TAP(fMask));
     }
-    fullRows+=cpu.events_occupiedRows==8;
+    fullRows+=cpu.events_occupiedRows==D7_ROB_ROWS;
     if (!m) {
       const unsigned live[]={TAP(live_0),TAP(live_1),TAP(live_2),TAP(live_3)};
       const unsigned wait[]={TAP(pending_0),TAP(pending_1),TAP(pending_2),TAP(pending_3)};

@@ -22,6 +22,7 @@ import scalar_zmmul_tables
 import fp_tables
 import lsu_tables
 import ports_tables
+import carry64_tables
 import taxonomy_tables
 import smt_tables
 from statistics import geometric_mean
@@ -330,6 +331,7 @@ def main():
     outputs.update(fp_tables.render(fp_tables.read(), csv_text))
     outputs.update(lsu_tables.render(lsu_tables.read(), csv_text))
     outputs.update(ports_tables.render(ports_tables.read(), csv_text))
+    outputs.update(carry64_tables.render(carry64_tables.read(), csv_text))
     outputs.update(taxonomy_tables.render(records, taxonomy_tables.read()))
     for name, text in outputs.items():
         path = HERE / name
