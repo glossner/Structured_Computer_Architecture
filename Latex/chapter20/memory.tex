@@ -1,0 +1,303 @@
+\section{Four loads, two stores and the cost of a bank conflict}
+\label{sec:summit-memory}
+
+Load and store addresses and store data live in program-ordered
+ROB positions. A memory-credit limit bounds the number in flight.
+The oldest row may preview ordinary DRAM reads. A preview can start
+a fill. It cannot return a speculative value to a consumer. Actual
+load consumption and all store acceptance require a retiring prefix.
+A younger load waits behind a store on the same edge. This conservative
+load/store queue trades performance for a short ordering argument.
+It does not search arbitrary younger loads past unresolved stores.
+
+For this experiment the instruction cache holds 64\,KiB in four
+ways with 64-byte refills. A packet can straddle two lines.
+The data cache holds 96\,KiB in six ways. Eight banks share a
+2\,MiB eight-way second level. A 64-byte region has eight separately
+tagged eight-byte sectors. The data capacity excludes the extra
+tags. Address bits 5 through 3 name the bank. Each bank admits one
+demand access and holds two outstanding miss records plus one
+write-through store buffer. A miss status holding register (MSHR)
+records the sector being fetched. Duplicate requests wait for its
+fill. The second level reuses these misses. The configured upper
+budget for L2 does not provide another independent set of queues.
+
+A committed store invalidates the indexed set at both levels.
+This deliberately over-invalidates. A load covered by a pending
+store at the same starting address can take the buffered data.
+A partially covered load waits until it can see the updated bytes.
+The shared precise path waits for the banks to drain before handling
+devices, translations or atomic transactions. To check instruction visibility,
+\texttt{fence\_i.py} calls a cached function that returns one,
+patches its code to return seven and then seventeen, and executes
+\texttt{fence.i} after each patch. Even with 23-clock store beats,
+the 35 retirements agree with Spike at both wait bounds.
+The test covers local instruction visibility. Another hart would
+need its own synchronization and instruction fence.
+The RAM model charges the selected latency to each data beat.
+A bank can queue two misses but transacts one backing beat at a time.
+This model omits DRAM row buffers and off-chip bus contention.
+
+\subsection{A bandwidth test that initially failed}
+Unroll the eight-instruction packet from the start of this chapter
+512 times. At one clock per backing beat all 512 packets transfer
+four loads and two stores together, yet the longest uninterrupted
+run is only seven clocks. Why? The instruction stream repeatedly
+runs out of prefetched packets as it crosses cold lines. Repeat
+a 256-packet body three times. Now all 768 packets achieve the
+six transfers and the longest uninterrupted run is 256 clocks.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Xrrrr@{}}
+\toprule
+Program & Beat clocks & Total clocks & Conflicts & Longest run\\
+\midrule
+Cold, eight-byte stride & 1 & 4,879 & 0 & 7\\
+Cold, 64-byte stride & 1 & 7,189 & 2,568 & 0\\
+Cold, eight-byte stride & 8 & 8,214 & 0 & 1\\
+Cold, 64-byte stride & 8 & 12,341 & 4,129 & 0\\
+Repeated body & 1 & 5,014 & 0 & 256\\
+Repeated body & 8 & 10,269 & 0 & 1\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Each conflict is a bank with multiple claimants on one clock.
+Multiple banks can conflict together. The longest run counts
+consecutive clocks with four retiring loads and two retiring stores.
+Totals include the 4,096-clock cache initialization interval, which
+can overlap startup. Compare equal bodies when computing speedup.
+A separate test revisits seven sectors spaced 16\,KiB apart.
+They compete for six L1 ways but occupy distinct L2 sets. Of fourteen
+fills, seven are served by L2.
+
+\summitquestion{Why can increasing the data stride eightfold remove
+all six-transfer clocks?}{Adding 64 leaves bits 5 through 3 unchanged.
+All six requests now name one bank. With a one-clock backing beat the
+same cold work takes $7189/4879=1.47$ times as long. Even the
+conflict-free case loses sustained bandwidth with eight-clock
+writes because the store buffers cannot drain quickly enough.}
+
+\subsection{Does a second read port help?}
+Now hold the data capacity fixed and change one resource at a time.
+Use 192 packets. Each reads byte offsets $0,d,8,d+8$, stores at
+16 and 24 and increments two independent counters. For $d=64$,
+the first two reads compete for bank zero and the next two for
+bank one. ReadPair permits a second L1 hit in a bank. Only the
+first port can initiate a miss. Neither port can bypass an
+overlapping older write with stale data.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Backing beat & One port & ReadPair & Second hits & Clocks saved\\
+\midrule
+1 clock & 4,825 & 4,469 & 382 & 356\\
+8 clocks & 5,843 & 5,843 & 382 & 0\\
+8 clocks, wait bound 5 & 6,632 & 6,632 & 382 & 0\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Each row includes initialization and the same 1,667 retired
+instructions. In the first row the second port enables 191 full
+transfer clocks, with 64 consecutive. A separate monitor compares
+the bank, address, size and data of a store at retirement with the
+write reaching backing memory. All 388 writes drained in each of
+18 monitored runs, including partial stores and the completion
+mailbox. A retirement trace alone would miss a dropped final write.
+
+Reducing the miss budget from two records per bank to one changed
+none of the six control times. Outstanding misses in different
+banks can still overlap. At $d=32$ eight banks separate the reads
+and four banks pair them again. Four banks also double the number
+of sets per bank. This adds 4,096 initialization clocks. Subtract
+that difference only when explaining the source of the slowdown.
+
+\summitquestion{The extra port served 382 hits in every row.
+How many execution clocks is one hit worth?}
+{There is no fixed conversion. In the first row the average saving
+is $356/382=0.93$ clocks per additional hit. In the second the
+write buffers wait for the backing path and the saving is zero.
+A second read port also adds storage access and selection cost.
+We have no clock estimate for this cache.}
+
+\section{Which resources do two hardware contexts share?}
+\label{sec:summit-spatial}
+
+The spatial design partitions eight lanes four and four. Each hart
+has its own PC, architectural registers, rename state, ROB quota of
+160 positions, prediction, translation, traps and integer queues.
+Each has one complex pipe, two branch grants, two load transfers and
+one store transfer. Either can request any shared data bank.
+Arbitration rotates when both contend. This permits simultaneous
+issue by two harts. In barrel threading a cycle would be assigned
+to one hart. Fixed partitioning also means that an idle hart
+cannot lend its four issue positions to its neighbor.
+
+A two-hart program gives each hart independent data and a shared
+completion handshake. Hart 1 deliberately attempts a misaligned store.
+Its handler checks the cause, PC, address and the older store.
+Hart 0 continues and checks both results. With the regions separated
+by 4,128 bytes and an eight-clock backing beat we observe 3,170
+and 3,174 retirements in 5,960 clocks. Both harts issue on 718
+clocks and all eight lanes issue on 411. Eight misses are outstanding
+at the observed peak. With a 4,096-byte separation, contended
+bank-clocks rise from two to 1,835 and elapsed clocks rise to 6,475.
+The useful computation is unchanged. Polling changes the number
+of retired instructions.
+
+\summitquestion{Does 411 full issue clocks imply eight instructions
+retire every clock?}{No. Aggregate retirement is
+$(3170+3174)/5960=1.064$ instructions per clock including startup.
+A grant can finish later, wait for an older instruction or be
+squashed. Total completion time includes synchronization.}
+
+\subsection{Equal work with one or two threads}
+The Twin preset divides the six FP paths three and three. In a
+separate arithmetic test each hart gets 769 FP grants. Both harts
+issue their full three together on 191 clocks without added waits
+and on 189 clocks with a wait bound of five. Hart 1 then retires
+an invalid operation. Its invalid flag becomes one while hart 0
+still reads zero.
+
+For a scaling experiment keep the total number of products fixed.
+Compute $\sum_{i=0}^{16383}(i+1)(2i+1)$ with eight partial sums.
+Compare an eight-wide context with two four-wide contexts sharing
+the same cache organization. Each of the latter processes one half
+and checks its own answer before publishing it. The first hart
+checks the total, 2,932,165,222,400. Count the products from the
+retired stream and include initialization, synchronization and
+mailbox delivery in the total time.
+
+\begin{center}\small
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+Beat & Wait bound & One hart & Two harts & Mixed clocks & Ratio\\
+\midrule
+1 & 0 & 51,250 & 40,008 & 19,484 & 1.281\\
+8 & 0 & 79,950 & 70,765 & 12,316 & 1.130\\
+8 & 5 & 99,420 & 90,244 & 3,107 & 1.102\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+All durations are in simulated clocks. A mixed clock has an issue
+from each hart. With eight-clock beats and zero added waits, the
+two individual kernel intervals are 66,592 and 66,590 clocks,
+measured from first loop retirement through the local check.
+Neither interval includes the final handshake. The machine
+records 81,917 contended bank-clocks over 70,765 total clocks.
+Several banks can be busy on the same edge.
+
+\summitquestion{Did two contexts double useful throughput?}
+{The best cycle ratio is $51250/40008=1.281$. The number of products
+stays constant. A second context supplies work when one stalls but
+the two share eight slots and compete for each memory bank.
+An elapsed-time speedup also needs a clock estimate for each
+cache-equipped top.}
+
+\subsection{Check allowed outcomes, not a single interleaving}
+Suppose each hart stores one to a different word and then reads
+the other word. With full fences between the stores and loads,
+both reads cannot return zero. Without those fences, the published
+RVWMO model allows that outcome. A more conservative implementation
+might never produce it.
+
+We compiled the two instruction columns from all 36 upstream
+basic two-thread litmus tests and compared the observed register
+and memory pairs to the accompanying herd results.\footnote{%
+\url{https://github.com/litmus-tests/litmus-tests-riscv},
+revision \texttt{08728edcd99c}, basic two-thread tests and herd results.}
+The wrapper gathers results only after the tested body. The
+protected controls, spatial design and Twin each ran four wait
+schedules. All 432 RTL observations were allowed. Guarded Twin and
+the two-port Twin added another 288 allowed observations. Both
+extensions exercised only previously observed states. Across all
+720 runs the hardware sampled 70 of the 130 distinct test/outcome
+pairs in the logs.
+Spike supplied another 36 observations. This experiment neither
+enumerates all interleavings nor proves memory-model compliance.
+
+\section{Booting a system is a separate experiment}
+\label{sec:summit-linux}
+
+The platform provides 256\,MiB of DRAM starting at
+\texttt{0x80000000}, a serial port, a timer, software interrupts
+for interprocessor communication and a platform interrupt controller.
+The ROM supplies the hart ID and device tree. OpenSBI 1.6 in machine
+mode starts the supervisor kernel at \texttt{0x80200000}.
+The external initial RAM filesystem starts at \texttt{0x88000000}
+and the device tree at \texttt{0x8f000000}. The uncompressed kernel
+starts on a 2\,MiB boundary as required by the RV64 boot
+contract.\footnote{\url{https://docs.kernel.org/arch/riscv/boot.html}.}
+
+The first successful RTL run used two independent serial control
+harts on a shared simulator bus. Linux 6.12.60 brought both CPUs
+online. Each pinned process checked its CPU number before and after
+summing 1 through 10,000 in integer and double precision. Both had
+to obtain 50,005,000. A BusyBox shell then received an arithmetic
+expression over the emulated UART and printed
+\texttt{SUMMIT\_SHELL\_42\_OK}. The run ended after 151,113,925
+simulator clocks. Timer ticks occurred every four clocks. These
+counts describe this particular system test. The separate bare-metal
+spatial test above establishes simultaneous issue. Translated
+execution still uses the precise path.
+
+We next used the two spatial slices with their shared hierarchy
+and one clock per backing beat. The same pinned checks and UART
+shell command passed after 132,072,559 clocks. Both slices issued
+work on 1,085,213 clocks, including 14,583 clocks with eight grants.
+These counters cover the entire boot, including firmware.
+They cannot be attributed to translated user programs. Timer
+interrupts and scheduling also change the instruction stream.
+The difference from the control is not a fixed-work speedup.
+
+The protected control also boots an extended image. Each pinned
+task multiplies two $32\times32$ matrices in double precision.
+The input entries are $A_{ik}=i+k+h$ and $B_{kj}=k-j$, where
+$h$ is the hart number. Expanding the product gives an independent
+check for every output,
+\[
+ C_{ij}=\sum_{k=0}^{31}k^2+(i+h-j)\sum_{k=0}^{31}k-32j(i+h).
+\]
+These integer-valued inputs and partial sums fit exactly. Disassembly
+shows a double-precision FMA in the inner loop. BusyBox then
+compresses the executable, decompresses it and compares the bytes.
+Both pinned results, the round trip and the shell check passed
+in 165,183,442 clocks. This longer run includes different work.
+
+Finally we ran the extended image on Guarded Twin. Both matrices,
+the compression check and the shell command passed. The two harts
+issued together on 914,202 clocks and used all eight slots on
+6,954 clocks. Yet neither fast FP counter advanced. The program
+really executed floating-point instructions. Address translation
+directed them to the precise path. To measure the six wide FP
+resources we needed the separate bare-metal test.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Xlrrr@{}}
+\toprule
+Two-hart system & Image & Clocks & Hart 0 retired & Hart 1 retired\\
+\midrule
+Control & Basic & 151,113,925 & 56,590,409 & 60,365,169\\
+Spatial & Basic & 132,072,559 & 56,631,148 & 59,321,383\\
+Protected & Extended & 165,183,442 & 61,996,673 & 65,898,953\\
+Guarded Twin & Extended & 157,209,606 & 65,118,359 & 67,118,008\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The paired rows share firmware, kernel, device tree and initial
+filesystem within each image. The counts run through the UART
+answer. This small kernel reported that kernel memory protection
+was disabled by its build configuration. The shell ran without
+job control. PMP hardware checks, successful boot and a hardened
+operating system are separate questions. No Linux frequency or
+fixed-work speedup follows from this table.
+
+\summitquestion{Why require the shell to print a computed value?}
+{An echoed command proves that characters reached a console. Seeing
+the product 42 in a marker that the input never contained also checks
+that a user process parsed and evaluated the command. It says little
+about issue width or cache throughput.}

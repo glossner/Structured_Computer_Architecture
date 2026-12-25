@@ -1,0 +1,102 @@
+\subsection{Move work across a boundary, then measure again}
+A short arithmetic stage can coexist with a long path through its
+caller. Start with the slowest launch and capture registers.
+Group the captures by function and repeat the same timing query.
+These W320 paths are alternatives on the same clock. Adding the
+rows would count much of the same logic several times.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Xrrrr@{}}
+\toprule
+Capture group & Clock-to-Q & Logic & Setup & Period (ps)\\
+\midrule
+Precise FP register & 60.98 & 7,959.18 & 20.98 & 8,041.14\\
+Architectural integer register & 60.98 & 7,942.80 & 20.10 & 8,023.89\\
+Memory-credit count & 54.93 & 4,218.10 & 20.10 & 4,293.13\\
+Issue queue or rename map & 54.93 & 4,185.56 & 18.70 & 4,259.19\\
+Execution result & 54.93 & 4,184.60 & 8.09 & 4,247.62\\
+Prediction state & 54.93 & 4,081.66 & 18.71 & 4,155.30\\
+Complex integer path & 54.93 & 3,965.95 & 6.42 & 4,027.30\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The first two start at the saved instruction. The other five
+start at a mapped read-address register for the oldest row.
+The maximum observed fanout along each path is ten after mapping.
+The similar launch points matter. Speeding up the multiplier alone
+leaves the slow selection and retirement paths in place.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Design & What lies between the register boundaries $|$\\
+\midrule
+Control & Instruction $|$ read, decode, FP arithmetic, select $|$ architectural file\\
+Cut & Instruction $|$ read and select $|$ seven arithmetic cuts
+$|$ select and retire\\
+Capture & Instruction $|$ capture operands and controls $|$ check
+and execute $|$ hold value and flags $|$ retire\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Capture also stages operations that return an integer. It keeps
+the original PC outstanding and writes flags only at retirement.
+A short conversion can acquire two extra clocks even though its
+arithmetic is unchanged. The mapped control path moves to a saved
+operand and a result register. Its estimate falls to 3,348.68\,ps
+and the area rises to $15{,}227.38\,\mu\mathrm{m}^2$.
+
+Flight applies the same cut to the wide design. It also registers
+predictor training and precomputes retirement rank from the live
+mask. The proof is conditional. If lane $j$ can commit, every earlier
+live lane must commit on the same edge. Therefore its rank can be
+computed before the data responses arrive. Only the final acceptance
+test can authorize a write. A failed access or an older correction
+still blocks the suffix.
+
+\summitquestion{Capture takes 133,424,539 clocks and Cut takes
+133,052,579. Which completes the suite first at the mapped estimates?}
+{Capture takes $133424539\times3348.6787/10^9=446.80$\,ms.
+Cut needs 675.41\,ms. The extra 371,960 clocks cost far less than
+the time saved on every clock. This comparison covers the serial
+harts. A wide implementation needs its own timing analysis.}
+
+\subsection{Did the critical path move?}
+Re-run the capture queries on the integrated circuits. All entries
+are maximum register-to-register delays in ps, including setup.
+The global search includes all registers, even a new register
+whose name does not match an old group.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+Capture group & W320 & Six & Flight\\
+\midrule
+Architectural FP file & 8,041.14 & 4,329.71 & 2,439.56\\
+Architectural integer file or PC & 8,023.89 & 4,377.42 & 3,060.17\\
+Memory credits and window control & 4,293.13 & 4,108.17 & 2,051.40\\
+Issue queue or rename map & 4,259.19 & 4,128.48 & 2,135.03\\
+Fetch and prediction & 4,155.30 & 4,075.35 & 1,836.91\\
+\midrule
+All register pairs & 8,041.14 & 4,377.42 & 3,308.88\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The FP arithmetic cuts first expose the path to the integer file.
+Six still spends over 4,000\,ps on four other groups. Flight moves
+work off the retiring prefix, but its new assist result register
+now limits the clock. From a saved operand to bit 63 of that
+register the budget is $44.27+3246.15+18.46=3308.88$\,ps.
+The first term is clock-to-Q and the last is setup.
+These edits travel together in Flight. The experiment measures
+their combined effect and cannot assign each edit its own speedup.
+
+\summitquestion{A report limited to the five named capture groups
+gives Flight a period of 3,060.17\,ps. Is that sufficient?}
+{No. It misses a new capture point by 248.71\,ps. A design can
+appear to improve simply because the old query no longer asks
+about its limiting path. Always compare the grouped reports
+with the unrestricted register search and check the ports too.}
