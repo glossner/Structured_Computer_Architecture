@@ -1,8 +1,9 @@
-# Chapter 19 experiment record v1.4.0
+# Chapter 19 experiment record v1.5.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. It leaves the teaching snapshot unchanged.
-The source of each result matters when repeating the experiments.
+The [final comparison](#reproduce-and-extend-the-final-processor-tables)
+links every measured cycle count to a mapped ASAP7 setup period.
 
 ## Sources
 
@@ -329,6 +330,143 @@ and 1,429 fetch events. The historical runner increments its count once
 per replayed event, so those results describe cycles per event.
 The four-stream data were checked against the archived records. They
 were not regenerated in the five-core run.
+
+## Reproduce and extend the final processor tables
+
+The [configuration list](chapter19/processors.csv) covers the implemented
+Chapter 19 designs. [summary.csv](chapter19/summary.csv) gives the totals,
+[execution.csv](chapter19/execution.csv) the absolute and relative times
+for individual images, and [records.json](chapter19/records.json) the
+measured inputs. Recompute the tables from a book checkout with Python
+3.10 or newer. No simulator, tools from the physical design flow or
+benchmark binaries are needed for this step.
+
+```sh
+python3 -B Latex/chapter19/summary.py --check
+python3 -B -m unittest discover -s Latex/chapter19 -v
+```
+
+### Read the numbers
+
+* The RV32I reference is `issue1`, the one-slot version of the width
+  study. The 19 designs each retired 236,802,283 instructions across
+  the same 22 images. Each run starts from reset and stops at the
+  first nonzero mailbox store. Each of the five scalar designs was
+  replayed twice. The 15 previously reported scalar counts reproduced.
+  Scalar runs check image identity, result and retire count. The 14
+  width and window designs also agree on a retirement digest per image.
+* Use the worst **all-path mapped setup slack** in ps at the single
+  ASAP7 corner above. This includes I/O and debug paths. Arrays are
+  standard cells. The 4 MiB direct scratchpad is external with zero
+  modeled delay. Fetch/execute is particularly sensitive to this
+  assumption. The placement, global routing and extracted results in
+  the physical design section are separate comparisons. No clock in
+  these final tables demonstrates timing closure.
+* Period in ps is `1000 - slack_ps`. MHz is `10^6 / period_ps`.
+  For one image, `time_us = cycles * period_ps / 10^6`. The reported
+  `total_ms` sums each time once and divides by 1,000. Use unrounded
+  periods throughout. Divide each total by the reference total to
+  normalize time. Invert for speedup. Weighting each image equally
+  instead yields `geomean_speedup`, a different statistic.
+  `geomean_Minst_s` multiplies geometric mean IPC by that design's
+  own MHz. It is a rate estimate and never enters the time calculation.
+* The six Zmmul builds use only `dsp_bench.bin` with `zfe` as reference.
+  Each valid run retires 804 instructions and writes 1,809. Both existing
+  Zmmul sbt tests default to the split multiplier. Their printed time
+  estimates use assumed periods. Explicitly disabling the split in the
+  four-stage forwarded pipeline (`zmul`) selects zero from the absent
+  second stage on bypass and writeback. The probe `6 * 7 + 1` writes 1
+  instead of 43 with both zero and four intervening NOPs. The DSP run
+  times out at 500,000 cycles. Its mapped clock is diagnostic only.
+  `replay_scalars.py` requires that exact failure and the ten successful
+  probes on the other builds. Revalidate a corrected revision separately.
+* The cached and barrel implementations lack matching timing and workload
+  evidence. Their rows have no performance values. Cache-event models,
+  alternate register-file estimates and hypothetical stage counts do not
+  supply measurements for those rows.
+
+### Recreate the portable record
+
+First reproduce the experiments above with the documented revisions,
+toolchain and library. Use these absolute paths without spaces. `K` is
+a KryptoNyte checkout at `0d9c8ed47efcd3dd569a5c15def31fdcacfe028f`.
+`STUDY` contains the 22-image manifest, binaries, `measurements.json`
+and the ReorderNyte and speculative JSON files through `balanced.json`.
+`MAPPED` contains the 19 matching ASAP7 report directories from
+`study.sh`. Set `ASAP7_LIB` to the verified TT Liberty file and `LEF`
+to `asap7sc7p5t_28_R_1x_220121a.lef`. Set `WORK` to a new empty scratch
+directory. Keep the original runs and generated files separate.
+
+Run from the book root. The elaboration used sbt 1.12.9, Scala 2.13.18
+and Chisel 7.15.0. The extra launcher creates the split multiplier
+without forwarding using the same Chisel source and lowering options.
+
+```sh
+set -eu
+here="$PWD/Latex/chapter19"
+pd="$K/physical_design/asap7"
+git archive ad48cd62b7adff2a2185a7b9680f6869a533d060 RTL/Chisel | tar -x -C "$WORK"
+project="$WORK/RTL/Chisel"
+cp "$here/GenerateNoForward.scala" "$project/generators/"
+(
+  cd "$project"
+  sbt 'runMain generators.GenerateRiscvCores' 'runMain generators.GenerateNoForward' \
+      'testOnly scabook.riscv.RiscvBenchmarkSpec -- -z "Zmmul"'
+)
+python3 -B "$here/replay_scalars.py" --synth "$project/synth" --code "$K" \
+  --study "$STUDY" --images "$project/src/test/resources/benchmark" \
+  --out "$WORK/scalars" --jobs 6
+```
+
+The replay adapts the public Verilator Gshare driver in scratch. A
+fetch/execute model has no stall or flush pins, so the passive cache
+monitor sees every fetch. Cycle budget expiry returns 124 to distinguish
+the known failure from a crash. All runs check the binary SHA-256 before
+simulation. Map the six hardware-multiply designs with the same scripts
+and constraints as the RV32I set.
+
+```sh
+export ASAP7_LIB ASAP7_OUT="$WORK/zmap"
+for pair in zfe:unpipelined znofwd:pipelined_pipemul_nofwd \
+            zmul:pipelined zpipe:pipelined_pipemul \
+            zbtfn:pipelined_pipemul_btfn zgshare:pipelined_pipemul_gshare
+do
+  name=$(printf '%s' "$pair" | cut -d: -f1)
+  suffix=$(printf '%s' "$pair" | cut -d: -f2)
+  top=RiscvPipelined
+  if test "$name" = zfe
+  then
+    top=RiscvFetchExecute
+  fi
+  "$pd/map.sh" "$name" "$top" "$project/synth/zmmul_$suffix"
+  "$pd/sta.sh" "$ASAP7_OUT/$name"
+done
+python3 -B "$here/collect.py" --code "$K" --study "$STUDY" \
+  --scalars "$WORK/scalars" --mapped "$MAPPED" --zmap "$ASAP7_OUT" \
+  --liberty "$ASAP7_LIB" --lef "$LEF" --out "$WORK/records.json"
+cmp "$WORK/records.json" "$here/records.json"
+```
+
+The collector verifies port constraints, timing units, mapped netlist
+hashes, cell areas and path classes. It checks the scalar elaborations
+against their simulated RTL fingerprints, and the 19 RV32I mappings
+against the public revision manifest. The six additional netlists and
+their setup and hold reports also reproduced on a second mapping.
+
+### Add a design
+
+1. Keep [the comparison](04_19_5_cumulative.tex) after all Chapter 19
+   problems. Add a stable ID and the configuration to `processors.csv`.
+   Record the exact source revision and commands here.
+2. Use the same inputs, reference, stop rule and timing boundary. For a
+   new window core supply `<id>.json` and the matching mapped directory.
+   Extend the verified RTL manifest in the corresponding source revision.
+   Other interfaces may need a replay adapter. For a new input set or
+   flow, use a separate comparison. Use `unmeasured` with an empty suite
+   while the evidence is incomplete.
+3. Recollect and review `records.json`. Run `python3 -B Latex/chapter19/summary.py`
+   to refresh all CSV and TeX outputs. Run the checks above, rebuild the
+   book and inspect the last pages. Keep the RV32I table last.
 
 ## Checksums
 
