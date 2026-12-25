@@ -1,0 +1,23 @@
+diff --git a/rtl/SpecuNyte/rv32i/src/main/scala/scabook/riscv/RiscvSpeculative.scala b/rtl/SpecuNyte/rv32i/src/main/scala/scabook/riscv/RiscvSpeculative.scala
+index f5cf784..0b86031 100644
+--- a/rtl/SpecuNyte/rv32i/src/main/scala/scabook/riscv/RiscvSpeculative.scala
++++ b/rtl/SpecuNyte/rv32i/src/main/scala/scabook/riscv/RiscvSpeculative.scala
+@@ -1608,7 +1608,17 @@ class RiscvSpeculative(val p: Window = Window(), shared: Boolean = false,
+     val executing = RegNext(reading && retain(location(read, i)), false.B)
+     if (privateLoads) {
+       ramLoad.get(i) := reading && read.u.decoded.op.c.memRead
+-      ramAddress.get(i) := a + x.u.decoded.op.dec.imm
++      // I/S offsets are signed 12-bit values. Compute both possible
++      // page crossings alongside the offset, before selecting the lane.
++      val imm = x.u.decoded.op.dec.imm
++      val offset = a(11,0) +& imm(11,0)
++      val page = a(31,12)
++      val adjacent = Mux(imm(11), page - 1.U, page + 1.U)
++      val upper = Mux(offset(12) === imm(11), page, adjacent)
++      ramAddress.get(i) := Cat(upper, offset(11,0))
++      when(executing && x.u.decoded.op.memory) {
++        assert(ramAddress.get(i) === a + imm)
++      }
+       ramEx.get(i) := x
+       ramValid.get(i) := executing
+       ramStore.get(i) := b
