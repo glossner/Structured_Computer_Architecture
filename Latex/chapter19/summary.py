@@ -14,6 +14,7 @@ import target_tables
 import audit_tables
 import product_tables
 import throughput_tables
+import names_tables
 import taxonomy_tables
 import smt_tables
 from statistics import geometric_mean
@@ -309,6 +310,7 @@ def main():
     outputs.update(audit_tables.render(records, audit_tables.read()))
     outputs.update(product_tables.render(records, product_tables.read()))
     outputs.update(throughput_tables.render(records, throughput_tables.read()))
+    outputs.update(names_tables.render(records, names_tables.read()))
     outputs.update(taxonomy_tables.render(records, taxonomy_tables.read()))
     for name, text in outputs.items():
         path = HERE / name

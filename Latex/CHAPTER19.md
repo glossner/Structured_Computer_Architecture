@@ -1,4 +1,15 @@
-# Chapter 19 experiment record v1.18.0
+# Chapter 19 experiment record v1.19.0
+
+[Physical names in flight](04_19_4o_cadence.tex) keeps the eight-row
+Retimed window fixed and varies physical capacity from 64 to 76.
+The [replay guide](chapter19/names/README.md) traces the clock-11 gap,
+separates free-list pressure from blocked dispatch, and pairs every
+image with its own elapsed-time estimate. The final comparison now has
+50 RV32I and 15 Zmmul maps, including the original timeout, plus two
+unmeasured configurations. The proposed hardware leaves the pinned
+teaching release unchanged.
+
+## Version 1.18.0
 
 [Instruction window capacity](04_19_4q_window.tex) compares eight
 and sixteen rows, first without pairing and then with the same optional
@@ -91,6 +102,7 @@ multiply and optional pairing on separately identified cohorts.
 | D7 Flow | [deeb75f61ec8db505ceea753d5824cdb5fef6896](https://github.com/Ypologist/KryptoNyte/tree/deeb75f61ec8db505ceea753d5824cdb5fef6896) | Pending [PR #81](https://github.com/Ypologist/KryptoNyte/pull/81), based on #80 |
 | D7 Pair | [1676f2068d4efa0cde1cefa984ec77d9230ff1fb](https://github.com/Ypologist/KryptoNyte/tree/1676f2068d4efa0cde1cefa984ec77d9230ff1fb) | Pending [PR #82](https://github.com/Ypologist/KryptoNyte/pull/82), based on #81 |
 | D7 Flow64 and Pair64 | [a2b1f92e99fbb49eced3ad92e5805230c286718c](https://github.com/Ypologist/KryptoNyte/tree/a2b1f92e99fbb49eced3ad92e5805230c286718c) | Pending [PR #86](https://github.com/Ypologist/KryptoNyte/pull/86), based on #82 |
+| Retimed 72 and 76 | [04ac5a1365b01c0c2444951bec416ad4b3d5e75f](https://github.com/Ypologist/KryptoNyte/tree/04ac5a1365b01c0c2444951bec416ad4b3d5e75f) | Pending [PR #87](https://github.com/Ypologist/KryptoNyte/pull/87), based on #85 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
