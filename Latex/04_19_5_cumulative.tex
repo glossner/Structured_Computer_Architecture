@@ -204,7 +204,7 @@ retirement digests accompany the chapter in \texttt{chapter19/smt/}.
 
 \clearpage
 \subsection{One CoreMark input per active hart}
-\label{sec:cumulative_products}
+\label{sec:cumulative_scalar_products}
 
 \begingroup\small
 Each row compares its original RV32I design (I) with its own
@@ -241,9 +241,59 @@ The four original copies retire 3,499,564 instructions in
 2,042,467 cycles. The extended machine finishes the same four
 jobs in 1,397.8 instead of 1,862.6\,$\mu$s. Both clocks,
 areas, individual finishing cycles and retirement digests are in
-\texttt{chapter19/scalar\_zmmul/}. The next table returns to
-the original 22 images.
+\texttt{chapter19/scalar\_zmmul/}. The floating-point comparison below uses a separate cohort.
 \par\endgroup
+
+\clearpage
+\subsection{One pass through the five FP-using programs}
+\label{sec:cumulative_deepfp}
+Both four-wide cores keep 32 ROB slots, 80 integer names and the
+same four product pipelines. DeepNyteFp adds a seven-stage floating
+arithmetic pipe, a serialized assist and a 32-register floating-point
+file with a speculative copy. The execution schedule is variable.
+See Section~\ref{sec:deepfp_time} for the individual programs.
+
+\begin{table}[H]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}llrrrrrrrr@{}}
+\toprule
+Core & & Retired & Cycles & IPC & Reg. & All & ms & Rel. & $S$\\
+\midrule
+\FPTotalRows
+\bottomrule
+\end{tabular}
+\caption{One copy each of \texttt{cubic}, \texttt{minver}, \texttt{nbody},
+\texttt{st} and \texttt{wikisort}. IPC divides total retirements by
+total cycles. Reg.\ and All give mapped ASAP7 TT MHz for register
+paths and all paths. Estimated time uses the register period. Rel.\
+compares with Flow32 at the same optimization level. Speedup $S$
+is the reciprocal.}
+\label{tab:cumulative_deepfp}
+\end{table}
+
+\paragraph{A different balance of work.}
+Flow32 spends 32.7\% of its O1 cycles in \texttt{cubic}. On
+DeepNyteFp the share rises to 77.0\%. The same input accounts for
+a larger share because some other programs accelerate much more.
+Adding the five times answers how long this batch takes. Averaging
+individual speedups would give a different answer.
+
+\RVWorked{How much silicon does the extra hardware cost in this
+model? Does the O1 batch speedup cover the area increase?}
+{Mapped cell area grows from 25,339 to 37,699\,$\mu$m$^2$,
+a factor of 1.488. Batch throughput rises by a factor of 1.322,
+so throughput per mapped cell area is about $1.322/1.488=0.89$
+times the original. This calculation says nothing about energy.}
+
+\paragraph{Qualification.}
+The TT mapping uses RVT cells at 0.70\,V and 25\,$^\circ$C,
+2\,fF output loads and ideal clock distribution. The common
+1,000\,ps test period gives DeepNyteFp $-2{,}640.27$\,ps
+setup slack. These estimates exclude routing, caches and external
+memory timing. The isolated SOR kernel and the binary-only archives
+are outside this five-program sum. The final table returns to the
+original 22 RV32I images.
 
 \clearpage
 \subsection{One pass through the 22 RV32I images}
