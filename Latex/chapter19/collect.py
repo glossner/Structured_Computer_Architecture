@@ -91,7 +91,7 @@ def main():
                                     result=int(r["result"]), trace=r["trace"]) for r in solo}
             require({k: r["cycles"] for k, r in runs.items()} == records["drain"]["cycles"],
                     "Solo SimulNyte timing differs from D7")
-        elif source in ("fusion", "indexed", "retirement", "targets", "repair"):
+        elif source in ("fusion", "indexed", "retirement", "targets", "repair", "throughput"):
             folder = "calls" if source == "fusion" else source
             def experiment_rows(table):
                 data = (HERE / folder / (table + ".csv")).read_text().splitlines()
@@ -100,7 +100,7 @@ def main():
             require(len(physical) == 1 and physical[0]["rtl_sha256"] == digest and
                     physical[0]["netlist_sha256"] == netlist, f"Different hardware for {key}")
             measured = experiment_rows("suite")
-            if source in ("retirement", "targets", "repair"):
+            if source in ("retirement", "targets", "repair", "throughput"):
                 measured = [r for r in measured if r["build"] == "o1"]
                 require(all(r["name"] in manifest and r["image_sha256"] == manifest[r["name"]]["sha256"]
                             for r in measured), f"Retirement image mismatch for {key}")
@@ -123,7 +123,7 @@ def main():
             runs = load(args.study / (key + ".json"))
         else:
             raise ValueError(f"Unknown source {source}")
-        if suite == "rv32i" and source not in ("smt", "fusion", "indexed", "retirement", "targets", "repair"):
+        if suite == "rv32i" and source not in ("smt", "fusion", "indexed", "retirement", "targets", "repair", "throughput"):
             require(f"{digest}  {key}" in expected, f"Unrecognized mapped RTL for {key}")
         if key == "balanced":
             require(runs == load(args.study / "combined.json"), "Recovery counters changed")
