@@ -1,0 +1,225 @@
+% Chapter 19 experiment record v1.22.0
+\begingroup\normalfont
+\input{chapter19/ilp/weighting}
+\section{Whose IPC is the average?}
+\label{sec:rv32_weights}
+\index{benchmarking!workload weighting}
+\index{Embench-IoT!instruction-level parallelism}
+
+A four-wide processor can retire four independent additions per
+clock. Why does Tag retire only 0.667 instructions per clock over
+the original run? First ask where it spends its cycles. For program
+$j$, let $I_j$ count retired instructions and $C_j$ count cycles.
+Then
+\[
+ \frac{\sum_j I_j}{\sum_j C_j}
+   = \sum_j \frac{C_j}{\sum_k C_k}\,\mathrm{IPC}_j .
+\]
+At a common clock, each program's weight is its share of elapsed
+time. The geometric mean (GM) gives all $n$ programs equal weight
+in log space. Compute it as $(\prod_j \mathrm{IPC}_j)^{1/n}$.
+Doubling one run's length at constant IPC changes its weight
+in the total but leaves the GM unchanged.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+O1 set & Jobs & Retired & Cycles & Total IPC & GM IPC \\
+\midrule
+\WeightRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+The original set includes one binary-only DSP example. Its build
+flags are unknown. The 21 common programs are Dhrystone, CoreMark
+and the 19 Embench-IoT programs. Tag runs RV32I. Flow32 runs the
+same source inputs with Zmmul. Both the instructions and the
+processor change across those rows. Compare time for the same work
+as in Section~\ref{sec:packet_speculation}.
+
+\paragraph{Which programs decide the result?}
+On Tag, \texttt{edn}, \texttt{matmult-int}, \texttt{cubic} and
+\texttt{nbody} together take 209,824,251 clocks, or 59.07\% of the
+original run. All 19 Embench programs take 99.67\%. Their repeat
+counts make this an unusually uneven mix. The weighted IPC actually
+\emph{exceeds} the GM on Tag. Changing the averaging rule alone
+does little to explain the missing issue slots.
+
+\RVWorked{Suppose we halve CoreMark's time on Tag while leaving all
+other programs and the clock unchanged. What fraction of the
+22-image running time do we save?}
+{CoreMark takes 1,149,899 of 355,208,533 cycles. Half of its
+$0.324\%$ share saves just $0.162\%$ overall. A twofold speedup on
+one benchmark can be hard to see in the total.}
+
+\clearpage
+\subsection{From a linked block to an executed block}
+\label{sec:embench_blocks}
+
+Keep only the same 19 Embench programs at O1. Consider a loop with
+a short body and a long initialization routine. The linker sees
+each once. The processor may see the short block thousands of
+times. In the first two columns below, divide total instructions
+by total blocks, once over linked code and once over the retirement
+streams. Use the leaders in Section~\ref{sec:d7_opportunity}.
+Every branch or jump ends the current block, even when execution
+continues at the next word. The RV32I images contain 51,565
+instructions in 11,822 linked blocks. On the executed path, short
+blocks recur often enough to lower the mean from 4.362 to 2.759.
+
+\begin{center}\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Inst./block} & \multicolumn{2}{c}{Inst./group}
+ & \multicolumn{2}{c}{Model IPC}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+ISA & Static & Trace & Static & Trace & $L=1$ & $L=4$\\
+\midrule
+\EmbenchRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Stay inside one block.}
+Pack consecutive instructions greedily. Close the group at four
+instructions, a block boundary, a second memory operation or a
+read of a result produced in the group. Renaming removes register
+WAR and WAW conflicts. Divide words by groups after summing both
+counts over all programs. This is a packing heuristic with one
+memory operation at most per group. It gives neither an optimal
+schedule nor a measured issue rate.
+
+\paragraph{Look across blocks.}
+The last two columns replay the known path. The model admits,
+issues and retires up to four instructions per clock with a
+32-entry window. In program order, reserve each instruction's
+earliest available issue slot after its inputs are ready. Preserve
+register RAW edges and byte-level memory RAW, WAR and WAW edges
+using the actual addresses. Independent accesses may issue together.
+Retire in order. Every result, even a product, takes the same
+latency $L$ of one or four cycles.
+Perfect steering, known addresses and unrestricted memory ports
+give this scheduler advantages beyond crossing a block boundary.
+
+\RVWorked{How can RV32I average only 2.759 instructions per
+executed block yet reach 3.854 IPC in the replay?}
+{The same 235,907,055 instructions occupy 85,514,585 block visits
+but only 61,209,948 modeled clocks. One clock may draw work from
+several visits. With $L=4$ the schedule takes 148,911,759 clocks,
+giving 1.584 IPC. Tag measures 0.6664 on these programs. The
+difference combines several effects, so it cannot be charged
+entirely to prediction.}
+
+\clearpage
+\subsection{One iteration, two choices about unrolling}
+\label{sec:coremark_pairs}
+\index{CoreMark!compiler optimization}
+\index{loop unrolling!CoreMark}
+
+Hold the compiler at Clang 21.1.8 and vary its optimization options.
+O1 and O3 are the existing builds. U adds the aggressive partial
+and run-time unrolling settings from Section~\ref{sec:d7_compiler}
+to O3. Compare rows within one core first. Each run executes one
+CoreMark 1.0 iteration using the 2K performance parameters,
+including startup and validation through the first result store.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Core & Build & Code (B) & Retired & Cycles & IPC & Est.\ $\mu$s\\
+\midrule
+\CoremarkRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+The last column multiplies RTL cycles by the mapped ASAP7 RVT TT
+register-to-register period, 679.4829\,ps for Tag and 676.1512\,ps
+for Flow32. Code counts executable bytes. The scratchpad charges
+no extra instruction-cache misses for the larger footprint.
+
+\paragraph{How do we know the work survived?}
+The bare-metal port discards printed output and can signal success
+even when a validation check fails. At entry to its print routine,
+inspect the argument registers in the retirement stream. All six
+runs give seed, list, matrix, state and final CRCs of
+\texttt{e9f5}, \texttt{e714}, \texttt{1fd7}, \texttt{8e3a} and
+\texttt{e714}. Each stream also matches its own Spike execution.
+The short run fails the benchmark duration requirement. We use
+it only as a processor experiment.
+
+\RVWorked{Would you enable U on both processors for this input?}
+{On Tag it adds 50,500 clocks to O3, raising estimated time
+from 766.78 to 801.09\,$\mu$s. On Flow32 it saves 72,939 clocks,
+or 8.15\%, lowering time from 604.78 to 555.46\,$\mu$s. Choose
+O3 on Tag and U on Flow32 under these memory assumptions.}
+
+On Tag, U retires 29,026 more instructions and makes 639 more
+redirects than O3. On Flow32 it retires 9,005 fewer instructions
+and makes 238 fewer redirects. The extra code occupies more than
+three times the O3 space on each processor. A real cache could
+change the choice.
+
+\clearpage
+\subsection{Reading a published CoreMark result}
+\label{sec:coremark_counters}
+\index{CoreMark!IPC and CoreMark per MHz}
+
+IPC counts architectural instructions per clock. CoreMark/MHz
+counts completed iterations per second per MHz. For $N$ iterations,
+$I$ instructions and $C$ clocks over \emph{the same interval},
+\[
+ \mathrm{IPC}=\frac I C,\qquad
+ \mathrm{CoreMark/MHz}=\frac{10^6 N}{C}
+     =\frac{10^6\,\mathrm{IPC}}{I/N}.
+\]
+Changing the compiler or instruction set can change $I/N$.
+An interval that includes boot and exit code can change it again.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Published run & Iterations & Instructions & Cycles & IPC\\
+\midrule
+Nanhu (2021) & 100 & 31,217,108 & 12,979,299 & 2.4051\\
+XiangShan tutorial & 1 & 379,235 & 253,872 & 1.4938\\
+Nuclei Linux & 4,000 & 954,003,159 & 743,016,938 & 1.2840\\
+Tokyo preprint & 8,000 & --- & --- & 1.60\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The Nanhu slide shows simulator counters for RV64GCB, GCC 10.2
+and O2 \cite[slide~18]{bao2021nanhu}. The APPT tutorial shows a
+separate RV64 Difftest example with GCC 11.4
+\cite[slide~19]{xiangshan2025appt}. Its flags and a separate timed
+region are unspecified. Use the displayed \texttt{cycleCnt}.
+These runs cannot establish a trend over time.
+
+The Nuclei SDK example uses RV64IMAFDC and GCC 10.2 with
+\texttt{-Ofast} and further tuning \cite{nuclei2024perf}. The
+table uses the program's user counters. Linux \texttt{perf}
+reports a wider interval. The Tokyo authors report IPC from
+simulated retirements and ticks for the same firmware as their
+130\,MHz Artix-7 test \cite[pp.~3--4]{itoh2026fpga}. They used
+GCC 13.2 at O3 with loop unrolling for a three-wide RV32IM
+processor. The preprint gives the ratio without the raw counts.
+
+Compare the two one-iteration examples. Flow32 O3 retires fewer
+instructions than the tutorial run (342,171 versus 379,235) yet
+takes over three times as many clocks. Matching the iteration
+count alone cannot isolate the effect of issue width.
+
+\RVWorked{Did the Nuclei example retire 5.383 instructions per clock?}
+{Divide 954,003,159 by 743,016,938 to get 1.284 IPC.
+Divide $4{,}000\times10^6$ by the same cycles to get 5.383
+CoreMark/MHz. Likewise the Tokyo paper reports both 1.60 IPC and
+5.61 CoreMark/MHz. Neither score supplies a matched speedup over
+our one-iteration runs.}
+\endgroup
+\clearpage

@@ -70,7 +70,9 @@ def check_inputs(programs):
                 raise ValueError(f"Input hash mismatch for {key}")
 
 
-def build(n, opt, folder):
+def build(n, opt, folder, *, zmmul=False):
+    if zmmul and n != "coremark":
+        raise ValueError("Zmmul here is only for the paired CoreMark experiment")
     elf = folder / "code.elf"
     img = folder / "code.bin"
     if n == tables.DSP:
@@ -140,7 +142,7 @@ def build(n, opt, folder):
     run(
         "clang",
         "--target=riscv32",
-        *isa,
+        *(["-march=rv32i_zmmul", "-mabi=ilp32"] if zmmul else isa),
         "-ffreestanding",
         "-fno-builtin",
         "-nostdlib",

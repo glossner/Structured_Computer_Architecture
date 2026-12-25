@@ -1,4 +1,14 @@
-# Chapter 19 experiment record v1.20.0
+# Chapter 19 experiment record v1.22.0
+
+[Whose IPC is the average?](04_19_4s_weighting.tex) follows the
+block-supply experiments. It separates the original 22 images, 21
+common programs and 19 Embench programs. The [replay guide](chapter19/ilp/WEIGHTING.md)
+covers the two sets of block scans, six CRC-checked CoreMark runs
+and four published IPC examples. The software experiment uses
+[KryptoNyte 7ba05d8](https://github.com/Ypologist/KryptoNyte/tree/7ba05d870f50da8f67d5b51426970c86813d23da).
+It leaves the processor comparison, original O1 images and teaching pin intact.
+
+## Version 1.20.0
 
 [Can the next block arrive in time?](04_19_4r_blocks.tex) compares Tag,
 Tandem, Scout and Coupled. The [replay guide](chapter19/blocks/README.md)
