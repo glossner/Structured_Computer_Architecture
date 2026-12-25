@@ -8,6 +8,7 @@ sed -e '/^int main/i#include "meter.hpp"' \
     "$SIM/issue_sim.cpp" > "$W/observer.cpp"
 for core in "$@"; do
   obj="$SIM/build/$core"_obj
+  if [[ $core == tag && ${TAG_ZMMUL:-0} == 1 ]]; then obj="$SIM/build/tagz_obj"; fi
   flags=(-DISSUE_WIDTH=4 -DSPECULATIVE -DREGISTERED_RECOVERY)
   if [[ $core == tag || $core == scout ]]; then flags+=(-DD7_BTB -DD7_RAS -DD7_STACK_ONLY -DD7_AHEAD); fi
   if [[ $core == scout ]]; then flags+=(-DD7_PROBE -DD7_BLOCKS); fi
