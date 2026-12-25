@@ -1,0 +1,363 @@
+\chapter{Designing an Eight-Wide RV64GC Processor}\label{ch:summit}
+\index{SummitNyte}\index{RISC-V!RV64GC}
+\localtoc
+
+\begingroup
+\normalfont
+\newcommand{\summitquestion}[2]{%
+  \par\medskip\noindent\fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+  \raggedright\textbf{Question.} #1\par\smallskip
+  \textbf{Answer.} #2\end{minipage}}\par\medskip}
+\newcommand{\summithead}[1]{\par\medskip\noindent\textbf{#1}\par\nobreak\smallskip}
+\newcommand{\summitrow}[1]{\texttt{#1}}
+
+\section{Which parts of a production design can we test?}
+\label{sec:summit-purpose}
+
+Suppose eight instructions enter the processor together. The first four
+read independent addresses, the next two write memory, and the last
+two update counters. Can all eight retire on one clock? What changes
+if the fourth load faults? What if the first two addresses name the
+same cache bank? Answering these questions requires an instruction
+set, a resource budget and rules for making results visible.
+
+Chapter~\ref{riscvProcessor} used Tag as a fast RV32I control. Here we build a new processor, SummitNyte,
+with 64-bit registers, compressed instructions, atomics, floating
+point, virtual memory and an operating system. A new ABI changes
+pointers, register use and often the instructions in a loop. We
+therefore recompile the source programs once for RV64GC and reuse
+each resulting image across the new designs.
+
+\subsection{Reading a vendor diagram}
+NVIDIA describes its Arm-based Olympus core in the \emph{Olympus CPU
+Core Software Optimization Guide}, DP-12531-001v0.7, pp.~7--9,
+and in the \emph{Vera Performance Tuning Guide}.\footnote{%
+\url{https://docs.nvidia.com/olympus-cpu-core-software-optimization-guide-dp12531-001v0-7.pdf}
+and \url{https://docs.nvidia.com/dccpu/vera-perf-tuning-guide/vera-cpu-and-superchip.html}.}
+The published front end can decode and rename ten macro-operations,
+can follow up to two predicted taken branches per cycle and gives each thread
+five macro-operations in spatial mode. A fused macro-operation can
+represent more than one instruction. Some pipelines have dedicated
+per-thread capacity. A list of pipes alone cannot tell us the size
+of a reorder buffer (ROB), the clock period or the IPC of a program.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Published resources & Experimental RISC-V interpretation\\
+\midrule
+I0--I5, M0--M1 & Eight integer lanes. Two arbitrate multiply and divide.
+Simple operations can use the integer logic on all eight.\\
+B0--B3 & Four branch grants share integer lanes. A conditional branch
+compares its own operands. Carrying Arm condition codes over would
+change the architecture.\\
+L0--L3 & Up to four independent load transfers. A base-plus-register
+address usually needs an RV64 integer add before the load.\\
+Two store pairs & Up to two stores. Address and data are gathered
+together. Separate store-address and store-data schedulers would be
+another implementation.\\
+V0--V5 & Six scalar arithmetic pipelines in the FP experiment.
+An RV64GC FMA has three FP sources. An SVE operation has no direct
+counterpart here. RVV would require a separate architectural study.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+A low-half integer multiply translates directly to \texttt{mul}.
+Use \texttt{mulh}, \texttt{mulhu} or \texttt{mulhsu} for different
+high halves. An Arm integer multiply-add generally needs a multiply
+and an add here. The two instructions retire separately. In contrast,
+\texttt{fmadd.d} specifies one rounding of the full product plus the
+addend. Splitting it into two independently rounded instructions can
+change the answer. Another difference appears in word arithmetic.
+\texttt{mulw} sign-extends the low 32 bits, whereas writing an Arm
+W register clears the high half. These decisions follow the
+RISC-V manuals.\footnote{\url{https://docs.riscv.org/reference/isa/unpriv/}
+and \url{https://docs.riscv.org/reference/isa/priv/}.}
+
+\section{Build an architectural control first}\label{sec:summit-precise}
+
+A serial hart owns the architectural PC, integer registers, FP
+registers, control and status registers (CSRs), privilege and pending
+interrupts. Each instruction starts at a precise boundary. It may
+need several clocks for operands, arithmetic, translation or a memory
+response. A stalled request cannot repeat an external side effect.
+An AMO reads the old value and applies its update in one accepted
+transaction. A store from the other hart to the reserved word can
+invalidate a load-reserved operation before store-conditional.
+
+An instruction may occupy two or four bytes. Consider a four-byte
+instruction beginning at the last halfword of a virtual page.
+Translate the first halfword and inspect its two low bits. When a
+second halfword is needed, translate its address independently.
+A fault on the second page must still identify the beginning of
+the instruction. A compressed instruction at the same position needs
+only the first page.
+
+\subsection{A store that never becomes visible}
+Sv39 uses three levels of page tables. Each level selects one of
+512 eight-byte entries using nine address bits. The last 12 bits
+address a byte within a 4\,KiB page. A valid leaf at an earlier
+level can cover a larger aligned mapping. Separate instruction and
+data translation lookaside buffers cache translations. A walker
+consults memory on a miss. The control has eight entries on each
+side. The wider configurations select sixteen. The walker checks
+leaf permissions as well as validity, alignment and privilege.
+A change of address space or an \texttt{sfence.vma} discards cached
+translations conservatively.
+
+In the zero-wait test \texttt{sv39.S}, the supervisor successfully
+stores \texttt{0x111}, attempts an unmapped store of \texttt{0x222},
+and has a younger store of \texttt{0x333} waiting in the program.
+The simulator logs retirements and trap events separately.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}rlX@{}}
+\toprule
+Clock & PC (hex) & Observed event\\
+\midrule
+203 & \texttt{8000015c} & Older store retires to virtual address \texttt{40000000}.\\
+205, 207 & \texttt{80000160}, \texttt{164} & Set up the next value and address.\\
+213 & \texttt{80000168} & Trap only. Store page fault, cause 15,
+fault address \texttt{50000000}.\\
+215 & \texttt{80000180} & First handler instruction reads cause 15.\\
+221 & \texttt{8000018c} & Handler reads \texttt{sepc} equal to \texttt{80000168}.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The handler checks the first value and the untouched adjacent word,
+then returns past the faulting sequence. A successful run includes
+132 matching retirements and one trap. In the speculative design a
+failed fast access stops the retiring prefix. The hart retries the
+offending instruction on the precise path. A wrong-path failure can
+disappear before that point. This implements the distinction between
+detection and delivery developed in Section~\ref{sec:rob}.
+
+\summitquestion{Should the trap on clock 213 increment the number of
+retired stores?}{No. Only the older store became visible. Counting the
+faulting instruction would also make restart at the saved PC ambiguous.
+The handler's first instruction contributes a retirement on clock 215.}
+
+\subsection{Which part of a packet can survive a fault?}
+The test \texttt{faults.py} leaves a hole in Spike's physical
+memory at \texttt{80010000} and injects errors at the same data
+address in Flight. Watch the zero-wait run.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}rXX@{}}
+\toprule
+Clock & Architectural effect & Action inside the processor\\
+\midrule
+34 & An older store at \texttt{80000030} commits. &
+The store in slot 1 fails. Suppress its write, cancel the suffix
+and retry from \texttt{80000034}.\\
+37 & Store access fault, cause 7. &
+The precise path reports the same error. Trap entry saves the
+offending PC and address.\\
+85 & An earlier add commits 11 to \texttt{x21}. &
+The load in slot 1 fails. Preserve 11 and suppress the younger store.\\
+88 & Load access fault, cause 5. &
+Deliver the trap at \texttt{80000048}.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The handler reads the surviving store, both untouched guard words
+and the old destination of the failed load. All 58 retirements match
+the reference on Flight and Paired at both wait bounds. With added
+waits the first retry moves to clock 71 and delivery to clock 82.
+A device access that could itself change state must go directly to
+the precise path. Retrying an arbitrary acknowledged device write
+would be unsafe.
+
+\summitquestion{Would clearing every instruction in the row on
+clock 34 be sufficient for precise state?}{No. The older store has
+already become visible. Restarting it could write twice. The saved
+boundary must advance past the accepted prefix and stop at slot 1.}
+
+\subsection{A failing reference test can reveal the configuration}
+The original control updates accessed and dirty bits in hardware and
+omits physical memory protection (PMP). All 36 historical Sv39
+programs disagreed with their references at both wait settings. The
+tests program PMP registers and some ask for a fault on a clear
+accessed or dirty bit. The protected control adds sixteen regions,
+first-match permissions, locked entries and selectable A/D behavior.
+A first revision matched 68 of 72. The two remaining programs read
+back nonzero fields in Bare \texttt{satp}. Retaining these fields as
+Spike does resolved both cases at both wait settings. Software should
+write zero to those fields in Bare mode. A choice for unspecified
+behavior is a poor architectural test.
+
+The protected control then matched 2,544 signatures from 1,272
+unchanged executables at wait bounds zero and five. The historical
+ACT3 selection includes shared FP tests built for XLEN 64. RISCOF
+produced the list and Spike the signatures. The independent protection
+test also matched 176 retirements and four traps at each setting.
+A four-byte permitted region can still reject an eight-byte access
+that crosses its upper bound. The original speculative ports lack those PMP
+checks. Their separate test selection excludes the 36 programs that
+install protection regions. A second check used Sail~0.17.1. Starting from ACT4's maximal
+RV64 example, we disabled the extra execution extensions, restricted
+the address space to Sv39 and Bare, set the usable PMP count to 16,
+selected alignment exceptions and matched the RAM extent. The two
+reference simulators produced the same 1,272 signatures. The tests
+are still ACT3 executables. We have no ACT4 rule-coverage result.\footnote{\url{https://github.com/riscv/riscv-arch-test}.}
+
+\subsection{Can we check a whole window at once?}
+The Guarded variant combines a precise controller with the speculative
+engine. Suppose the first physical protection rule grants read, write
+and execute access to a contiguous region covering all 256\,MiB of
+ordinary RAM. Its priority is higher than every later rule. No later
+rule can deny a byte in this region. The window may proceed until an
+instruction needs to change privilege, permissions or address space.
+All such instructions run on the precise path. Hardware checks the
+grant again before resuming speculation.
+
+The actual check accepts a top-of-range (TOR) or naturally aligned
+power-of-two (NAPOT) region. In machine mode it also respects the
+exemptions for unlocked entries and for an entirely disabled table.
+We check the endpoints of \emph{one} interval. Separate successful
+lookups at two addresses do not prove anything about a higher-priority
+hole between them. Complicated permission layouts and translated
+accesses take the per-access path. Even the final compressed
+instruction in RAM uses that path if an entire speculative fetch
+would extend beyond the certified range.
+
+In \texttt{guard.S}, supervisor code first writes a word under a
+broad grant. Machine code then narrows the first entry to eight
+read-only bytes, leaving a second broad grant in place. At clock
+163 on the direct, zero-wait system, a store at \texttt{80000264}
+raises cause 7 at address \texttt{80000308}. The handler checks
+the old word and the unchanged younger destination at
+\texttt{80000310}. It skips the denied instruction. The younger
+store now executes, and a later return restores wide execution.
+Both the direct and shared-cache machines match all 206 retirements
+at two wait settings.
+
+\summitquestion{A TOR region ends just four bytes short of the top of
+RAM. Every instruction and datum used by a test fits. Why can the
+test slow down?}{Our sufficient condition covers all RAM. The
+32-instruction probe drops from eight retirements on its busiest
+edge to one. The four-wide spatial slice drops from four to one.
+Individual permission checks could admit more parallelism at the
+cost of more comparators, ports and exception logic.}
+
+\section{From one architectural PC to many speculative instructions}
+\label{sec:summit-window}
+The parameters in \texttt{Config.scala} separate fetch, decode,
+rename, dispatch, issue and retirement counts. The first four share
+one packet and its narrowest limit. Issue and retirement have
+independent limits. Knobs for ROB rows, result credits, issue queues,
+memory credits, branch records, caches and thread partitioning
+describe real restrictions. An eight-wide first design, a 320-entry
+window and a possible fourteen to sixteen stages are our engineering
+choices. Timing will determine which boundaries pay for themselves.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Boundary & What crosses it in the first wide design\\
+\midrule
+Fetch to block queue & A scan of 16-bit parcels finds instruction starts.
+The packet includes original bits, expanded operations, PCs, a live mask
+and predicted successors. Four packets can wait.\\
+Rename to issue & Every new destination acquires a physical location
+identified by ROB row and lane. Same-packet sources see the youngest
+older writer. A queue holds each lane's requests.\\
+Issue to completion & Ready lane heads compete in age order for shared
+resources. A simple operation can finish on the issue edge. Longer
+operations keep a tag until completion.\\
+Completion to commit & The oldest row supplies a consecutive prefix.
+Results, memory effects and the restart PC change in architectural
+order. A partially retired row keeps the unretired suffix.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+This is a short pipeline with multicycle side paths. The number of
+steps in an algorithm does not determine the number of registers
+in its implementation. Each ROB location also names a result slot.
+A separate 32-entry map per register class distinguishes the versions.
+The original integer design has 128 waiting positions, sixteen per lane,
+and 96 outstanding memory credits. Increasing the nominal physical
+register budget above one destination per ROB position adds no
+independent result storage. A stalled FIFO head can hide ready work
+behind it. Searching every position instead would lengthen selection
+and require additional operand routing.
+
+The 256-entry direction predictor uses two-bit counters. An indirect
+target needs a matching PC tag. The scan follows one predicted taken
+transfer at a time. It can continue into successive predicted blocks
+while older branches remain unresolved. Up to sixteen unretired
+control transfers have records. A row keeps actual and predicted
+successors. On the first retiring mismatch the prefix commits through
+that branch. Cancel the remaining queues and tagged results, clear
+speculative register mappings and restart from the committed state.
+The committed architectural state is the recovery checkpoint. There
+is no array of sixteen full rename-map copies. A younger branch can
+finish first without overriding an older exception.
+
+\subsection{When doubling the window saves no clocks}
+The three windows have 20, 40 and 80 rows of eight positions.
+A six-bit index for forty rows can encode 64 values. After row 39
+the next eligible row must be zero. The ring uses a widened sum and
+subtracts the row count when needed. The distance from the head
+determines age even when a producer is across the wrap. A tag that
+now names a younger row cannot supply an older source.
+
+Across all 22 RV64 images, each window took 43,319,944 clocks for
+54,836,398 retirements. With 160 positions the full-window signal
+was high on 822,759 clocks. At 320 positions that signal disappeared,
+yet the busiest program occupied at most 33 rows. The larger two
+designs recorded 14,917,635 clocks with insufficient room in at
+least one required issue bank, 233,783 memory-credit stalls and
+1,193,134 retiring corrections. Resource counters can overlap.
+We scale the result budget with the ROB, from 256 through 416
+to 736, so the added rows are usable. The queue heads, issue limits
+and retirement order stay fixed. Mapped areas are approximately
+201,456, 282,803 and 444,804\,$\mu\mathrm{m}^2$. Even without a clock
+penalty, the extra storage buys no shorter run on these inputs.
+
+\summitquestion{Would eliminating 822,759 full-window clocks save
+1.90 percent of execution time?}{The ratio is approximately
+$822759/43319944=0.0190$. The measured saving was zero clocks.
+More space lets the front end get farther ahead without necessarily
+changing the completion time of the oldest work.}
+
+\subsection{Two transfers in one response}
+A second target prediction is useful only when the corresponding
+instruction bytes arrive in time. The Paired preset spends no
+extra instruction port. If slot zero predicts a jump into the
+32 bytes already returned, the scanner may continue at that
+halfword and follow one more prediction. Four branch execution
+grants do not create four independent fetch addresses.
+
+In the directed test a jump at \texttt{80003024} targets
+\texttt{80003042}, thirty bytes from the packet start.
+A 32-bit \texttt{addi} has its low halfword in hand. Concatenating
+that halfword with bytes zero and one would manufacture a different
+instruction. Exclude the incomplete slot from the mask and fetch
+again from the correct target. The test asserts the displacement
+in the linked program and checks every retired instruction.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Wait bound & Flight clocks & Paired clocks & Retirements each\\
+\midrule
+0 & 808 & 552 & 2,589\\
+5 & 4,697 & 3,161 & 2,589\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{Why does the zero-wait test save exactly 256 clocks?}
+{The program contains 256 pairs of nearby jumps. The second jump can
+share its predecessor's packet. The observed difference is one clock
+per repeated pair. A jump outside those bytes has no such guarantee.}
+
+\input{chapter20/execution}
+\input{chapter20/memory}
+\input{chapter20/comparison}
+\endgroup

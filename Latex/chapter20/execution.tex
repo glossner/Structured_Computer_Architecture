@@ -1,0 +1,124 @@
+\section{How many results can a pipeline deliver?}
+\label{sec:summit-execute}
+
+Latency is the time between accepting operands and offering the
+result. Initiation interval is the time between accepted independent
+requests. A dependence has a third interval. When can a later
+instruction actually use that result? A tagged result may be ready
+before the queue sees its ready bit.
+
+\subsection{One issue slot, several kinds of arithmetic}
+
+Each of the two complex groups accepts one new multiply per clock.
+Four partial products of the two 32-bit halves, plus a sign
+correction for high halves, form the 128-bit product. An iterative
+divider can run alongside products. While its quotient is pending
+it refuses another divide on the same path. The two completion
+channels can report different destination tags on one clock.
+A divide by zero and a signed overflow have defined integer
+results in RISC-V. Neither should be turned into an accidental
+host language exception.
+
+The following measurements use the single-thread window with
+direct RAM. Each recurrence test executes 64 dependent instructions
+and compares all 63 intervals between successive retirements.
+The operands keep the answer constant while preserving a real RAW
+dependence. These intervals include scheduling and writeback.
+Other programs may also stall on older work.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXrr@{}}
+\toprule
+Operation & Eligible resources and use & New per clock & Chain gap\\
+\midrule
+\texttt{addi} & Eight integer lanes & 8 & 1\\
+\texttt{mul} & Two product lanes, four cuts & 2 & 5\\
+\texttt{divw} & Two dividers, 32 iterations & $2/33$ & 33\\
+\texttt{div} & Two dividers, 64 iterations & $2/65$ & 65\\
+\texttt{fmadd.d} & Serialized FP assist & see text & 7\\
+\texttt{fmadd.d} & Six registered FP paths & 6 & 8\\
+\bottomrule
+\end{tabularx}
+\end{center}
+The rate column gives an admission limit. The divider fractions
+include the final busy cycle. The assist drains the window and
+restarts it around a single instruction. The chain gap is in clocks.
+A separate independent integer test achieved 1,024 consecutive
+eight-instruction groups. Four branch grants and two products per
+clock were also observed in dedicated streams.
+
+\subsection{Where to place the FP registers}
+The first control executes the arithmetic part of a fused
+multiply-add in one long combinational path. Register-to-register
+timing identifies the instruction register as the launch point and
+an FP register as the capture point. Decode, reading the operands,
+unpacking, alignment, multiplication, cancellation, normalization
+and rounding all contribute.
+
+The revised pipeline composes the public Berkeley HardFloat
+submodules.\footnote{\url{https://github.com/ucb-bar/berkeley-hardfloat}.}
+Keep the full product and all information needed for rounding.
+Carry the tag, operation, format and rounding controls along with
+the intermediate values. A younger flushed operation must lose
+both its destination and its exception flags.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}rX@{}}
+\toprule
+Edge & Registered work in \texttt{FmaPipe.scala}\\
+\midrule
+1 & Capture three operands, destination, instruction and rounding control.\\
+2 & Check single-precision NaN boxing and convert to the internal format.\\
+3 & Align the addend. Save exceptional cases and product signs.\\
+4 & Multiply significands. Delay the aligned addend to match.\\
+5 & Combine the unrounded product and addend.\\
+6 & Normalize, including cancellation, and carry the invalid-operation flag.\\
+7 & Round once, select the precision, box the result and output five flags.\\
+8 & Write the tagged result into the window. A consumer can now see readiness.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The first seven edges belong to the execution unit. The eighth
+belongs to its caller. A write to \texttt{f0} is real. The map
+places it at index 32 to keep it distinct from hardwired integer
+\texttt{x0}. The retiring prefix accumulates exception flags with
+a bitwise OR. A wrong-path invalid operation must leave the
+invalid-operation flag untouched. Division, square root, conversions
+and FP memory instructions still use the precise path. A separate
+fallback pipeline handles arithmetic there while wide issue is idle.
+
+In \texttt{fma.S} six independent single- and double-precision
+operations share each packet with two integer instructions. At zero
+added waits the first and last full groups retire on clocks 120 and
+375. All 256 intervening groups, counting the endpoints, are full.
+The test then checks dependencies, dynamic rounding, malformed
+NaN boxes, exception flags, a redirect and a trap. Spike and both
+implementations agree on 2,163 retirements. The complete test costs
+11,710 clocks with the assist and 728 with the new paths. With a
+wait bound of five those counts become 19,738 and 2,254.
+
+\summitquestion{Six independent FMAs finish per clock. How can
+a dependent sequence get slower?}{The registered chain needs eight
+clocks per dependence against seven on the older assist. A new
+independent request can enter each of the six paths every clock.
+Six FMAs represent twelve floating-point arithmetic operations,
+yet only six architectural instructions. The entire zero-wait
+test retires $2163/728=2.97$ instructions per clock.}
+
+\subsection{A shorter critical path still has a cost}
+For the full serial hart, the uncut design mapped to
+$14{,}205.05\,\mu\mathrm{m}^2$ with a period estimate of
+$7{,}999.23$\,ps. The otherwise serial hart with the registered
+arithmetic assist mapped to $15{,}073.39\,\mu\mathrm{m}^2$
+and $5{,}076.27$\,ps. The endpoints remain in the FP selection and
+writeback logic. An isolated seven-stage arithmetic pipe measured
+$1{,}901.45$\,ps. Substituting this last period for the whole
+processor would ignore the slower paths around the unit.
+
+\summitquestion{How many extra cycles can the new serial design
+afford on the same job?}{At the mapped clock estimates the break-even
+ratio is $7999.23/5076.27=1.576$. A job taking 60 percent more
+cycles would already lose. Area grew by about 6.1 percent.}
+
+\input{chapter20/budgets}

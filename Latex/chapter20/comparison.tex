@@ -1,0 +1,149 @@
+\section{What changed on complete programs?}\label{sec:summit-results}
+
+Rebuild the Chapter 19 source workloads with Clang and LLD 21.1.8,
+\texttt{-O1}, \texttt{-march=rv64gc}, \texttt{-mabi=lp64d} and
+the medium-any code model. Use one iteration of the CoreMark harness,
+Dhrystone, all nineteen Embench-IoT programs and the long 1,024-output
+FIR fixture. The earlier short DSP binary is an RV32 image.
+The RV64 builds have their own hashes. The validation loop compares
+the PC, privilege, instruction bits, destination and result against
+Spike through the first successful mailbox store. This includes
+reset and setup. Dhrystone can run its function epilogue on the
+reference machine after writing that mailbox. We exclude it from
+both counts. Dhrystone checks its data structures after 20
+iterations. Each Embench program uses its own verifier.
+
+\subsection{When two machines agree on a broken test}
+The original RV64 CoreMark port returned success on both machines.
+Reading the arguments to its silent print routine exposed a
+32-bit pointer typedef on a 64-bit system. It also issued the
+expected warning for a short run. The 403,643-retirement image
+is excluded. Keep the kernel and inputs, make the port's type
+pointer-sized, then check the actual CRC arguments on the hart.
+In hexadecimal the seed, list, matrix, state and final CRCs are
+\texttt{e9f5}, \texttt{e714}, \texttt{1fd7}, \texttt{8e3a} and
+\texttt{e714}. All ten designs passed the corrected 405,020-instruction
+test. Its timer remains a stub and the iteration count remains one.
+This is a functional workload with no official benchmark score.
+
+\summitquestion{Would a retirement counter catch a one-bit error
+in the expected matrix CRC?}{Changing \texttt{1fd7} to \texttt{1fd6}
+left 405,020 retirements in the negative test. Spike, the control
+and Paired all signaled failure. Comparing only counts would have
+accepted the run. Check the answer as well as the trace.}
+
+\subsection{What do six FP paths buy?}
+
+The following five programs issued work on the six FP paths. Compare
+the same instruction stream on both designs. The other seventeen
+programs saw no cycle change. The final column counts the largest
+number of FP requests granted on a single edge, including speculative
+requests.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Workload & W320 clocks & Six clocks & Peak FP issues\\
+\midrule
+cubic & 3,586,916 & 3,574,866 & 3\\
+minver & 1,981,650 & 1,962,784 & 1\\
+nbody & 680,757 & 697,547 & 1\\
+st & 554,392 & 516,626 & 3\\
+wikisort & 1,134,867 & 1,139,667 & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{Can the 16-fold cycle reduction on the directed FP
+test predict the speed of this suite?}{Here the change saves
+$43319944-43272852=47092$ clocks, about 0.11 percent. No program
+issues six FP operations in one clock. Two even take more clocks.
+The overall estimate improves from 348.34 to 189.42\,ms.
+The period falls from 8,041.14 to 4,377.42\,ps when we also cut
+the FP assist. The mapped area increases by 25.3 percent. This
+comparison changes two things. Attributing the elapsed-time gain
+to six simultaneous grants would misread the evidence.}
+
+\subsection{How often does a local second target help?}
+In the directed program, pairing saved 256 of 808 clocks.
+On the full suite, Flight took 43,375,943 clocks and Paired took
+43,252,151. Paired dispatched 222,871 packets with two predicted
+nonsequential transfers. Those are speculative packets and may
+include a polling loop. A packet that crosses one jump and supplies
+ordinary instructions can also save a fetch. The change shifts
+the grouping of branches and the instruction that trains the
+predictor. Corrections fell from 1,180,146 to 1,165,221.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Program & Flight clocks & Paired clocks & Clocks saved\\
+\midrule
+slre & 1,761,286 & 1,703,464 & 57,822\\
+cubic & 3,606,038 & 3,571,098 & 34,940\\
+CoreMark & 315,696 & 315,194 & 502\\
+FIR & 20,779 & 20,779 & 0\\
+picojpeg & 2,733,691 & 2,738,852 & $-5{,}161$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{How much extra clock period can pairing tolerate?}
+{Equal time occurs at $T_P/T_F=43375943/43252151=1.00286$.
+About 0.29 percent extra delay erases the cycle saving. The
+jump-heavy directed test alone gives a misleading design budget.}
+
+\subsection{From cycles to an estimated time}
+
+The flow uses flattened Yosys and ABC logic mapping, followed by
+clocked OpenSTA analysis at the ASAP7 RVT typical--typical corner,
+0.70\,V and $25\,^{\circ}\mathrm{C}$. The ideal clock constraint is
+1,000\,ps. Nonclock inputs have 50\,ps transitions, input and output
+delays are zero, and outputs drive 2\,fF. The reported register path
+includes clock-to-Q, logic and setup. For a setup slack $s$ in ps the
+period estimate is $T=1000-s$. A negative slack increases the period.
+For $C$ clocks the estimated time is $CT/10^9$ milliseconds.
+The estimate omits wire parasitics, clock distribution, off-chip
+memory and physical closure. The direct-RAM interface assumes
+an ideal memory response. Flop-mapped arrays can dominate logic
+area. A cache simulation earns no clock merely by sharing a
+processor name with a mapped design.
+
+On W320 the longest registered path and overall path both run from
+the saved instruction to an FP register, taking 8,041.14\,ps.
+The design maps to $282{,}802.84\,\mu\mathrm{m}^2$. For comparison,
+in the standalone original FP unit, a 1,023.22\,ps internal
+register path coexists with a 6,947.79\,ps interface path.
+Combinational work can become a registered critical path as soon
+as the unit is connected to the rest of the processor.
+
+\summitquestion{Is 348.34 milliseconds a clock period?}{No. It is
+the estimated time for all 22 runs on W320. One period is about
+8.041 nanoseconds. Multiplying it by 43,319,944 gives the suite
+time. The control takes about 1,058.49 milliseconds on its own
+matched estimate.}
+
+\subsection{Cumulative comparison for RV64GC}
+The comparison uses the sum of retirements divided by the sum of
+cycles. The same 54,836,398 instructions complete on every listed
+configuration. The speedup divides the control's total time by
+the row's total time. The supporting files in \texttt{chapter20/}
+give per-program times, geometric means, mapped areas, all-path
+limits and exact proposed revisions. The Cache row charges eight
+clocks per backing beat and includes initialization. Dashes denote
+missing timing evidence. Concurrent workloads belong in the
+separate two-hart comparison.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Design & Width / ROB & Cycles & IPC & MHz & ms & Speedup\\
+\midrule
+\input{chapter20/summary}
+\end{tabular}
+
+\smallskip
+\footnotesize Mapped TT register-to-register clock estimates.
+FP7 denotes seven registered FP arithmetic stages.
+\end{center}
