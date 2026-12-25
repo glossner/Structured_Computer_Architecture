@@ -1,0 +1,328 @@
+% Chapter 19 experiment record v1.23.0
+\begingroup\normalfont
+\input{chapter19/coremark/panels}
+\section{Can DeepNyte reach 2.4 IPC on CoreMark?}
+\label{sec:coremark_hundred}
+\index{CoreMark!load latency}
+\index{instruction-level parallelism!load dependencies}
+
+Take the 2.405 IPC reported for Nanhu in
+Section~\ref{sec:coremark_counters} as a question for our
+four-wide cores. Match its 100 iterations, 2,000-byte input and
+performance CRCs \cite[slide~18]{bao2021nanhu}. The ISA, compiler,
+memory system and exact counter boundaries can differ. We cannot
+infer a processor speedup from the two IPCs.
+
+We build the five unchanged C files from EEMBC's v1.02 release
+\cite{eembc2026coremark} with the chapter's bare-metal port.
+C1 and C3 use Clang 21.1.8 at O1 and O3. CU adds the earlier
+unrolling options to O3. G2 and GU use GCC 14.2 at O2 and at
+O3 with \texttt{-funroll-loops}, respectively. All use ILP32.
+Tag and Scout execute RV32I. Flow denotes Flow32 with Zmmul.
+Only Tag and Scout C3 share an identical binary across cores.
+
+\paragraph{Time the same work.}
+Start with the first retirement after \texttt{start\_time} returns.
+Include the call of \texttt{stop\_time} and exclude both timer
+bodies. Count the first and last retirement clocks once each.
+Code size counts executable bytes. The scratchpad has no added
+waits or instruction-cache penalty for larger code.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Run & Bytes & Retired & Clocks & IPC & Est.\ ms\\
+\midrule
+\HundredTimed
+\bottomrule
+\end{tabular}
+\end{center}
+
+Multiply clocks by the mapped ASAP7 RVT TT register-to-register
+period in ps and divide by $10^9$ for ms. The periods for Tag,
+Flow32 and Scout are 679.4829, 676.1512 and 845.1636\,ps.
+These are pre-layout estimates at 0.70\,V, $25\,^\circ$C and
+2\,fF. The all-path estimate for Flow32 is 680.6860\,ps.
+The other two periods are unchanged at that boundary.
+
+\RVWorked{Would higher IPC make you choose CU over GU on Flow32?}
+{GU retires 4,220,685 fewer instructions. Its lower IPC still
+saves 7,066,241 clocks, or 8.91\% of CU time. Choose GU for this
+workload. Neither build reaches 2 IPC.}
+
+\clearpage
+\subsection{Check the interval and the answers}
+\label{sec:coremark_hundred_interval}
+
+A timer stub in the original port returns one tick. Its print
+routine discards text. A successful exit alone would give us very
+little evidence. Instead, read the arguments at entry to the print
+routine in Spike, then match every RTL retirement against Spike.
+This also checks the CRC values passed in registers. Compare PC,
+instruction, register destination and value, memory address,
+write mask and every enabled store byte.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Input & Seed CRC & List & Matrix & State & Final\\
+\midrule
+Performance & \texttt{e9f5} & \texttt{e714} & \texttt{1fd7} & \texttt{8e3a} & \texttt{988c}\\
+Validation & \texttt{18f2} & \texttt{e3c1} & \texttt{0747} & \texttt{8d84} & \texttt{844d}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Use hexadecimal seeds $(0,0,66)$ and $(3415,3415,66)$.
+All seven builds match the native run on both inputs in Spike.
+All performance rows and two additional Flow32 validation runs
+(CU and GU) match in RTL. Each algorithm receives 666 bytes.
+The runs fail the ten-second reporting rule. These measurements
+give no reportable CoreMark score.
+
+\paragraph{What if the simulator counts everything?}
+This second interval starts at program entry and includes setup,
+checking, and the store of one to the completion mailbox.
+Each row uses the same execution as on the previous page.
+
+\begin{center}\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Run & Retired & Clocks & IPC & Est.\ ms\\
+\midrule
+\HundredWhole
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Could removing setup lift Flow GU to 2.4 IPC?}
+{It removes 12,562 instructions and 30,167 clocks. IPC changes
+from 0.38535 to 0.38534. To reach 2.4 with the timed instruction
+count would require at most $\lfloor 27{,}853{,}338/2.4\rfloor
+=11{,}605{,}557$ clocks. The shortfall is inside the loop.}
+
+\clearpage
+\subsection{Where did the clocks go?}
+\label{sec:coremark_hundred_budget}
+\index{reorder buffer!head stalls}
+
+Start by classifying every clock exactly once. If anything retires,
+count it under Ret. Otherwise take the first applicable explanation
+from left to right. Recover covers the gap after a redirect.
+Drop discards a stale snapshot. Empty means no live head. For the
+oldest live instruction, Wait means still pending issue, Run means
+issued but incomplete, and Done means complete but awaiting
+retirement. All entries are percentages of timed clocks.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Build & Recover & Drop & Empty & Wait & Run & Done & Ret.\\
+\midrule
+\HundredIdle
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Now look for overlapping symptoms.}
+The first four columns below are percentages of retired
+instructions. Control includes conditional branches, JAL and JALR.
+MPKI counts redirects per thousand retirements. ROB is the
+percentage of clocks with an explicit reorder-buffer stall.
+Idle is the percentage with no issue grant. These events can
+coincide with each other and with retirement.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Run & Load & Store & MUL & Control & MPKI & ROB & Idle\\
+\midrule
+\HundredMix
+\bottomrule
+\end{tabular}
+\end{center}
+
+Flow GU spends 47,463,161 clocks with pending work but no grant.
+Only 3,005,140 clocks have no pending work. Four grants occur on
+648,927 clocks. Each of the 6,849,715 memory operations ends a
+retirement group. Only 12,024 such groups fill four slots.
+A stalled head can fill the ROB, stop dispatch and leave the issue
+lanes idle. Adding those counters would count the same delay again.
+
+\RVWorked{Would eliminating the observed recovery gaps suffice?}
+{Give GU all 7,563,569 empty recovery clocks back. Holding every
+other count fixed gives $27{,}853{,}338/64{,}718{,}961=0.430$ IPC.
+This subtraction isolates the recorded gaps. A better predictor
+could also change issue traffic and queue occupancy.}
+
+\clearpage
+\subsection{What can a load on the critical path cost?}
+\label{sec:coremark_hundred_chain}
+\index{load-use hazard!dependent pointer chain}
+
+Run 128 dependent instructions of each kind. In one Tag chain,
+each \texttt{lw} obtains the address for the next \texttt{lw}.
+The first pair gives the following measured timing.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Instruction & Grant & Retirement & Next dependent grant\\
+\midrule
+\texttt{lw} at \texttt{80000008} & 9 & 15 & 17\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Tag and Flow32 both wait at least six clocks to retire that
+load, then two to grant its consumer. The analogous minimum grant
+intervals for dependent integer additions are two on Tag and four
+on Flow32. For dependent products on Flow32 the interval is five.
+
+\paragraph{Relax the constraints one at a time.}
+For a deliberately optimistic bound, give away the first 32
+instructions, enough to empty an entire window. Let $s$ be the
+later ready time of the two sources. Advance the in-order
+retirement time $R$ to $\max(R,s+6)$ for a load and $\max(R,s)$
+otherwise. A load result becomes usable at $R+2$. Every other
+result is available at $s$. This \emph{Chain} calculation allows
+unlimited width, free arithmetic and no memory-port conflicts.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Run & RTL & Chain & Limit & Head & Four & Port & Unit\\
+\midrule
+\HundredBounds
+\bottomrule
+\end{tabular}
+\end{center}
+
+Chain and Limit are conditional IPC ceilings. Limit also enforces
+the measured dependence gaps, a 32-entry window, four admissions
+and retirements per clock and one memory retirement. Head is one
+schedule with four issue slots and load release at retirement.
+The other schedules bypass the wait for retirement. Four gives
+every operation four clocks. Unit gives it one. Port restricts
+Unit to one memory access per clock. The schedules know the correct
+path and order conflicting bytes at their actual addresses.
+
+\RVWorked{Could adding issue lanes alone get Flow GU to 2 IPC?}
+{Even Chain takes 20,774,805 clocks. Two IPC allows only
+13,926,669. The dependence on a load released at retirement
+survives even unlimited issue. Scout changes that rule, so
+neither ceiling applies to it.}
+
+\clearpage
+\subsection{Try the change in a trace first}
+\label{sec:coremark_hundred_changes}
+
+Keep the original dynamic instructions, register dependencies,
+known correct path and 32-entry schedule. Ignore issue-bank
+restrictions. Each entry below is a modeled IPC. These schedules
+neither predict a new clock period nor prove optimality.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Run & Head & A2 & P6 & P4 & L4 & A2L4 & A2L2 & A1L2\\
+\midrule
+\HundredChanges
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{What could we change independently?}
+A2 cuts ordinary integer dependence latency to two clocks.
+Tag already does this. P6 and P4 instead try one private-memory
+read four or two clocks after issue, respectively. A read needs
+an idle port and every older store retired. It can wake a consumer
+two clocks later. A rejected attempt waits for the normal head
+transfer. Even a successful one still needs confirmation there.
+
+\RVWorked{Why does the earlier attempt hurt Flow CU?}
+{P4 serves 1,899,735 early reads against 2,776,365 for P6.
+Port conflicts rise from 1,064,538 to 1,826,315. Older stores
+block another 114,853 attempts relative to P6. The one chance
+to use the port often comes too soon. P4 takes 51,114,266 clocks
+against 50,105,676 for P6.}
+
+\paragraph{What requires more hardware?}
+L4 and L2 move memory work off the retirement path. The model
+assumes a store buffer, one memory issue per clock, exact addresses
+and four or two clocks to use a load. Reads wait for older writes
+to overlapping bytes. Writes respect earlier reads and writes.
+A1 and A2 specify the ordinary integer gap. Products keep their
+five-clock gap. On GU, A2 alone gives 0.589 IPC and L4 gives
+0.860. Together they give 1.329. Removing one delay exposes
+dependencies on the other.
+
+Even A2L2 falls below 2 IPC on all five Zmmul builds. A1L2
+crosses 2.4 only on Flow C1 among those five. That requires both
+an aggressive timing assumption and perfect instruction supply.
+RV32I crosses 2 earlier in replay because software multiplication
+also contributes many retired instructions. Compare completed
+iterations per unit time when choosing between the two ISAs.
+
+\clearpage
+\subsection{Which change deserves a hardware trial?}
+\label{sec:coremark_hundred_trial}
+
+\paragraph{Keep the unit of work fixed.}
+Look up the address range of the software multiplication routine
+\texttt{\_\_mulsi3} in Tag C3's ELF. The timed trace enters the
+routine 946,800 times. Inside it, 51,157,600 instructions retire,
+including 8,660,800 branches and jumps. That one routine accounts
+for 60.8\% of all retirements. Flow C3 executes 946,800 multiply
+instructions and never enters the routine. The two processors also
+differ in wakeup and control, so this comparison cannot isolate
+the multiplier's contribution to time.
+
+\paragraph{Hold the binary fixed as well.}
+Scout changes one setting on Tag, enabling private-memory load
+previews (Section~\ref{sec:packet_speculation}). The processor
+checks that all older stores have retired and uses an idle port
+after writeback. Every load is confirmed in order. The two C3
+traces match all 84,141,831 architectural retirements, including
+startup and exit. The mapped cell area grows from
+23,211.6 to 23,485.9\,$\mu\mathrm{m}^2$.
+
+\RVWorked{Scout raises C3 IPC from 0.7660 to 0.8557.
+Should it replace Tag?}
+{It saves 11,511,298 clocks, or 10.48\%. The new period requires
+a saving of $1-679.4829/845.1636=19.60\%$. Estimated time rises
+from 74.620 to 83.086\,ms. At 98,308,151 clocks Scout would need
+a period below 759.05\,ps to win. Keep Tag.}
+
+\paragraph{Choose the next test.}
+Keep Flow32's width, 32 entries, predictor and four product
+lanes. Test one registered private-memory read path with P6's
+conservative eligibility rule. Check the physical destination
+and live instruction identity before wakeup. Reject an unsafe,
+faulting or busy-port attempt. Confirm the load in order, keep
+stores at retirement and kill stale results on recovery. Never
+apply this rule to an I/O read.
+
+This proposal tests whether a shorter dependence survives the
+clock cost. The CU replay falls from 58,248,477 to 50,105,676
+clocks, but the GU gain is smaller. It offers no evidence for
+2.4 IPC. A later experiment could distinguish a known disjoint
+store from an unresolved one.
+
+\paragraph{Decide before looking at the next result.}
+The present Tag and Scout pass 40 architectural programs each
+against Spike. Flow32 passes 44, including the four multiply
+operations. Each set also passes with variable waits. Require the
+same checks, adversarial store aliases, fault and redirect tests,
+both CRC inputs, retirement equality and matched O1 and O3
+suite times before accepting a change. Recompute the mapped
+period and area. A gain on a single input cannot settle that choice.
+\endgroup
+\clearpage

@@ -242,6 +242,7 @@ struct Machine {
          << "\nlatFour=" << q[FOUR].last << "\nheadModel=" << head.last << "\n";
   }
 };
+#ifndef CH19_ILP_LIBRARY
 int main(int argc, char **argv) {
   require(argc == 3, "image.code retire.raw");
   ifstream image(argv[1], ios::binary), trace(argv[2], ios::binary);
@@ -276,3 +277,4 @@ int main(int argc, char **argv) {
   d.report("d");
   m.report();
 }
+#endif

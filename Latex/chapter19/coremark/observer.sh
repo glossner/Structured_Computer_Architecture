@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+study=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$W/bin"
+sed -e '/^int main/i#include "meter.hpp"' \
+    -e '/^    retired += n;/i\    meter.sample(cpu,cycle,retired,n,slots);' \
+    -e '/^      cpu.final();/i\      meter.finish();' \
+    "$SIM/issue_sim.cpp" > "$W/observer.cpp"
+for core in "$@"; do
+  obj="$SIM/build/$core"_obj
+  flags=(-DISSUE_WIDTH=4 -DSPECULATIVE -DREGISTERED_RECOVERY)
+  if [[ $core == tag || $core == scout ]]; then flags+=(-DD7_BTB -DD7_RAS -DD7_STACK_ONLY -DD7_AHEAD); fi
+  if [[ $core == scout ]]; then flags+=(-DD7_PROBE -DD7_BLOCKS); fi
+  c++ -O3 -std=c++17 "${flags[@]}" -I"$SIM" -I"$obj" -I/usr/share/verilator/include \
+    -I/usr/share/verilator/include/vltstd -I"$study" "$W/observer.cpp" \
+    "$obj"/{elf_loader.o,memory.o,verilated.o,verilated_threads.o,VScalar__ALL.a} \
+    -pthread -latomic -o "$W/bin/$core"
+done
