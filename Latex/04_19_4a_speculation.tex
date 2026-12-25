@@ -1,0 +1,470 @@
+\section{What can a processor do before a branch commits?}
+\label{sec:speculative_windows}
+\index{speculative execution}\index{SpecuNyte}
+\index{QuadReorderNyte}\index{DeepNyte}
+
+Suppose a loop ends with a branch that depends on a load. While the
+load waits, the processor has a choice. ReorderNyte stops dispatch at
+the branch. A speculative processor can predict another iteration
+and start executing it. On the last iteration, that prediction may
+be wrong. Which of the new results may another instruction use?
+Which may the program observe?
+
+The distinction between \emph{writeback} and \emph{commit} answers
+both questions. Writeback makes a result available to instructions
+that depend on it. Commit makes that result part of the architectural
+history. In between, we need a way to identify each value, preserve
+older values and discard an entire wrong path.
+
+\subsection{Two maps for one register file}
+\index{register renaming!physical register file}
+\index{free list}
+
+Consider a four-wide fetch. The branch in lane 2 is predicted
+\emph{not taken}, so the next sequential instruction fills lane 3
+of the same packet. The physical names in
+Table~\ref{tab:rename_prefix} are illustrative.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}cllll@{}}
+\toprule
+Lane & Instruction & Source & New name & Supersedes \\
+\midrule
+0 & \texttt{addi x5,x0,1} & $p_0$ & $p_{32}$ & $p_5$ \\
+1 & \texttt{addi x5,x5,2} & $p_{32}$ & $p_{33}$ & $p_{32}$ \\
+2 & \texttt{beq x5,x6,L} & $p_{33},p_6$ & -- & -- \\
+3 & \texttt{addi x5,x0,9} & $p_0$ & $p_{34}$ & $p_{33}$ \\
+\bottomrule
+\end{tabular}
+\caption{Renaming in lane order. Each reader keeps the name of its
+youngest older producer, even if the last instruction executes first.}
+\label{tab:rename_prefix}
+\end{table}
+
+At dispatch the speculative map points \texttt{x5} at $p_{34}$.
+The branch already holds $p_{33}$, so it compares 3 with the value
+of \texttt{x6}. If \texttt{x6} is 3, control transfers to \texttt{L}.
+The program must see 3 in \texttt{x5} on arrival. Restoring the map
+from before the packet would lose both older writes. Keeping the
+speculative map would preserve the wrong one.
+
+At commit the processor applies the two older writes in order,
+then retires the branch. The committed map now names $p_{33}$.
+The superseded names $p_5$ and $p_{32}$ can return to the free list.
+Recovery copies the updated committed map to the speculative map
+and recovers all unused names, including $p_{34}$. The younger
+operation may have written a physical register without ever changing
+the program's \texttt{x5}. A fault uses the same prefix rule, except
+that the faulting instruction itself does not retire.
+
+\subsection{From two lanes to four}
+\index{issue queue}\index{reorder buffer!banking}
+
+SpecuNyte performs fetch, decode, rename, dispatch, issue, register
+read, execution and writeback in eight stages. An independent commit
+step retires results. QuadReorderNyte widens the same organization.
+Each lane has an integer execution unit and a bank of waiting
+instructions. A packet occupies one row of the reorder buffer (ROB).
+Each bank selects its oldest ready instruction, counting from the
+current head around the circular buffer. A waiting source blocks that
+instruction, but a younger ready instruction in the bank can pass it.
+A second ready instruction in a busy bank cannot use an idle neighbor.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Design & Build & Width & ROB entries & Rows & Registers \\
+\midrule
+SpecuNyte & \texttt{specu} & 2 & 16 & 8 & 48 \\
+Two-lane control & \texttt{pair32} & 2 & 32 & 16 & 64 \\
+QuadReorderNyte & \texttt{quad32} & 4 & 32 & 8 & 64 \\
+QuadReorderNyte & \texttt{quad64} & 4 & 64 & 16 & 96 \\
+DeepNyte & \texttt{deep} & 4 & 32 & 8 & 64 \\
+\bottomrule
+\end{tabular}
+\caption{One thread in every case. Width limits dispatch, issue and
+retirement. The last column counts physical registers, including
+the permanent zero. Every design exposes 32 architectural registers.}
+\label{tab:window_configs}
+\end{table}
+
+Compare \texttt{pair32} with \texttt{quad32} in
+Table~\ref{tab:window_configs}. We have held the number of entries
+and physical names fixed, but doubled the number of banks and halved
+their depth. The front end fetches up to four consecutive instructions
+from the current PC. Only a predicted taken transfer ends the packet early. Its unused
+lanes remain empty. Commit can retire a prefix of the head row, but
+cannot fill empty slots from the next row. Thus a nominal 32-entry
+window may contain considerably fewer than 32 instructions.
+
+The predictor uses 64 two-bit counters indexed by PC bits 7 through 2.
+Each begins weakly not taken and learns from committed conditional
+branches. Direct jumps predict their immediate target. Indirect jumps
+predict the sequential PC. A wrong prediction discovered during
+execution redirects fetch when the branch reaches commit. This makes
+recovery simple, but a waiting older load can delay the correction.
+
+\subsection{Let a load use data before the store is visible}
+\index{store-to-load forwarding}\index{load/store queue}
+
+A store may compute its address and data early. It may change memory
+only at commit, on a successful transfer. Each load remembers the tag
+of its nearest older store. It may take data from that store when the
+store holds the data port or when both complete in the same row on
+the same cycle. The starting addresses must agree and the store must
+cover every requested byte. The load applies its own sign or zero
+extension. If these tests fail, it waits for an ordered read at commit.
+
+Why check the nearest store? Suppose a word store is followed by a
+byte store to the same address and then a word load. The first store
+covers the whole load, yet forwarding its data would lose the newer
+byte. The conservative rule sends the load to memory after both
+stores. It also forgoes some safe opportunities when the intervening
+store is unrelated. This experiment assumes private scratchpad memory
+with no other writers or device side effects.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}rlll@{}}
+\toprule
+Cycle & Selected for issue & Data port & Retired PCs \\
+\midrule
+13 & \texttt{10 SW}, \texttt{14 LW} & idle & \texttt{04,08,0c} \\
+17 & \texttt{18 BNE} & waiting & -- \\
+18--22 & independent work & waiting & -- \\
+23 & \texttt{7c} & store accepted & \texttt{10} \\
+24 & -- & idle & \texttt{14,18,1c} \\
+25 & -- & idle & \texttt{20,24,28,2c} \\
+26 & \texttt{90,9c} & idle & \texttt{30,34,38,3c} \\
+27 & -- & idle & \texttt{40} (redirect) \\
+36 & \texttt{40,34,3c} & idle & \texttt{30,34,38} \\
+\bottomrule
+\end{tabular}
+\caption{Selected cycles of the \texttt{speculation} ELF on QuadReorderNyte
+(\texttt{quad32}) with delayed memory. PCs are hexadecimal byte
+offsets from \texttt{0x80000000}. The load retires on cycle 24 without
+a second data-port request.}
+\label{tab:specu_forward}
+\end{table}
+
+In Table~\ref{tab:specu_forward}, the branch at \texttt{18} checks
+the loaded value. It issues six cycles before the store is accepted.
+If the store had failed, neither the load nor that branch could have
+retired. The loop branch at \texttt{40} later redirects to \texttt{30}.
+The eight intervening cycles, 28 through 35, retire nothing.
+
+\subsection{Where should a deeper pipeline put a register?}
+\index{critical path!physical register allocation}
+\index{pipeline!branch recovery}
+
+A useful way to choose a pipeline boundary is to trace the logic
+between two registers. Mapping the four-wide, 32-entry core revealed
+two candidates. With the standard optimization script, the longest
+path began at the completion-array read address and ended at the fetch
+PC. The core had to read results, find the retiring prefix and choose
+a new PC. With a second mapping script, the free-list logic dominated.
+Each of four priority encoders depended on the preceding choice.
+
+DeepNyte makes two changes. First, two parallel scans find the first
+two free names from each end of the bitmap. The allocator requires
+four free names, so the pairs cannot overlap. It registers the choices
+before the map lookups. A stalled packet keeps its reservations.
+Second, the core reads the completion data and ready bits for both
+the current head and its successor. On the next cycle, it selects
+the appropriate saved row using the head movement and excludes
+already retired lanes. Looking ahead avoids a mandatory idle cycle
+after each complete row.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.69cm,y=0.74cm,font=\small]
+\foreach \x in {0,...,11} {
+  \draw[black!15] (\x,-0.45) -- (\x,2.45);
+  \node[below] at (\x,-0.48) {\x};
+}
+\node[left] at (-0.12,1.75) {\texttt{quad32}};
+\node[left] at (-0.12,0.55) {\texttt{deep}};
+\foreach \y/\last in {1.75/9,0.55/11} {
+  \fill[blue!20] (0.5,\y-0.32) rectangle (\last-0.5,\y+0.32);
+  \fill (0,\y) circle (2.1pt);
+  \fill[blue!60!black] (\last,\y) circle (2.4pt);
+}
+\node at (4.5,1.75) {8 empty cycles};
+\node at (5.5,0.55) {10 empty cycles};
+\node[above] at (0,2.45) {Redirect};
+\node[above] at (10,2.45) {Next retirement};
+\node[below] at (5.5,-1.1) {Cycles since the redirect};
+\end{tikzpicture}
+\caption{Recovery in the same delayed-memory loop. In the original
+trace the two endpoints occur on cycles 27 and 36. In DeepNyte they
+occur on cycles 29 and 40. Shading counts cycles strictly between
+the endpoints.}\label{fig:window_refill}
+\end{figure}
+
+The resulting pipeline has ten stages through the completion read,
+followed by commit. Figure~\ref{fig:window_refill} shows the cost of
+refilling it. The predictor and memory interface have stayed the same.
+Any frequency change includes the new allocation logic and the extra
+array read as well as the added registers. An experiment that merely
+inserts two delays would miss these costs.
+
+\subsection{What did the extra hardware buy?}
+\label{sec:window_results}
+
+We ran the same 22 RV32I images used in Table~\ref{tab:issue_cycles}.
+Each machine retired 236,802,283 instructions. Program results and
+retirement counts matched the Spike reference. For each image, the
+complete ordered stream of PCs, instructions, register writes and
+memory records matched the one-wide simulation by SHA-256.
+We count from startup through the first nonzero result store. These
+runs use the same immediate-response, byte-addressable scratchpad.
+The delays in Table~\ref{tab:specu_forward} belong to a separate test.
+
+The first three rows of Table~\ref{tab:window_cycles} cover the short
+Dhrystone and CoreMark runs and the combined FIR and dot product.
+The remaining rows cover all 19 rebuilt Embench-IoT 1.0 programs.
+Each column is a hardware simulation. The input files and the software
+implementation of multiplication are identical across columns.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Image & \texttt{specu} & \texttt{pair32} & \texttt{quad32} & \texttt{quad64} & \texttt{deep} \\
+\midrule
+Dhrystone & 23,093 & 22,765 & 21,277 & 20,954 & 24,056 \\
+CoreMark & 1,361,685 & 1,245,329 & 1,198,710 & 1,189,203 & 1,316,086 \\
+FIR + dot & 7,872 & 7,872 & 7,652 & 7,652 & 8,154 \\
+\midrule
+aha-mont64 & 14,776,634 & 14,599,720 & 13,935,814 & 13,935,390 & 14,582,950 \\
+crc32 & 13,137,991 & 13,137,991 & 12,612,330 & 12,612,330 & 13,313,458 \\
+cubic & 57,254,604 & 56,977,505 & 54,069,619 & 53,941,809 & 59,365,674 \\
+edn & 79,132,248 & 78,920,782 & 70,511,123 & 70,511,123 & 75,612,301 \\
+huffbench & 5,288,480 & 5,276,999 & 4,923,891 & 4,923,879 & 5,495,775 \\
+matmult-int & 63,367,501 & 63,364,314 & 60,370,716 & 60,370,614 & 66,928,832 \\
+minver & 24,482,706 & 24,361,957 & 22,839,340 & 22,815,916 & 25,050,296 \\
+nbody & 51,287,553 & 50,971,063 & 48,258,058 & 48,146,979 & 52,919,191 \\
+nettle-aes & 3,189,167 & 3,176,678 & 2,820,141 & 2,820,139 & 2,993,214 \\
+nettle-sha256 & 5,829,054 & 5,444,922 & 4,947,484 & 4,835,148 & 5,355,948 \\
+nsichneu & 6,105,109 & 6,105,109 & 5,870,996 & 5,870,996 & 6,935,539 \\
+picojpeg & 8,083,725 & 7,857,948 & 7,514,886 & 7,343,873 & 7,978,146 \\
+qrduino & 12,779,534 & 12,734,838 & 12,242,169 & 12,232,545 & 13,527,702 \\
+sglib-combined & 5,979,292 & 5,943,502 & 5,684,262 & 5,684,110 & 6,489,759 \\
+slre & 4,707,085 & 4,608,848 & 4,304,239 & 4,304,239 & 4,779,921 \\
+st & 33,736,279 & 33,478,120 & 31,542,667 & 31,472,596 & 34,571,200 \\
+statemate & 2,243,486 & 2,243,482 & 2,084,177 & 2,084,177 & 2,257,246 \\
+ud & 9,128,266 & 9,024,750 & 8,631,158 & 8,600,100 & 9,740,516 \\
+wikisort & 10,781,866 & 10,753,270 & 9,870,320 & 9,864,659 & 10,821,117 \\
+\midrule
+Total & 412,683,230 & 410,257,764 & 384,261,029 & 383,588,431 & 420,067,081 \\
+\bottomrule
+\end{tabular}
+\caption{Measured cycles for identical programs and inputs. Use the retired counts in Table~\ref{tab:issue_cycles} to compute per-image IPC.}\label{tab:window_cycles}
+\end{table}
+
+Table~\ref{tab:window_ipc} gives each image equal weight. First
+divide retired instructions by cycles for each image, then take the
+geometric mean of those 22 ratios. Dividing the totals would give
+large programs more influence. Utilization divides mean IPC by the
+maximum retirement width.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Build & IPC & CPI & Utilization & Redirects & Gap \\
+\midrule
+\texttt{specu} & 0.5951 & 1.6803 & 29.8\% & 15,053,569 & 8.0 \\
+\texttt{pair32} & 0.6030 & 1.6583 & 30.2\% & 15,053,569 & 8.0 \\
+\texttt{quad32} & 0.6408 & 1.5605 & 16.0\% & 15,053,569 & 8.0 \\
+\texttt{quad64} & 0.6432 & 1.5547 & 16.1\% & 15,053,569 & 8.0 \\
+\texttt{deep} & 0.5844 & 1.7111 & 14.6\% & 15,053,569 & 10.0 \\
+\bottomrule
+\end{tabular}
+\caption{Measured throughput, total redirects and mean empty retirement cycles per redirect (gap). Redirects include indirect jumps predicted sequentially.}\label{tab:window_ipc}
+\end{table}
+
+At two lanes, mean IPC rose by 1.3\%
+when we doubled the ROB and added physical names.
+At 32 entries, doubling the width raised the mean by 6.3\%,
+from 0.6030 to 0.6408.
+The four-lane, 64-entry mean rose by 0.4\% relative to
+the four-lane, 32-entry machine. At the same width and capacity,
+DeepNyte's mean fell by 8.8\% relative to
+\texttt{quad32}.
+
+On these same 22 images, the smaller ReorderNyte achieved a geometric
+mean of 0.7858 IPC (Table~\ref{tab:issue_means}), higher than any of
+the five speculative designs. A wider scheduler can find independent
+work, but it cannot shorten a dependence chain. Here a consumer waits
+for writeback before it can issue, and a redirect waits for commit.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Build & Pending & ROB & Names & Bank & Memory & Forwarded \\
+\midrule
+\texttt{specu} & 5.11 & 31.75\% & 4.16\% & 22.27\% & 0.92\% & 6,602 \\
+\texttt{pair32} & 9.90 & 15.87\% & 1.36\% & 25.76\% & 0.92\% & 8,907 \\
+\texttt{quad32} & 9.96 & 40.68\% & 3.18\% & 15.50\% & 1.56\% & 19,994 \\
+\texttt{quad64} & 18.37 & 20.77\% & 0.70\% & 17.97\% & 1.56\% & 15,402 \\
+\texttt{deep} & 9.32 & 39.00\% & 6.36\% & 15.81\% & 1.42\% & 14,441 \\
+\bottomrule
+\end{tabular}
+\caption{Mean number waiting to issue, fractions of all simulated cycles with the indicated resource pressure, and total loads retired with forwarded data. Percentages overlap.}\label{tab:window_pressure}
+\end{table}
+
+Table~\ref{tab:window_pressure} pools cycles across the 22 runs.
+ROB counts cycles when a full buffer blocks dispatch. Names counts
+cycles when the allocator lacks a full packet of free names.
+Bank means at least two ready operations wanted one bank.
+Memory means retirement encountered a second eligible memory operation
+in the row. A low memory percentage can coexist with long load delays.
+A dependent consumer can still wait for the first access.
+
+For example, enlarging the two-lane window from 16 to 32 entries
+reduced full-buffer pressure from 31.75\% to
+15.87\%. The mean number waiting to issue grew from
+5.11 to 9.90.
+Holding more work did not make all of it ready.
+
+\subsection{Accounting for the missing cycles}
+\label{sec:window_cycles_lost}
+
+Compare the two 32-entry, four-wide runs. Both redirected 15,053,569
+times. DeepNyte had two additional empty retirement cycles after each
+redirect. Figure~\ref{fig:window_cycle_totals} partitions the measured
+cycles into those intervals and everything else, including other stalls.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.024cm,y=0.8cm,font=\small]
+\foreach \x in {0,100,200,300,400} {
+  \draw[black!20] (\x,0) -- (\x,2.45);
+  \node[below] at (\x,0) {\x};
+}
+\draw (0,0) -- (430,0);
+\foreach \y/\id/\a/\b/\u/\v in
+  {1.85/quad32/263.832477/384.261029/263.83/120.43,
+   0.65/deep/269.531391/420.067081/269.53/150.54} {
+  \node[left] at (0,\y) {\texttt{\id}};
+  \draw[fill=blue!16,draw=blue!55!black] (0,\y-0.36) rectangle (\a,\y+0.36);
+  \draw[fill=orange!42,draw=orange!55!black] (\a,\y-0.36) rectangle (\b,\y+0.36);
+  \node at ({\a/2},\y) {\u};
+  \node at ({(\a+\b)/2},\y) {\v};
+}
+\node[above] at (132,2.45) {Other cycles};
+\node[above] at (335,2.45) {After redirects};
+\node[below] at (215,-0.58) {Millions of cycles};
+\end{tikzpicture}
+\caption{Measured cycle totals across 22 RV32I images. The right segment
+of each bar counts only the empty retirement cycles after redirects.
+Both runs retire the same 236,802,283 instructions.}
+\label{fig:window_cycle_totals}
+\end{figure}
+
+The difference in the shaded recovery intervals is
+$2\times15{,}053{,}569=30{,}107{,}138$ cycles. The total difference
+is 35,806,052 cycles. Subtracting leaves 5,698,914 additional cycles
+outside the intervals. An extra stage also changes when loads become
+available to their consumers and when physical names return to the
+free list. We cannot assign the remainder to a single cause from
+these counters.
+
+\subsection{Can a faster clock repay the refill cost?}
+\label{sec:window_map}
+
+For an equal instruction count, execution time is proportional to
+$1/(\mathrm{IPC}\,f)$. With $f$ in MHz, the product gives millions of
+instructions per second. IPC comes from RTL simulation. We estimate
+$f$ by mapping the core to typical Nangate45 cells and examining the
+longest constrained setup path. Every design in
+Table~\ref{tab:window_ppa} uses the same fixed ABC mapping script.
+Internal arrays use registers and gates. The data and instruction
+scratchpads, routed wires and clock tree are outside the model.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Build & Cells & Area ($\mu$m$^2$) & Reg. (ns) & All (ns) & MHz & M inst/s \\
+\midrule
+\texttt{specu} & 60,114 & 121,033 & 2.4809 & 2.9858 & 334.9 & 199.3 \\
+\texttt{pair32} & 92,410 & 195,052 & 2.9833 & 3.5663 & 280.4 & 169.1 \\
+\texttt{quad32} & 125,079 & 247,478 & 5.5788 & 6.1621 & 162.3 & 104.0 \\
+\texttt{quad64} & 206,847 & 425,183 & 8.1883 & 8.8707 & 112.7 & 72.5 \\
+\texttt{deep} & 134,792 & 274,038 & 2.3098 & 2.3098 & 432.9 & 253.0 \\
+\bottomrule
+\end{tabular}
+\caption{Pre-layout estimates. Reg. covers register-to-register setup. All includes constrained input and output paths. Frequency uses $1000/T_{\rm all}$ with $T_{\rm all}$ in ns. Throughput uses measured geometric mean IPC.}\label{tab:window_ppa}
+\end{table}
+
+To tie \texttt{quad32}, DeepNyte needs a frequency ratio of
+\(0.6408/0.5844\simeq 1.097\).
+With the fixed script, DeepNyte's estimated throughput exceeded
+that of \texttt{quad32} by 143.3\%, at a cost of 10.7\% more cell area.
+The allocation counter is an output on the longest path of
+\texttt{quad32} in this mapping. Even if we consider only register
+endpoints, the estimate changes from 5.5788 to 2.3098~ns.
+
+\paragraph{How sensitive is the answer to the mapper?}
+Table~\ref{tab:window_default} repeats the experiment using the
+longer default optimization sequence. The processor designs, cell
+library, timing constraints and measured IPCs stay the same.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Build & Cells & Area ($\mu$m$^2$) & Reg. (ns) & All (ns) & MHz & M inst/s \\
+\midrule
+\texttt{specu} & 59,491 & 108,022 & 2.9591 & 2.9591 & 337.9 & 201.1 \\
+\texttt{pair32} & 94,494 & 175,049 & 3.2538 & 3.2538 & 307.3 & 185.3 \\
+\texttt{quad32} & 125,883 & 218,307 & 3.9231 & 3.9231 & 254.9 & 163.3 \\
+\texttt{quad64} & 211,204 & 372,936 & 4.1312 & 4.1528 & 240.8 & 154.9 \\
+\texttt{deep} & 131,082 & 236,459 & 2.8745 & 2.8745 & 347.9 & 203.3 \\
+\bottomrule
+\end{tabular}
+\caption{Pre-layout estimates with the default ABC sequence. Columns match Table~\ref{tab:window_ppa}. The longest \texttt{quad64} path ends at the instruction output of retirement lane~3.}
+\label{tab:window_default}
+\end{table}
+
+Consider the two four-wide windows first. Enlarging the ROB from
+32 to 64 entries also increases the physical register file from 64 to
+96 names. Mean IPC rose by 0.4\%, but mapped area grew by 70.8\%
+and estimated throughput fell by 5.2\%. More space for waiting
+instructions can make the clock period longer.
+
+Now keep the ROB at 32 entries and change the pipeline.
+The estimated setup times were 3.9231~ns for \texttt{quad32} and
+2.8745~ns for DeepNyte. At the corresponding estimates of 254.9
+and 347.9~MHz, the two designs would sustain 163.35 and 203.31 million
+instructions per second. This gives a throughput ratio of \(1.245\),
+compared with \(2.433\) in Table~\ref{tab:window_ppa}. Under the
+default sequence, cell area grew by 8.3\%. Both mappings predict
+higher throughput for DeepNyte, but the size of that gain depends
+heavily on the mapper. Neither estimate establishes a clock
+frequency for a physical chip. A memory macro, its access time and
+the wires joining the banks to the register file can change the result.
+
+All five builds also passed the 40 architectural ELFs described above
+with immediate and variable memory response. Directed tests cover
+simultaneous wakeup, physical name reuse, branch recovery, overlapping
+stores, alignment and access faults. These checks cover the stated
+RV32I scratchpad environment.

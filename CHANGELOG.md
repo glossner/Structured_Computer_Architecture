@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## Chapter 19 experiment revision 1.1.0 - 2026-12-23
+
+### Added
+- [Chapter 19](Latex/CHAPTER19.md) follows the first out-of-order core
+  through speculative execution, wider scheduling and a deeper pipeline.
+  A worked register-map example and a delayed store/load trace connect
+  recovery to architectural state.
+- The physical-register and window experiments compare two and four
+  lanes at 32 ROB entries, then change capacity and pipeline depth.
+  They distinguish measured retirement and recovery from cell mapping
+  and clock estimates. Proposed implementations are identified by exact
+  commits. The pinned scalar release remains unchanged.
+
+---
+
 ## Chapter 19 experiment revision 1.0.0 - 2026-12-22
 
 ### Changed
