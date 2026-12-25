@@ -34,6 +34,28 @@ def save(path, table):
         writer.writerows(table)
 
 
+def load_trace(root):
+    """First two groups at striped_begin in the published cumulative.S ELF."""
+    filename = root / "probes/pfinish/cumulative.pfinish.0.exec"
+    with filename.open() as src:
+        records = list(csv.DictReader(src, delimiter=" "))
+    clocks = {int(r["cycle"]):r for r in records}
+    result = []
+    for i in range(8):
+        pc = f"{0x800004f0 + 4*i:08x}"
+        grant, = [r for r in records if pc in r["issue_pcs"].split(",")]
+        commit, = [r for r in records if pc in r["retire_pcs"].split(",")]
+        lane = grant["issue_pcs"].split(",").index(pc)
+        t = int(grant["cycle"])
+        response = clocks[t+3]
+        port = ("primary","secondary")[lane%2]
+        if not int(response[port]) & 1:
+            raise ValueError(f"missing physical response at {pc}")
+        result.append(dict(pc=pc, bank=lane, grant=t, port=lane%2, response=t+3,
+                           status=response[port], retire=commit["cycle"]))
+    return result
+
+
 def run(root, destination):
     images = rows(HERE.parent / "products/flow/flow.csv")
     hardware, observed, micro, fir, probes, responses = [], [], [], [], [], []
@@ -86,7 +108,7 @@ def run(root, destination):
     destination.mkdir(exist_ok=True, parents=True)
     for name, table in [("hardware",hardware), ("observed",observed), ("micro",micro),
                         ("fir",fir), ("probes",probes), ("responses",responses),
-                        ("kernel",rows(root / "monitor/ports.csv"))]:
+                        ("kernel",rows(root / "monitor/ports.csv")), ("trace",load_trace(root))]:
         save(destination / (name + ".csv"), table)
 
 
