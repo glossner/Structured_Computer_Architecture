@@ -1,4 +1,16 @@
-# Chapter 19 experiment record v1.26.0
+# Chapter 19 experiment record v1.27.0
+
+[Can we keep the gains from both pipelines?](04_19_4x_ports.tex)
+recombines return prediction and forwarding with the corrected
+Paced memory path and four product lanes. It measures a one-clock
+integer dependence, an eight-entry store queue, a second independent
+read path and two changes to the stage boundaries.
+The [data guide](chapter19/ports/README.md) identifies exact commits,
+counter scopes and matched ASAP7 estimates. The new
+[cumulative panel](04_19_5_cumulative.tex) keeps the earlier inputs,
+tables, release pin and final RV32I comparison intact.
+
+## v1.26.0
 
 [One port, two ways to finish a load](04_19_4w_lsu.tex) keeps
 Flow32 as the Zmmul control. It compares early read completion,

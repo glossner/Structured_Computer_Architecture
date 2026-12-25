@@ -344,6 +344,54 @@ $287{,}628{,}213\times693.3984$\,ps gives 199.44\,ms.
 The benchmark cannot establish correct device behavior.}
 
 \clearpage
+\subsection{Combining prediction, bypass and memory bandwidth}
+\label{sec:cumulative_ports}
+
+Compare the same 22 Zmmul programs and input counts as in
+Section~\ref{sec:cumulative_lsu}. Every setting is four-wide with
+ten stages through completion, in-order commit, 32 ROB entries,
+80 names and four product lanes. Pstack restores the return stack.
+Pahead prepares a fetch correction. Ptag also uses tag forwarding.
+Plink shortens the integer recurrence. Pqueue branches from Ptag
+and adds eight store slots. Ptwin and its descendants have the
+additional read port. Pburst and Pfinish also have Plink's bypass.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{2.9pt}
+\begin{tabular}{@{}llrrrrrrrr@{}}
+\toprule
+ & Setting & Clocks & IPC & GM & Reg. & All & ms & Rel. & $S$\\
+\midrule
+\PortTotals
+\bottomrule
+\end{tabular}
+\end{center}
+
+IPC divides total retired instructions by total clocks. GM gives
+each program the same weight in the geometric mean of IPC.
+Reg.\ and All are mapped ASAP7 RVT TT MHz at the internal and
+all-path boundaries. Elapsed time uses each design's unrounded
+register period. The reference for relative time and speedup
+is corrected Paced at the same compiler setting. The separate
+100-iteration timer, archival DSP and external memory delay
+are excluded.
+
+Ptag is the fastest batch control at both optimization levels.
+It beats Paced on 19 of 22 programs each time. The exceptions
+are Dhrystone, \texttt{matmult-int} and \texttt{nsichneu}.
+Pfinish has the best weighted IPC jointly with Pburst and
+beats Paced on 13 programs per build. Its batch time savings
+over Paced are only 1.48\% and 3.15\%.
+
+\RVWorked{Choose between Ptag and Pfinish for one complete
+O1 batch. At the same cycle count, what period would let
+Pfinish tie Ptag?}
+{Divide Ptag's 163.755\,ms by Pfinish's 180,956,072 clocks.
+That gives about 905\,ps. Pfinish would have to remove about
+181\,ps from 1,085.87\,ps. Prefer Ptag for this mix. Revisit
+the choice for the filter in Section~\ref{sec:deep_ports_fir}.}
+
+\clearpage
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 

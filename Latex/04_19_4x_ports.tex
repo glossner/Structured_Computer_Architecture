@@ -1,0 +1,672 @@
+% Chapter 19 experiment record v1.27.0
+\input{chapter19/ports/panels}
+\begingroup\normalfont\raggedbottom
+\clearpage
+\section{Can we keep the gains from both pipelines?}
+\label{sec:deep_ports}
+\index{DeepNyte!combining optimizations}
+\index{issue queue!early wakeup}
+\index{store queue!split address and data}
+
+\subsection{Recover the missing control experiment}
+
+Why did the return predictor disappear? Follow \texttt{DeepWindow}.
+Paced in Section~\ref{sec:deep_lsu} adds early loads to Flow32's
+four product lanes. Tag inherits the return-address stack (RAS),
+Ahead correction and Relay forwarding. Tag with Zmmul multiplies
+in its two execute stages and still waits for the head to load.
+
+Start with corrected Paced. Keep four issue banks, 32 ROB entries,
+80 physical names, four-stage products, ten stages through completion
+and separate in-order commit. Keep the 64 direction counters and
+direct jump calculation. As in Tag, predict returns with the RAS.
+Why leave the general indirect branch target buffer (BTB) separate?
+On the earlier 22 RV32I images, adding the BTB to the RAS saved
+158,002 clocks but raised estimated time from 296.290 to
+340.129\,ms (Table~\ref{tab:d7_target_runs}). That observation
+motivates the control choice. It cannot predict the Zmmul times.
+
+Compare each row with its parent. Pqueue starts from Ptag to
+isolate store tracking from the new integer bypass.
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Setting & Parent & Change in this comparison\\
+\midrule
+Pstack & Paced & Eight return addresses\\
+Pahead & Pstack & Prepare a correction before commit\\
+Ptag & Pahead & Relay bypass and parallel tag match\\
+Plink & Ptag & Wake a dependent integer instruction earlier\\
+Pqueue & Ptag & Eight stores with separate address and data validity\\
+Ptwin & Pqueue & A second read path and register write port\\
+Pslice & Ptwin & Move age calculation and format data in parallel\\
+Pburst & Pslice & Add Plink's integer bypass to Pslice\\
+Pfinish & Pburst & Compute byte masks early and select data later\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Ahead can start fetching a corrected address from a writeback
+candidate. It parks the result. Only retirement confirms which
+branch survived and whether the address matches. An older fault
+can still discard that work. This distinction matters when counting
+early hits. An early hit can save a clock without preventing a
+single misprediction.
+
+\subsection{How can an ALU dependency take one clock?}
+\label{sec:deep_ports_alu}
+
+Ask which two events delimit the interval. The
+Nanhu
+issue-queue guide\footnote{\url{https://docs.xiangshan.cc/projects/design/zh-cn/nanhu/backend/issue/}} describes a register file read before issue.
+The reservation station has space for operand values as well as tags.
+It can capture a matching writeback or supply arriving data to a
+selected instruction. By moving the read earlier the designer can
+keep it off the path from selection to execution. The
+Nanhu
+architecture guide\footnote{\url{https://docs.xiangshan.cc/projects/design/zh-cn/nanhu/arch/}} describes a six-wide RV64 machine with separate
+load, store-address and store-data resources. The
+XiangShan
+integration overview\footnote{\url{https://docs.xiangshan.cc/zh-cn/dev/integration/overview/}} lists one cycle for most integer arithmetic
+and four cycles from a load to an ALU or another load. A latency
+table alone cannot tell us the spacing of two grants on a particular
+program.
+
+We can test the mechanism on DeepNyte while keeping its register
+read \emph{after} issue. Consider \texttt{addi x7,x6,1} followed
+by \texttt{addi x8,x7,1}. Rename assigns the first result a unique
+physical tag. A fixed-latency producer can announce that tag before
+the value exists, provided the selected consumer will receive the
+right value on its use edge. Here is the Plink schedule when the
+consumer wins its bank immediately.
+
+\begin{center}\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Clock & $t$ & $t+1$ & $t+2$ & $t+3$ & $t+4$ & $t+5$\\
+\midrule
+Producer & grant & RR & EX1 & EX2 & WB & \\
+Consumer & & grant & RR & EX1 & EX2 & WB\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At $t+1$ the producer in register read (RR) qualifies the waiting
+consumer for selection. At $t+2$ the consumer records the tag match
+while a short copy of the producer's arithmetic computes the value.
+The consumer takes that registered result in EX1 at $t+3$.
+An assertion checks agreement with the ordinary result. The original
+completion and retirement rules still apply. Recovery discards
+the younger consumer along with its squashed producer. A load may lose
+permission and a product has a longer pipeline. Neither can make
+this early promise.
+
+\RVWorked{We grant 128 dependent adds in 509, 255 and 128 clocks
+on Paced, Ptag and Plink. How long is each recurrence?}
+{There are 127 intervals. Subtract the first occupied clock and
+divide by 127 to get 4, 2 and 1 clocks respectively. Plink still
+takes four clocks from grant to writeback. We overlapped the
+waiting time of successive instructions.}
+
+\subsection{Which store owns a byte?}
+\label{sec:deep_ports_stores}
+
+Pqueue reserves a store slot at dispatch. A store whose base is
+ready can issue its address half in an otherwise idle bank. If the
+datum arrives first it can issue that half instead. A fragment uses
+an issue slot. It cannot complete the store or write memory.
+The final execution checks any previously captured half. The oldest
+store writes through the ordered port only when retirement permits
+it. Dispatch waits if a packet would overfill the eight slots.
+The ROB still holds each outstanding load.
+
+Every load carries the next store ticket at its position in program
+order. Search from the oldest live ticket up to, but excluding,
+this boundary. Six-bit ticket arithmetic wraps modulo 64. Only
+eight tickets can be live, so the low three bits select physical
+slots and the circular interval determines age. An unknown older
+address forces ordered service. A known disjoint address needs no
+datum. For an overlap, choose the youngest older overlapping store
+and check that its data are ready and cover \emph{all} requested
+bytes. A failed check sends the load to the head. No bytes are
+silently filled from stale RAM.
+
+\RVWorked{In \texttt{PendingStoresSpec}, word stores with tickets
+62, 63 and 0 write 11, 22 and 33 at address $A$. Ticket 1 stores
+\texttt{0xaa} at $A+1$. What may loads with boundary 2 take?}
+{An unsigned byte at $A+1$ may take 170. A word at $A$ must wait.
+Ticket 1 overrides part of ticket 0. The queue does not merge
+several records. At boundary 1 the word could take 33, and at
+boundary 0 it could take 22. Comparing the unsigned ticket numbers
+alone would give a wrong answer across the wrap.}
+
+\subsection{Two physical responses in one clock}
+\label{sec:deep_ports_two}
+
+Ptwin gives banks 0 and 2 a rotating reservation for port 0.
+Banks 1 and 3 share another for port 1. A bank that loses selection
+keeps its load pending. Port 0 must serve a binding request from
+the head first. Port 1 has its own read address, data, ready and
+error pins and another path to the physical register file. It can
+operate while an older store waits on port 0. Peak traffic is two
+reads, or one read and a store.
+
+The model supplies the pre-edge contents of any two words,
+including two reads of the same word. This requires an actual
+second read path through the memory system. Two slots waiting to
+read a single-port array would fail the experiment. The bank
+conflict here occurs among issue banks. A memory made of
+single-ported address banks would impose additional conflicts.
+
+Both early ports require the same single-writer, side-effect-free
+4\,MiB region and explicit permission as Paced. A forwarding hit
+also needs a successful private response. A denied or failed
+attempt, uncertain store dependence or lost port sends a granted
+load to ordered service. Only the binding request can raise an
+access fault. An ordered request holds its address and control
+through a stall. Device accesses stay ordered. These assumptions
+would need revision for DMA, coherence or externally visible reads.
+
+\paragraph{Detection and precise retirement.}
+In \texttt{PrivateChecks}, the older load writes
+\texttt{0x11223344} to \texttt{x4}. The second port alone can be
+refused or return an error. If retry at the head also fails, the
+trap identifies the second load's PC, cause 5 and the address
+$A+4$. The faulting destination, younger consumer and younger
+store have no effect. Another case commits an older store before
+the younger load faults. On a redirect the abandoned queue entries,
+partial operands and speculative names are discarded. Section~\ref{sec:rob}
+explains the common retirement invariant. This test observes the
+educational trap interface.
+
+\paragraph{Separate bandwidth from recurrence.}
+Each zero-wait region has 128 target instructions. Counts
+include both endpoint clocks. Add and gap describe
+the grant span and modal interval for a dependent add chain.
+LW grant and LW retire measure independent loads. Cluster
+constrains the loads to banks 0 and 2, with intervening fillers.
+Chain measures the retirement span of 128 pointer-dependent loads.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Setting & Add & Gap & LW grant & LW retire & Cluster & Chain\\
+\midrule
+\PortProbes
+\bottomrule
+\end{tabular}
+\end{center}
+
+The independent and dependent LW columns come from the
+\texttt{sustained\_lsu} test. For a closer look, follow the
+first eight loads at \texttt{striped\_begin} in a separate
+Pfinish trace. PCs are hexadecimal. Grant, response and retire
+are absolute clocks in this run.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+PC & Issue bank & Grant & Port & Response & Retire\\
+\midrule
+\PortTrace
+\bottomrule
+\end{tabular}
+\end{center}
+
+At clock 216 the first two words return while two more addresses
+start through the pipelines. The first four loads retire together
+at 220. The ROB can release a group whose members used the same
+two physical ports on successive clocks.
+
+In \texttt{cumulative.S} both reads succeeded on each of 64
+paired grants, three clocks after selection. The same test
+still found 64 pairs with word-address parity held constant.
+Ptwin issued 13 address-only and 23 data-only fragments over
+the complete zero-wait trace. With wait settings 6 and 19,
+port 1 completed 26 and 9 reads respectively during a binding
+port-0 stall. Each run checked the signature and all 962
+retirements against Spike.
+
+\RVWorked{Ptwin can retire 128 independent loads in 64 clocks.
+Why do 128 links of a pointer chain span 649 grant clocks?}
+{Each new address consumes the preceding datum. The trace has
+126 intervals of five clocks and one of 18. Counting the first
+grant gives $1+126(5)+18=649$. The empty second port cannot
+supply an address that the program has yet to compute.}
+
+\subsection{A controlled CoreMark comparison}
+\label{sec:deep_ports_coremark}
+
+Use the two 100-iteration CoreMark inputs from
+Section~\ref{sec:coremark_hundred}. GU uses GCC 14.2,
+\texttt{-O3 -funroll-loops}, RV32I with Zmmul, ILP32 and the
+same 2,000-byte allocation. The measured regions contain
+27,853,338 instructions for performance and 27,880,413 for
+validation. We check the original CRCs and the entire architectural
+stream against Spike, including setup and termination. Only the
+timer interval contributes to IPC here. The table gives measured
+clocks and two estimates of elapsed time. Reg.\ uses the mapped
+register-to-register period. All includes the limiting interface
+path. The last two columns use the validation input.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Setting & Clocks & IPC & Reg.\ ps & Reg.\ ms & All ms & Valid clocks & Reg.\ ms\\
+\midrule
+\PortTimer
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Return prediction and correction.}
+Pstack reduces timed redirects from 581,813 to 444,501.
+Over the \emph{complete} performance run the stack supplies
+137,353 correct targets with no wrong returns. There are still
+444,862 conditional misses and five indirect misses. Pahead
+saves another 417,278 timer clocks by preparing corrections.
+Its 417,608 early uses include work outside the timer.
+Ptag saves 12,897,108 clocks over Pahead with the Relay
+bypass and parallel tag match together. The experiment leaves
+their individual contributions unresolved. Counting only a second memory port would
+miss this much larger effect.
+
+\RVWorked{Plink saves 6,313,083 clocks over Ptag. Is the time
+advantage robust to the choice of timing boundary?}
+{Using the internal period gives about 30.29 versus 30.38\,ms.
+Including the interface gives 31.02 versus 30.38\,ms.
+The winner reverses. Report the boundary even when the cycles
+and outputs agree exactly.}
+
+\paragraph{What can occupy all four lanes?}
+Rows is the percentage of clocks with eight occupied rows.
+ROB counts dispatch pressure from a full window. Zero issue
+and zero retire are percentages of measured clocks. Reads
+subtracts retired stores from binding data transfers. The last
+two columns count clocks with four grants or four retirements.
+Speculative grants and fragments can consume slots without
+retiring instructions. These columns overlap.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Setting & Rows & ROB & Zero issue & Zero retire & Reads & Issue 4 & Retire 4\\
+\midrule
+\PortUsage
+\bottomrule
+\end{tabular}
+\end{center}
+
+For an additive budget, classify each empty retirement clock once
+in the priority order of Section~\ref{sec:coremark_hundred_budget}.
+Wait, Run and Done describe the oldest instruction. Entries
+are millions of clocks, rounded after counting.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Setting & Recover & Drop & Empty & Wait & Run & Done & Total\\
+\midrule
+\PortIdle
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Reconcile the remaining gaps.}
+Pfinish fills all eight rows on 67.5\% of timer clocks, but
+blocks dispatch on only 40.1\%. A departing row can supply
+space. There are zero physical-name stalls. Of the 9,511,051
+clocks without a grant, 2,621,984 have no pending work and
+6,889,067 have work but grant none. A four-grant edge occurs
+on only 3.65\% of clocks. Four retirements occur on 7.58\%.
+
+Of the 14,051,393 empty retirement clocks, 5,340,404 fall
+in recovery, 4,377,883 have an oldest instruction in flight
+and 3,942,650 have one complete. The remaining 390,456
+are discard or waiting clocks. A complete head can still await
+ordered service or retirement control. The counts do not
+assign all that time to memory.
+
+\paragraph{Count responses independently.}
+The counters below cover the \emph{whole} performance image.
+Second counts successful reads on port 1. Pairs counts clocks
+on which both private reads succeed. Hits includes private
+successes later squashed. Kept counts early loads that retired.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Setting & Retired & Second & Pairs & Hits & Kept\\
+\midrule
+\PortPairs
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Ptwin has 788,419 whole-run pairs. How many timer
+clocks does the second port actually save?}
+{Subtract $33{,}968{,}061$ from $34{,}181{,}589$ to obtain
+213,528 clocks, about 0.62\%. A pair may serve speculative
+work or overlap another delay. The clocks come from a matched
+experiment. A response count alone cannot predict the saving. The longer
+period takes estimated time from 39.25 to 39.63\,ms.}
+
+\subsection{Move work across the right boundary}
+\label{sec:deep_ports_balance}
+
+Paced's critical internal path goes from the pending mask to
+register read. Ptag moves it to operand selection through address
+generation. Plink moves it again to the extra EX1 integer result.
+Pqueue and Ptwin put store age, comparison, youngest-writer
+selection and byte formatting in the path to saved load data.
+The path starts at a registered ticket. Which inputs do we
+already know a stage earlier?
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lp{.22\linewidth}p{.34\linewidth}p{.21\linewidth}@{}}
+\toprule
+Setting & EX1 & EX2 & Writeback\\
+\midrule
+Ptwin & Address, ticket &
+Form age, compare, select, format, check permission &
+Use saved value\\
+Pslice & Address, age interval &
+Check live mask, compare, format in parallel, select, check permission &
+Use saved value\\
+Pfinish & Address, age interval, byte mask &
+Compare, format, check permission, save all candidates and winner &
+Select saved value\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Pslice registers the circular age interval in EX1. A store leaving
+at that edge drops out through the live mask. The slot cannot be
+reallocated on its release edge. An assertion compares the resulting
+mask with direct distance arithmetic. In EX2 each slot prepares its
+own result while the selector finds the winner. This sounds faster.
+The mapped address-to-data path grows to about 1,519\,ps. The low
+address bits now drive many concurrent formatting decisions.
+
+Pburst adds the short integer bypass. Pfinish then saves the
+winning one-hot mask, the eight candidate words and the RAM word
+together. Writeback selects from these snapshots. Looking up the
+winning slot again could select a different store after reuse.
+\texttt{PfinishReleaseSpec} checks both an EX1 release and an
+EX2 release across the ticket wrap. Wakeup still requires proof
+and permission in EX2. The longest remaining path runs from a
+store address bit through that decision to the busy mask.
+
+\paragraph{Cost the complete path.}
+Use the same Yosys and OpenSTA mapped ASAP7 RVT typical corner
+at 0.70\,V and $25\,^{\circ}$C, 50\,ps input transition,
+2\,fF output loads, zero external input and output delays and a
+1,000\,ps ideal analysis clock. Area is mapped cell area in
+$\mu\mathrm{m}^2$. FF counts flip-flops. All other columns are
+picoseconds. Reg.\ adds launch clock-to-Q, cell delay and capture
+setup before rounding. All also considers input, output and
+through paths. The external two-read RAM, wires, clock tree and
+placement are outside the model. A negative slack is a failed
+constraint even when the design functionally simulates.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Setting & Area & FF & Q & Logic & Setup & Reg. & All\\
+\midrule
+\PortBudget
+\bottomrule
+\end{tabular}
+\end{center}
+
+Regenerating the earlier settings from the integrated source
+reproduced every limiting period and endpoint. Pburst mapped
+to five more cells, adding $0.01458\,\mu\mathrm{m}^2$.
+The table uses the original measurements. Internal names
+and mapping order can change even when the clock estimate
+does not.
+
+\RVWorked{Pburst and Pfinish have the same issue and retirement
+schedule. Can their run times differ?}
+{Yes. The limiting period falls from 1,518.8784 to 1,085.8706\,ps.
+At equal cycles that saves about 28.5\% of estimated time. Cell
+area increases by about $340\,\mu\mathrm{m}^2$. The new path
+still misses the 1,000\,ps constraint by 85.8706\,ps.}
+
+\RVWorked{Pfinish completes GU in 29,323,337 clocks. How fast
+would the clock have to be to beat Plink on this one input?}
+{Divide Plink's $33{,}017{,}975(917.2948)$\,ps by 29,323,337.
+The break-even period is 1,032.87\,ps. Pfinish takes 31.84\,ms
+at its measured map delay, 16.5\% less than Paced but 5.1\%
+more than Plink. Even before adding RAM delay, a further
+53\,ps reduction is needed to break even.}
+
+\subsection{When earlier grants delay a filter}
+\label{sec:deep_ports_fir}
+
+Use the same four-tap convolution and verify all 1,024 outputs.
+The call interval contains 9,999 retired instructions at O1 and
+9,871 at O3. The table excludes setup and checking. Kernel time in microseconds uses
+the internal period.
+Unknown counts private attempts without a safe older-store
+proof. Read and Store count otherwise safe attempts that lose
+port 0 to a binding read or store. Last counts binding reads
+during the interval. Attempt counts include speculative work
+and need not equal the number of retired loads.
+
+\clearpage
+\begin{center}\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llrrrrrrr@{}}
+\toprule
+Build & Setting & Clocks & IPC & $\mu$s & Unknown & Read & Store & Last\\
+\midrule
+\PortFir
+\bottomrule
+\end{tabular}
+\end{center}
+
+At O3 both Pslice and Pburst have 1,294 eligible attempts.
+Pslice loses $1+1+1=3$. Pburst loses $65+63+129=257$.
+The number of successful early responses falls from 1,291
+to 1,037. No store supplies a forwarded value in this interval.
+A store queue can pay for itself simply by proving that a load
+accesses other bytes. Changing when operands become ready
+also changes which loads reach busy ports.
+
+\RVWorked{Which has higher throughput for O3 filtering,
+Ptwin or Pfinish? Pfinish has the faster clock and the shorter
+integer recurrence.}
+{Ptwin takes $6{,}220(1{,}166.7682)/10^6=7.26\,\mu$s.
+Pfinish takes $8{,}476(1{,}085.8706)/10^6=9.20\,\mu$s.
+Both return the same 1,024 outputs. Ptwin finishes first because
+its load schedule saves more clocks than the faster clock recovers.}
+
+\paragraph{Why can earlier issue hurt?}
+In this pair of trials the instruction stream, execution resources
+and outputs agree. The relative timing of operations changes.
+An earlier integer grant may bring a load to a port just as an
+ordered store needs it. A load that loses permission for early service waits
+for the head. It does not simply retry on the next idle cycle.
+This makes the cost of a lost opportunity depend on the
+instructions ahead of the load.
+
+\RVWorked{Does the same O3 choice hold at O1?}
+{At O1, Ptwin needs 7,564 clocks and Pfinish needs 8,090.
+This time the shorter period just compensates for the extra
+clocks. Pfinish takes about $8.785\,\mu$s against
+$8.825\,\mu$s for Ptwin. A difference this small warrants
+rechecking the memory and wire delays before choosing a design.}
+
+\clearpage
+\subsection{What would two IPC require?}
+\label{sec:deep_ports_floor}
+
+Apply the recurrence in Section~\ref{sec:deep_lsu_floor} to the
+performance trace again. Grant every ordinary producer a one-clock
+dependence interval. Keep products at five, the 32-entry window,
+four retirements per clock and the same minimum grant-to-retire
+delays. Give away the first window. Assume the correct path,
+unlimited issue, no port conflicts and no memory ordering edges.
+The last assumption can violate real dependencies. These are
+optimistic ceilings under stated latency assumptions.
+
+\begin{center}\small
+\begin{tabular}{@{}rrr@{}}
+\toprule
+Load grant gap & Clock floor & IPC ceiling\\
+\midrule
+\PortBound
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Would a fourth load port let this GU execution reach
+2.4 IPC while dependent loads remain five clocks apart?}
+{Even unlimited ports leave a floor of 16,006,156 clocks.
+Dividing 27,853,338 by that floor gives at most 1.7402 IPC.
+Three clocks or fewer between dependent loads are necessary
+in this model for two IPC. Even a two-clock interval leaves
+very little margin at 2.4. These conditions do not guarantee
+either result.}
+
+\RVWorked{How small is the margin if we could deliver a dependent
+load in two clocks?}
+{For at least 2.4 IPC the timer must stop within
+$\lfloor27{,}853{,}338/2.4\rfloor=11{,}605{,}557$ clocks.
+Subtract the optimistic 11,517,001 to leave 88,556 clocks
+for every additional delay on the critical schedule combined.
+That is less than one percent of the budget.}
+
+Do not interpret the difference between measured clocks and a
+floor as a count of removable stalls. The model even allows
+a later load to ignore an older store to the same address.
+A hardware experiment has to earn that overlap by proving
+independence, forwarding the right bytes or detecting a mistake
+before a load can retire with stale data.
+
+Nanhu's published $31{,}217{,}108/12{,}979{,}299=2.405$
+is retired IPC \cite[slide~18]{bao2021nanhu}. Its RV64GCB
+program, compiler, machine and counter boundaries differ from
+our GU experiment. Section~\ref{sec:coremark_counters} explains
+why neither this ratio nor our timer ratio is CoreMark/MHz.
+A useful next experiment would deliver a validated load value
+to the next address generator earlier, while preserving permission,
+youngest-store order, retry and squash. A speedup must survive
+the new bypass delay and the cost of the actual memory.
+
+\clearpage
+\subsection{Does the choice generalize?}
+\label{sec:deep_ports_images}
+
+Each row runs one unchanged RV32I with Zmmul image through
+the complete program. The two builds use Clang 21.1.8. Their
+short CoreMark program is separate from GU. All times below
+are estimates in milliseconds using the internal mapped period.
+The accompanying data include every intermediate setting. Compare
+the same row across processors before combining workloads.
+Cap is the optimistic whole-image IPC ceiling with grant
+gaps of one for integer results and five for loads and products.
+Its units are instructions per clock.
+
+\begin{center}\small
+\textbf{O1, estimated milliseconds per complete image}\par\smallskip
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Program & Retired & Paced & Ptag & Plink & Ptwin & Pfinish & Cap\\
+\midrule
+\PortProgramsOne
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{On O1, Pfinish beats Ptag on the complete FIR program.
+How many times would we have to repeat that saving to offset
+its loss on one run of \texttt{cubic}?}
+{Using the displayed times, FIR saves $0.0280-0.0239=0.0041$\,ms.
+The loss on \texttt{cubic} is $46.4909-36.9181=9.5728$\,ms.
+Their ratio is about 2,300. Giving every program one vote hides
+the difference in duration.}
+
+\clearpage
+\begin{center}\small
+\textbf{O3, estimated milliseconds per complete image}\par\smallskip
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Program & Retired & Paced & Ptag & Plink & Ptwin & Pfinish & Cap\\
+\midrule
+\PortProgramsThree
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Where do the issue slots go?}
+For the same complete batches, Rows and Pending are mean
+occupied ROB rows and pending instructions per clock.
+The remaining columns are percentages. Block counts clocks
+blocked by the ROB. Used divides grants, including fragments
+and wrong-path instructions, by four times clocks. Bank
+counts clocks with multiple ready choices in at least one bank.
+Zero and Four describe architectural retirement. Each column
+uses sums over the batch, so long runs have more influence.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.3pt}
+\begin{tabular}{@{}llrrrrrrr@{}}
+\toprule
+ & Setting & Rows & Pending & Block & Used & Bank & Zero & Four\\
+\midrule
+\PortPressure
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{What dominates the batch?}
+On Ptag, \texttt{cubic} and \texttt{nbody} consume 42.99\%
+of the O1 time and 42.48\% at O3. Pfinish uses more issue
+slots and sees fewer ROB blocks, yet its longer clock makes
+both batches slower than Ptag. At O1 its four slots are used
+31.67\% of the time even counting fragments and speculation.
+It retires nothing on 61.06\% of clocks. Removing an admission
+limit does not remove dependencies or make a recovery useful.
+
+\paragraph{A whole program can reverse the kernel result.}
+At O3 Ptwin needs 6,220 clocks inside the filter and 21,358
+for the entire program. Pfinish takes 8,476 inside and 22,396
+overall. Outside the filter the difference is
+$15{,}138-13{,}920=1{,}218$ clocks in Pfinish's favor.
+Pfinish still takes 1,038 more clocks overall. Its shorter
+clock now matters enough to reverse the time comparison.
+The complete programs take 24.92 and 24.32\,$\mu$s respectively.
+A user calling the kernel repeatedly may prefer a different
+machine from a user running the entire harness once.
+
+\RVWorked{Why is the O3 short CoreMark ceiling 1.94 IPC while
+the earlier GU calculation gave 1.74?}
+{The short row covers the complete Clang program. GU times
+100 iterations of the GCC build. Different code and boundaries
+give different dependences. Even within the O3 batch the same
+relaxation gives about 3.91 IPC for \texttt{nbody}. No single
+workload ceiling describes the entire processor.}
+
+\paragraph{Reproduce the experiment.}
+The hardware guide\footnote{\url{https://github.com/Ypologist/KryptoNyte/pull/102}}
+and \texttt{chapter19/ports/README.md} identify the implementation,
+each measured source revision, the counters and the separate input
+manifests. The Spike gate exercises 40 RV32I and four Zmmul ELFs
+and repeats them with memory waits. Dedicated tests cover ticket
+wrap, mixed byte widths, refusal, faults, squash and backpressure.
+These checks establish the tested cases. They leave privileged
+trap handling, coherent caches and routed timing outside the study.
+Section~\ref{sec:cumulative_ports} collects the full-program results.
+
+\endgroup

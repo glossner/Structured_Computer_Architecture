@@ -95,3 +95,28 @@ class CumulativePorts(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ports.check(self.data)
                 rows[-1]=saved
+
+    def test_worked_comparisons(self):
+        # Timer bound and integer clock budget for at least 2.4 IPC.
+        bound = {int(r["load"]): int(r["clocks"]) for r in self.data["bound"]}
+        retired = int(self.data["bound"][0]["retired"])
+        self.assertEqual(retired * 5 // 12 - bound[2], 88556)
+        self.assertLessEqual(bound[3] * 2, retired)
+        self.assertGreater(bound[4] * 2, retired)
+        self.assertEqual(round(D(retired) / bound[5], 4), D("1.7402"))
+
+        # Use Ptag's time and Pfinish's cycles, both from the full O1 batch.
+        totals = {r["core"]: r for r in self.table("totals") if r["opt"] == "o1"}
+        target_ps = D(totals["ptag"]["estimated_ms"]) * 10**9 / int(totals["pfinish"]["cycles"])
+        self.assertEqual(round(target_ps), 905)
+        self.assertEqual(round(D(10**6) / D(totals["pfinish"]["clock_mhz"]) - target_ps), 181)
+
+        # Faster filter at O3, slower whole program. O1 reverses the kernel choice.
+        filt = {(r["core"], r["opt"]): r for r in self.table("filter")}
+        twin, finish = filt["ptwin", "o3"], filt["pfinish", "o3"]
+        self.assertLess(D(twin["estimated_us"]), D(finish["estimated_us"]))
+        self.assertGreater(D(twin["full_us"]), D(finish["full_us"]))
+        self.assertGreater(D(filt["ptwin", "o1"]["estimated_us"]),
+                           D(filt["pfinish", "o1"]["estimated_us"]))
+        outside = lambda r: int(r["full_cycles"]) - int(r["kernel_cycles"])
+        self.assertEqual(outside(twin) - outside(finish), 1218)
