@@ -17,6 +17,33 @@ class SummaryTests(unittest.TestCase):
     def compute(self, records=None):
         return summary.compute(PROFILES, deepcopy(records or RECORDS))
 
+    def check_new_tables(self, module, fields):
+        data = module.read()
+        for name, contents in module.render(RECORDS, data).items():
+            self.assertEqual(contents, (SUMMARY_DIR / name).read_text())
+        for key, field in fields:
+            row = data[key][0]
+            self.assertIn(field, row)
+            broken = {**data, key: [{**row, field: "-1"}]+data[key][1:]}
+            with self.subTest(table=key, field=field), self.assertRaises(ValueError):
+                module.render(RECORDS, broken)
+
+    def test_d7_calibration_and_accounting(self):
+        self.check_new_tables(summary.audit_tables, (
+            ("traces","trace_sha256"), ("conservation","issue_load_RAW"),
+            ("conservation","supply_retired"), ("conservation","commit_recovery"),
+            ("model","cycles"), ("model","parity_period_ps"), ("overlap","interaction_cycles"),
+            ("rank","rank_1"), ("attribution","saved_cycles"), ("bounds","latFour_cycles"),
+            ("fir","cycles"), ("stages","setup_ps"), ("suite","repairs")))
+
+    def test_product_cohorts_and_timing(self):
+        self.check_new_tables(summary.product_tables, (
+            ("timing","r2r"), ("stages","setup_ps"), ("flow/stages","comb_ps"),
+            ("shared","sha256"), ("local","cycles"), ("flow/pair","retired"),
+            ("flow/time","reg_us"), ("flow/time","retire0"), ("flow/pairs","trace"),
+            ("flow/cadence","width4"), ("flow/filter","memory_acks"),
+            ("flow/totals","operations"), ("pilots","cycles"), ("micro","grant0")))
+
     def test_target_evidence(self):
         data = summary.target_tables.read()
         outputs = summary.target_tables.render(RECORDS, data)

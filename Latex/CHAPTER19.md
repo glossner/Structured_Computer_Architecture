@@ -1,4 +1,4 @@
-# Chapter 19 experiment record v1.14.0
+# Chapter 19 experiment record v1.15.0
 
 This revision records the RV32I measurements behind the cache, issue-width
 and scheduling sections. The [call experiment](#replay-the-d7-call-experiment)
@@ -24,6 +24,9 @@ the fixed-image hardware comparison. The [retirement experiment](#replay-the-d7-
 tests how much of the gap two new hardware options can recover on
 these same binaries. The [target study](#replay-the-d7-target-and-recovery-experiments)
 then changes indirect prediction and early fetch separately.
+The [D7 accounting and product study](#replay-the-d7-accounting-and-product-experiments)
+compares speculative repairs, controlled timing models, hardware
+multiply and optional pairing on separately identified cohorts.
 
 ## Sources
 
@@ -53,6 +56,12 @@ then changes indirect prediction and early fetch separately.
 | D7 BTB-D and BTB-F | [8d05b441018af9206e405675f831643fa9243faf](https://github.com/Ypologist/KryptoNyte/tree/8d05b441018af9206e405675f831643fa9243faf) | Pending [PR #74](https://github.com/Ypologist/KryptoNyte/pull/74), based on #73 |
 | D7 both and RAS | [82d8656fe41a6ea7a436fa23f0b051c203abd60e](https://github.com/Ypologist/KryptoNyte/tree/82d8656fe41a6ea7a436fa23f0b051c203abd60e) | Pending [PR #75](https://github.com/Ypologist/KryptoNyte/pull/75), based on #74 |
 | D7 ahead | [75cb9a87beab48ce8309e9cbb7d120c7a2235840](https://github.com/Ypologist/KryptoNyte/tree/75cb9a87beab48ce8309e9cbb7d120c7a2235840) | Pending [PR #76](https://github.com/Ypologist/KryptoNyte/pull/76), based on #75 |
+| D7 conditional checkpoint | [7bb062f6403e5c6144a85a06e1d3e473c0550820](https://github.com/Ypologist/KryptoNyte/tree/7bb062f6403e5c6144a85a06e1d3e473c0550820) | Pending [PR #77](https://github.com/Ypologist/KryptoNyte/pull/77), based on #76 |
+| D7 prefix masks | [a564edfeb4b39f8b5c92b2d8781180717d237805](https://github.com/Ypologist/KryptoNyte/tree/a564edfeb4b39f8b5c92b2d8781180717d237805) | Pending [PR #79](https://github.com/Ypologist/KryptoNyte/pull/79), based on #77 |
+| D7 shared Zmmul | [0e41e263f96332c09a7616fe18cadf9d76f53c4f](https://github.com/Ypologist/KryptoNyte/tree/0e41e263f96332c09a7616fe18cadf9d76f53c4f) | Pending [PR #78](https://github.com/Ypologist/KryptoNyte/pull/78), based on #68 |
+| D7 local products, A through C | [dad79a2cf40d6016fb231e53b50076b73aedca2d](https://github.com/Ypologist/KryptoNyte/tree/dad79a2cf40d6016fb231e53b50076b73aedca2d) | Pending [PR #80](https://github.com/Ypologist/KryptoNyte/pull/80), based on #78 |
+| D7 Flow | [deeb75f61ec8db505ceea753d5824cdb5fef6896](https://github.com/Ypologist/KryptoNyte/tree/deeb75f61ec8db505ceea753d5824cdb5fef6896) | Pending [PR #81](https://github.com/Ypologist/KryptoNyte/pull/81), based on #80 |
+| D7 Pair | [1676f2068d4efa0cde1cefa984ec77d9230ff1fb](https://github.com/Ypologist/KryptoNyte/tree/1676f2068d4efa0cde1cefa984ec77d9230ff1fb) | Pending [PR #82](https://github.com/Ypologist/KryptoNyte/pull/82), based on #81 |
 
 Use the #57 revision for the **original five designs**. The original two-slot
 release predates the common benchmark memory option. The pending commits
@@ -655,9 +664,118 @@ the collection. It derives [per-program times](chapter19/targets/programs.csv),
 [recovery accounts](chapter19/targets/accounts.csv) and the
 [printed rows](chapter19/targets.tex). Relative time and speedup use
 Sustained on the same build. The final cumulative comparison keeps
-`issue1` as its common reference. The new totals are 51 configurations,
+`issue1` as its common reference. Version 1.14.0 had 51 configurations,
 49 mapped designs and 931 cases with one historical timeout.
 
+
+## Replay the D7 accounting and product experiments
+
+Version 1.15.0 adds [the chapter section](04_19_4n_products.tex).
+The code revisions above are proposals. All times in the comparative
+tables multiply measured cycles by the unrounded ASAP7 TT register
+period of that particular circuit. Interface diagnostics include ports.
+The 666.667 ps engineering target is a comparison point.
+
+### Recovery controls and calibrated replay
+
+1. Start from [Ahead](#replay-the-d7-target-and-recovery-experiments).
+   Follow [Checkpoint](https://github.com/Ypologist/KryptoNyte/blob/7bb062f6403e5c6144a85a06e1d3e473c0550820/physical_design/asap7/CHECKPOINT.md)
+   and [Prefix](https://github.com/Ypologist/KryptoNyte/blob/a564edfeb4b39f8b5c92b2d8781180717d237805/physical_design/asap7/PREFIX.md).
+   Compare the [delayed-load trace](chapter19/repair/timeline.csv),
+   [86 executions](chapter19/repair/suite.csv), [timings](chapter19/repair/timing.csv)
+   and [path families](chapter19/repair/stages.csv). Each cycle,
+   retirement digest and reported event agrees across those two controls.
+   A correction can be superseded before its own retirement. The final
+   checks distinguish issued, canceled and surviving corrections.
+2. Return to the original four-wide D7, before any of those changes.
+   Generate the [ILP inputs](chapter19/ilp/README.md) and run the
+   [replay commands](chapter19/d7audit/README.md). The timing model
+   preserves the architectural dependence stream and models discarded
+   work using the image. Its [calibration list](chapter19/d7audit/calibration.csv)
+   compares 47 measured counters per input. A schedule with perfect
+   control or byte-address knowledge is a diagnostic assumption.
+3. Use [the slot accounts](chapter19/d7audit/conservation.csv) with the
+   documented precedence. The three separate ledgers each sum to
+   `4 * cycles`. [All 1,634 image/settings](chapter19/d7audit/model.csv)
+   and three cohort aggregates per setting retain integer counts.
+   [Programs](chapter19/d7audit/programs.csv) shows readiness and IPC.
+   [Interventions](chapter19/d7audit/attribution.csv), [interactions](chapter19/d7audit/overlap.csv)
+   and [time ranks](chapter19/d7audit/rank.csv) use the stock mapped period
+   only to translate changes in cycle count. The earlier finite-window
+   schedules in [bounds.csv](chapter19/d7audit/bounds.csv) use a different
+   latency and memory-order model. No replay-only setting appears in the
+   processor summary.
+4. [fir.py](chapter19/d7audit/fir.py) checks the archived 16-sample filter
+   and dot accumulations and the three longer RV32I schedules. Check all
+   [six intervals](chapter19/d7audit/fir.csv). The 356-byte RV32I and
+   316-byte Zmmul images are separate binary controls. There is no
+   verified rebuild of either, or matched FFT in this set.
+
+### Hardware multiply and compound issue
+
+Use the [input and build instructions](https://github.com/Ypologist/KryptoNyte/blob/1676f2068d4efa0cde1cefa984ec77d9230ff1fb/tests/sim/issue_study/d7mul/README.md)
+from an external directory with fresh space for the simulations.
+Keep separate source trees for every timed design. Start each gate
+at its KryptoNyte root, with `bash tests/sim/check_window.sh` followed
+by `d7mul`, `mul4`, `mulflow` or `muladd` as appropriate.
+The checker invokes sbt, emits SystemVerilog, lints, runs Verilator
+and compares 40 RV32I and four Zmmul cases with Spike both immediately
+and under variable waits. The four multiply ELFs cover low and signed,
+mixed and unsigned high products. The tested educational memory and
+trap interfaces do not constitute privileged or whole-ISA certification.
+
+| Change record | Evidence retained here |
+|---|---|
+| [Shared unit](https://github.com/Ypologist/KryptoNyte/blob/0e41e263f96332c09a7616fe18cadf9d76f53c4f/physical_design/asap7/D7MUL.md) | [RV32I and Zmmul runs](chapter19/products/shared.csv), [shared arithmetic](chapter19/products/one-micro.csv) |
+| [Local cuts A, B and C](https://github.com/Ypologist/KryptoNyte/blob/dad79a2cf40d6016fb231e53b50076b73aedca2d/physical_design/asap7/MUL4.md) | [Seven pilots per cut](chapter19/products/pilots.csv), [six diagnostics per cut](chapter19/products/micro.csv), [stage paths](chapter19/products/stages.csv), [C program traces](chapter19/products/local.csv) |
+| [Sustained exchange on C](https://github.com/Ypologist/KryptoNyte/blob/deeb75f61ec8db505ceea753d5824cdb5fef6896/physical_design/asap7/MULFLOW.md) | [Flow receipts](chapter19/products/flow/flow.csv), [104 event distributions](chapter19/products/flow/cadence.csv), [53 opportunity profiles](chapter19/products/flow/pairs.csv) |
+| [Internal MUL and ADD](https://github.com/Ypologist/KryptoNyte/blob/1676f2068d4efa0cde1cefa984ec77d9230ff1fb/physical_design/asap7/MULADD.md) | [Pair receipts](chapter19/products/flow/pair.csv), [compiled FIR events](chapter19/products/flow/filter.csv), [stage paths](chapter19/products/flow/stages.csv), [stream comparisons](chapter19/products/flow/time.csv) |
+
+The paired compiler set contains CoreMark 1.0, Dhrystone 2.1 and 19
+Embench-IoT 1.0 programs at each of `-O1` and `-O3` with Clang 21.1.8.
+Only the ISA changes within a build pair. For example, an O1 comparison
+uses `-march=rv32i` and `-march=rv32i_zmmul` with `-mabi=ilp32`,
+identical linker, linker script, libraries, harness, inputs, warm-up
+and correctness checks. Retain the original RV32I support archives.
+Product helpers in library code can remain. The two ISA builds have
+different instruction streams. Compare the same program validation
+and input, then match code and all ordered retirements across the
+hardware variants of each build. Replay PC, instruction, destination,
+register value, memory address, write mask and enabled bytes. The
+mailbox and dynamic count are checked against Spike. The two FIR
+programs per ISA additionally validate all 1,024 result stores and
+receive a full Spike PC, instruction and register-result comparison.
+
+Use [the cohort table](chapter19/products/cohorts.csv) and
+[210 individual measurements](chapter19/products/suite.csv) for the
+same-work comparison. IPC divides total instructions by total clocks.
+GM weights the 21 individual ratios equally. Normalize elapsed time
+within each build level. `reg_us` and `all_us` use the two separately
+reported periods. A program's periods are never averaged across
+designs. [The detailed initial comparison](chapter19/products/time.csv)
+includes the additional FIR intervals and archive. The
+[three-variant totals](chapter19/products/flow/totals.csv) separate
+eligible, granted and retired pairs. Counts of internal computations
+subtract each linked retirement once and preserve the ISA stream.
+A and B have only the pilot, rate and archive checks. Neither enters
+the 21-program comparison.
+
+To verify a new run against the supplement, keep the directories
+from the KryptoNyte instructions and run this from the book root.
+The local trial parent holds subdirectories 1, 2 and 3. The last
+two arguments identify the measured Flow and Pair trials.
+
+```sh
+python3 -B Latex/chapter19/products/verify.py "$OUT" "$trialroot" "$F" "$P"
+python3 -B Latex/chapter19/summary.py --check
+python3 -B -m unittest discover -s Latex/chapter19
+```
+
+At this revision there are 44 single-thread RV32I mappings, 13
+hardware-multiply mappings and two entries without matching runs.
+The 981 cumulative cases retain the original timeout. The 210 compiler
+comparisons, separate filter diagnostics and multithreaded batches
+have their own denominators.
 
 ## Replay SimulNyte
 
@@ -801,10 +919,10 @@ arithmetic. The [earlier all-path dataset](https://github.com/glossner/Structure
 remains available for comparison. The RTL, netlists, input hashes,
 cycle counts and validation outcomes did not change.
 
-Eight single-thread builds have stricter interface limits. Instruction inputs drive
+Eleven single-thread builds have stricter interface limits. Instruction inputs drive
 the worst setup paths on `fe` and `zfe`. Allocation event bit 2 is
-the limiting output on `pair32`, `quad32` and `quad64`. D7 and D7 index have a slightly
-slower pending-count output. SimulNyte 1 is limited at a retirement data pin. The printed
+the limiting output on `pair32`, `quad32` and `quad64`. D7, D7 index, local B and C, and Flow
+have a slower pending-count output. SimulNyte 1 is limited at a retirement data pin. The printed
 equals sign means the two periods coincide. A system using these ports
 must account for the interface paths, external memory and clock
 distribution before adopting a frequency.
@@ -812,11 +930,11 @@ distribution before adopting a frequency.
 ### Read the numbers
 
 * The RV32I reference is `issue1`, the one-slot version of the width
-  study. The 42 designs each retired 236,802,283 instructions across
+  study. The 44 designs each retired 236,802,283 instructions across
   the same 22 images. Each run starts from reset and stops at the
   first nonzero mailbox store. Each of the five scalar designs was
   replayed twice. The 15 previously reported scalar counts reproduced.
-  Scalar runs check image identity, result and retire count. The 37
+  Scalar runs check image identity, result and retire count. The 39
   later designs also agree on a retirement digest per image.
 * Use `mapped_r2r_period_ps = 1000 - r2r_slack_ps` and
   `mapped_r2r_MHz = 10^6 / mapped_r2r_period_ps`. The fields
@@ -830,7 +948,7 @@ distribution before adopting a frequency.
   instead yields `geomean_speedup`, a different statistic.
   `geomean_Minst_s` multiplies geometric mean IPC by that design's
   own MHz. It is a rate estimate and never enters the time calculation.
-* The seven Zmmul builds use only `dsp_bench.bin` with `zfe` as reference.
+* The 13 Zmmul rows in the archive comparison use `dsp_bench.bin` with `zfe` as reference.
   Each valid run retires 804 instructions and writes 1,809. Both existing
   Zmmul sbt tests default to the split multiplier. Their printed time
   estimates use assumed periods. Explicitly disabling the split in the
@@ -1147,9 +1265,9 @@ plus `retimed.json`, `staged.json` and the ten feedback trial JSONs.
 `MAPPED` contains the 31 matching ASAP7 report directories from
 `study.sh`, the verified `simul1` directory from the SMT experiment,
 `fusion` and `fusion2` from #71, `indexed` from #72, and `stream` and `sustained`
-from #73. Add the five target and recovery mappings from #74 to #76,
-42 in total. Keep the six checked SMT files, five call data
-files, five indexed-load data files, retirement and target evidence under
+from #73. Add the five target and recovery mappings from #74 to #76
+and the two from #77 and #79, 44 in total. Keep the six checked SMT files, five call data
+files, five indexed-load data files, retirement, target, repair, D7 audit and product evidence under
 `Latex/chapter19`.
 Set `ASAP7_LIB` to the verified TT Liberty file and `LEF`
 to `asap7sc7p5t_28_R_1x_220121a.lef`. Set `WORK` to a new empty scratch
@@ -1181,8 +1299,12 @@ The replay adapts the public Verilator Gshare driver in scratch. A
 fetch/execute model has no stall or flush pins, so the passive cache
 monitor sees every fetch. Cycle budget expiry returns 124 to distinguish
 the known failure from a crash. All runs check the binary SHA-256 before
-simulation. Map the seven hardware-multiply designs with the same scripts
-and constraints as the RV32I set.
+simulation. Map the seven scalar hardware-multiply designs with the same scripts
+and constraints as the RV32I set. Keep the product paths from the
+[D7 instructions](#hardware-multiply-and-compound-issue) in scope.
+Here set the absolute paths `SHARED_MAP` to the mapped d7mul folder,
+`LOCAL` to the three trial directories' parent, `FLOW` to the Flow
+trial directory and `PAIR` to the Pair trial directory.
 
 ```sh
 export ASAP7_LIB ASAP7_OUT="$WORK/zmap"
@@ -1202,6 +1324,12 @@ do
 done
 "$pd/map.sh" zmulfix RiscvPipelined "$fixed/zmmul_pipelined"
 "$pd/sta.sh" "$ASAP7_OUT/zmulfix"
+ln -s "$SHARED_MAP" "$ASAP7_OUT/d7mul"
+ln -s "$LOCAL/1/mapped/mul4" "$ASAP7_OUT/mul4a"
+ln -s "$LOCAL/2/mapped/mul4" "$ASAP7_OUT/mul4b"
+ln -s "$LOCAL/3/mapped/mul4" "$ASAP7_OUT/mul4"
+ln -s "$FLOW/mapped/mulflow" "$ASAP7_OUT/mulflow"
+ln -s "$PAIR/mapped/muladd" "$ASAP7_OUT/muladd"
 python3 -B "$here/collect.py" --code "$K" --study "$STUDY" \
   --scalars "$WORK/scalars" --mapped "$MAPPED" --zmap "$ASAP7_OUT" \
   --liberty "$ASAP7_LIB" --lef "$LEF" --out "$WORK/records.json"
@@ -1214,7 +1342,7 @@ against their simulated RTL fingerprints, and the 31 earlier RV32I mappings
 against the public revision manifest. It checks the wrapper against
 the SMT fingerprint and both call designs against their RTL and netlist
 hashes. All three must match the cycles of D7 for each suite image.
-The seven hardware-multiply netlists and their setup and hold reports
+The seven scalar hardware-multiply netlists and their setup and hold reports
 also reproduced on a second mapping.
 We separately replayed OpenSTA on the D7, F1 and F2 netlists. Both
 setup reports and the hold report matched byte for byte for each of

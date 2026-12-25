@@ -1,0 +1,500 @@
+% Measured controls and counterfactuals have different evidence boundaries.
+\begingroup\normalfont
+\input{chapter19/d7audit}
+\section{What limits a four-wide machine?}
+\label{sec:d7_account}
+\index{instruction-level parallelism!accounting for unused slots}
+\index{multiplication!throughput and dependence latency}
+
+\subsection{Execute past a correction while an older load waits}
+
+Suppose a branch discovers a wrong prediction and an older load
+has yet to return. Ahead can fetch and park the correct packet
+(Section~\ref{sec:d7_ahead}). Can the instructions in it execute?
+In \emph{Checkpoint}, dispatch saves the map of architectural to
+physical registers at the end of each row. A single eligible
+conditional correction at writeback stops new issue at the cut.
+Keep the circular prefix through the branch. Within its row, undo
+younger writers in reverse order. If two of them wrote the same
+register, restoring them in program order would leave the wrong name.
+
+Restore the return predictor and account for names still in use by
+older work, including releases in flight. The corrected path can now
+issue. The data port still serves the in-order head. An older fault
+or redirect can discard the entire repair. An older memory error
+on the very edge of correction takes priority. Multiple competing
+corrections can fall back to retirement recovery.
+
+\begin{center}\small
+\begin{tabular}{@{}rl@{}}
+\toprule
+Clock & Selected events in the delayed-load test \\
+\midrule
+17 & Conditional branch at \texttt{0x40} issues.\\
+22 & Load still waiting. Cut the suffix and suspend grants.\\
+23 & Fetch \texttt{0x30}. Nine speculative names survive.\\
+27 & Older load at \texttt{0x10} completes and retires.\\
+29 & The corrected path issues from \texttt{0x30}.\\
+38 & A second repair precedes retirement of the first branch.\\
+40 & The branch at \texttt{0x40} retires once, without another redirect.\\
+42 & The corrected \texttt{0x30} retires. Ahead takes until clock 53.\\
+\bottomrule
+\end{tabular}
+\end{center}
+These are PC offsets from \texttt{0x80000000} in the Spike-checked
+\texttt{speculation} test with six wait cycles. A repair need never
+retire. On the original suite, 173,566 of 12,272,669 repairs were
+subsequently canceled.
+
+\paragraph{Move the prefix calculation across writeback.}
+The first circuit compares ages and forms masks after selecting
+the branch. The head-to-PC path costs $63.69+1{,}046.18+20.10$
+ps including clock-to-Q and setup. \emph{Prefix} forms candidate
+masks before the register, then removes a concurrently popped row
+and vetoes invalid corrections. Both circuits agree on the recorded
+events and cycle counts of all 43 images. The new limiter runs from
+the restore register to the PC at $45.17+738.78+8.47$ ps.
+
+\clearpage
+\subsection{Count the unused opportunities three ways}
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Design & Cycles & IPC & Register ps & Cell $\mu$m$^2$ & Est.\ ms\\
+\midrule
+Ahead      & 438,030,354 & 0.541 & 660.47 & 22,433 & 289.304\\
+Checkpoint & 420,186,075 & 0.564 & 1,129.97 & 27,067 & 474.796\\
+Prefix     & 420,186,075 & 0.564 & 792.43 & 27,104 & 332.966\\
+\bottomrule
+\end{tabular}
+\end{center}
+For 236,802,283 instructions on the original 22 images, the two
+repairs would need a period below 688.51\,ps to beat Ahead.
+Neither wins on any individual image, including the 21 separate
+\texttt{-O3} builds. The area and time figures use the mapped
+ASAP7 TT method of Section~\ref{sec:cpu_cumulative}.
+
+\paragraph{Return to the original D7.}
+It spends $C=495{,}877{,}773$ clocks on the same 22 images.
+Each of supply, issue and retirement has $4C=1{,}983{,}511{,}092$
+opportunities. Match every retired instruction to a slot in each
+budget. The rest of each column explains where slots went at
+\emph{that} boundary. Adding across columns counts the same delay
+more than once.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lr@{\hspace{10pt}}lr@{\hspace{10pt}}lr@{}}
+\toprule
+Supply & \% & Issue & \% & Retirement & \%\\
+\midrule
+Retired &11.9& Retired &11.9& Retired &11.9\\
+ROB only &21.0& Extra grants &9.4& Recovery gap &39.5\\
+Names only &4.2& Cleanup &3.0& Stale row &12.8\\
+Both &1.9& Few pending &17.8& Nonmemory flight &13.5\\
+Cleanup &3.0& Too new &5.7& Memory flight &1.2\\
+Decode empty &27.9& Load RAW &4.5& Await snapshot &8.5\\
+Prediction cut &9.6& Other RAW &44.3& Memory cut &4.7\\
+Dropped in pipe &4.4& Bank conflict &3.3& Redirect cut &2.0\\
+Never committed &16.0& Other ports &0.0& Row end &5.8\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At issue, reserve cleanup first. Cap pending entries at four, then
+subtract the successive shortages after age, load readiness, other
+source readiness, bank and port checks. Count a mixed wait at the
+first failing test. Extra grants include wrong-path work and the
+unfinished tail. At retirement, assign unused slots to the first
+barrier, charging empty clocks following a redirect to recovery
+first. Fractions round independently. The supplement retains even
+the 352 no-head slots and 88 grant waits too small to show.
+
+Four or more eligible entries appear on 10.72\% of clocks and four
+grants on 2.39\%. Only 42.7\% of dispatched work retires. A full
+ROB can be the consequence of slow consumers. Its occupancy alone
+cannot predict the benefit of a larger window.
+
+\clearpage
+\subsection{Which restrictions matter together?}
+\label{sec:d7_interventions}
+
+Replay the correct-path instruction stream, following real register
+dependences through rename. The stock model also fetches speculative
+instructions from the actual image. It matches 47 integer counters
+per image on 43 executions and the event sequence in four focused
+DSP runs. We change one or more scheduling rules and recompute
+cycles. These alternative schedules have no measured clock or area.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Total instructions / total cycles}
+& \multicolumn{2}{c}{Images at $\geq 2$ IPC}\\
+Setting & Original 22 & O3, 21 & Of 22 & Of 21\\
+\midrule
+\DSevenModes
+\bottomrule
+\end{tabular}
+\end{center}
+
+U selects across banks. W doubles the window to 64 entries and
+doubles the spare names. C commits a ready prefix across rows.
+B and A shorten ordinary non-load reuse from four clocks to two
+and one respectively. P supplies perfect direction and target with
+the first-taken packet limit intact. F also fills packets across
+taken transfers. D adds direct dispatch and unlimited names to F.
+
+S lets loads share one port with head stores. A load waits until
+each older store has issued at least four clocks ago. Load use
+takes four clocks. L uses the recorded byte addresses to skip
+nonoverlapping stores. M permits parallel one-clock memory with
+overlapping stores still respected. No real processor can assume
+that an unknown address is independent.
+
+Read CALU as four changes, C, A, L and U. With perfect targets it
+reaches 1.787 IPC. Adding continuous supply across blocks raises
+this to 2.658. With stock execution the same supply change adds only
+0.027. FCBSUW still assumes perfect control, but uses two-clock
+non-load reuse and conservative store ordering. It reaches 3.015
+on \texttt{edn}, 2.106 on CoreMark and 1.680 on \texttt{crc32}
+in the original set. Even this combination misses two IPC on nine
+images. The ideal 32-entry schedule in Section~\ref{sec:d7_ilp}
+reaches 3.853 in aggregate under different latency assumptions.
+
+\clearpage
+
+\subsection{Choose a new design from the evidence}
+\label{sec:d7_rank}
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Original image & Ready & Grant & D7 & P & A & M & Joint\\
+\midrule
+\DSevenPrograms
+\bottomrule
+\end{tabular}
+\end{center}
+
+Ready and Grant are percentages of D7 clocks with at least four
+eligible entries and with four grants, respectively. The remaining
+columns give IPC. D7 uses measured cycles. Joint is the FCBSUW
+schedule. See \texttt{chapter19/d7audit/programs.csv} for both builds.
+
+\paragraph{Rank by time saved on the actual mix.}
+With D7's period held fixed as a ruler, P saves an estimated
+163.65\,ms over the original suite, A 57.99\,ms and M 37.62\,ms.
+C alone saves 14.42\,ms, U 4.20\,ms and W 0.60\,ms.
+CoreMark favors M by a small margin over P. The long-running
+\texttt{edn} favors P. The feedback in \texttt{crc32} favors A.
+Adding the separate savings would count some cycles twice.
+
+\paragraph{What should a replacement have to demonstrate?}
+First hold the window at 32. Supply compacted packets across
+branches with recoverable state, forward results earlier and let
+a load use the data port before retirement when all older stores
+are known safe. Preserve store order and precise faults. Establish
+the timing cost of each change before increasing the window. At
+two IPC the original suite would take about 118.4 million clocks.
+To halve D7's elapsed time at that IPC, the replacement must also
+keep its period below about 1,375\,ps. This is a design budget.
+The replay supplies neither that clock nor a working predictor.
+
+\clearpage
+
+\subsection{A filter that speeds up as IPC falls}
+\label{sec:fir_d7}
+
+\paragraph{Start with the small archive.}
+The 16-sample RV32I image on D7 retires 6,511 instructions in 9,104
+clocks and stores 1,809. In the 13 valid FIR outputs, 5,434 of
+5,889 instructions lie inside the software multiply routine.
+The FIR interval takes 7,400 clocks, including one edge shared
+with adjacent work. The dot loop accumulates four groups of four
+products in 412 instructions and 1,314 clocks. The separate archived
+Zmmul image has 804 retirements. Both binaries have known hashes.
+Without a verified source match, attributing every difference
+between them to a single compiler switch would be unsafe.
+
+\paragraph{Separate arithmetic from data movement.}
+Repeat $3,8,13,\ldots,53$ to obtain 1,027 samples. Form 1,024 outputs
+\[
+    y_i=2x_{i+3}-x_{i+2}+3x_{i+1}-2x_i .
+\]
+In a straight-line RV32I diagnostic, use adds and subtracts for these
+fixed coefficients and compute eight outputs at a time. With register
+inputs, 7,168 instructions take 3,584 clocks. Loading the inputs
+gives 8,704 in 6,912 clocks. Storing each output as well gives
+9,856 in 8,832. IPC falls from 2.000 to 1.259 to 1.116. These are
+three schedules of the same calculation with different data traffic.
+
+\paragraph{Hold the source fixed.}
+Now read the coefficients at run time in a C loop computing eight
+consecutive outputs per iteration. Build with Clang 21.1.8 at
+\texttt{-O1} for RV32I and RV32I with Zmmul. Measure from just after
+the call retires through the return. Check all 1,024 stored results.
+
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Implementation & Instructions & Cycles & IPC & Period (ps) & Time ($\mu$s)\\
+\midrule
+D7, software & 450,738 & 483,248 & 0.933 & 656.5394 & 317.271\\
+D7, shared & 9,999 & 25,515 & 0.392 & 1,497.0916 & 38.198\\
+D7, local C & 9,999 & 24,874 & 0.402 & 658.3029 & 16.375\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The first change replaces 428,032 instructions in the software helper,
+including 139,264 conditional branches, with 4,096 hardware products.
+Other generated code changes too. IPC falls from 0.933 to 0.392.
+Even with a longer clock period, estimated time falls from 317.3 to
+38.2\,$\mu$s. The unit of useful work is an output sample.
+With initialization and validation included, the corresponding times
+are 342.490 and 95.705\,$\mu$s. Keep both intervals separate.
+
+The local C row uses a \emph{four-stage} pipeline in each bank.
+Using the same Zmmul image isolates the hardware comparison.
+Its small cycle saving accounts for very little of the change from
+38.198 to 16.375\,$\mu$s. The mapped clock is the larger factor.
+All clock estimates in this section use the matched ASAP7 TT
+register-to-register boundary defined in the cumulative comparison.
+
+\clearpage
+\subsection{Balance the product path}
+\label{sec:d7_product}
+\index{pipeline balancing!product pipeline}
+
+The shared design plugs the public two-stage Booth multiplier into
+D7. One rotating grant among the banks selects operands for a
+single product. The selected operands to registered carry-save sum
+path takes 1,497.09\,ps. Replicating this path without changing its
+logic would still leave its delay to pay on every clock.
+
+In the local design each of four banks gets a pipeline. Start with
+32 unsigned partial products. For signed high halves, subtract the
+other operand from the high word for each negative signed input.
+A cross term at bit 64 drops out. Two complemented correction rows
+and their correction constant give 35 rows altogether. Compress
+groups of three into two without propagating a carry across a word.
+The low word implements \texttt{mul}. Operand signedness distinguishes
+\texttt{mulh}, \texttt{mulhsu} and \texttt{mulhu}. Division stays
+in software.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Cut & M1 & M2 & M3 & M4 & Core & Cell $\mu$m$^2$\\
+\midrule
+A, full add &366&274&262&900&900&23,855\\
+B, byte selects &366&274&262&649&658&23,940\\
+C, early sums &433&336&407&392&658&23,668\\
+\bottomrule
+\end{tabular}
+\end{center}
+All five delays are in ps with clock-to-Q and setup. M4 selects
+the path from product registers to the result. Core allows every
+register path. A puts two, three and three levels of compression
+in M1 through M3. A long final carry chain limits M4.
+B forms two sums per byte for the two possible carry inputs.
+C redistributes compression to three, four and one levels.
+It registers both byte sums and the propagation bits in M3.
+M4 now selects using group carries. This saves 964 registers
+relative to B. An ordinary ALU path to the result takes 500\,ps.
+
+The bottleneck has moved to operand bypass. Its 16 levels take
+$45.17+592.56+20.57=658.30$\,ps including the register costs.
+That implies 1.519\,GHz internally. A pending-count output limits
+the interface estimate to 1.470\,GHz. These are two estimates for
+one mapped circuit.
+
+\paragraph{Reserve the writeback port.}
+A two-stage ALU operation granted two clocks after a four-stage
+product would arrive at the same bank's single port on the same
+edge. The scheduler restricts that grant to another product.
+Retain a skipped instruction for a later grant. Each product carries
+its own valid bit, tag and ROB position. Recovery kills validity
+even if data remain inside an arithmetic register.
+
+\clearpage
+\subsection{Can the machine consume four results per clock?}
+
+Drive the four units directly. All 1,024 consecutive groups of four
+produce the expected low or signed and unsigned high halves.
+Now follow a single dependent instruction in the complete machine.
+
+\begin{center}\small
+\begin{tabular}{@{}rl@{}}
+\toprule
+Edge & Event after winning an issue slot at 0\\
+\midrule
+1 & Capture operands and tags.\\
+2 & Capture M1. Protect the future writeback port.\\
+3 & Capture M2. Announce future availability.\\
+4 & Capture M3. Sample eligible consumers.\\
+5 & Capture M4 in writeback. Grant a dependent operation.\\
+6 & Bypass the result into the consumer as the register file updates.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A chain of 4,096 multiplies has 4,095 grant intervals, all five
+clocks. The shared unit takes four. A different program rotates
+16 destinations with independent operands. Its grant and retirement
+histograms count every clock from the first to the last event of
+the stated kind on the kernel PCs.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Event & Zero & One & Two & Three & Four & Rate\\
+\midrule
+Shared grants &0&4,096&0&0&0&1.000\\
+C grants &1,022&0&0&0&1,024&2.002\\
+C retirements &1,023&0&0&0&1,024&2.001\\
+Flow grants &254&0&0&0&1,024&3.205\\
+Flow retirements &254&0&0&0&1,024&3.205\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+C grants four products for as many as six consecutive clocks,
+yet never retires four on consecutive edges. Apply the sustained
+exchange of Section~\ref{sec:d7_retirement} to C. Call it \emph{Flow}.
+It uses 80 physical names in place of 64. A complete ordinary head
+guarantees a pop, allowing its successor to be sampled and the vacated
+row to be replaced. A waiting memory access cannot make that promise.
+On a partial replay, suppress only accepted positions of the same row.
+
+Observe the first eight product rows. Grants occur on 11--18 and
+retirements on 19--26. The first replacement can enter on 19, issue
+on 21 and retire on 29. Clocks 27 and 28 have no retirements. Eight
+rows of four circulate every ten clocks. The measured 4,096 products
+span 1,278 retirement clocks, omitting the final two empty clocks.
+The full program retires 4,103 instructions in 1,301 clocks.
+
+\clearpage
+\subsection{Separate the filter's dependencies from its bandwidth}
+\label{sec:d7_taps}
+
+Preload the periodic samples and four coefficients into registers.
+One schedule reduces each output in a chain. Another interleaves four
+independent outputs. Each retires 4,096 multiplies and 3,072 adds.
+Check all 1,024 outputs. The interval includes the first and last
+kernel retirement clocks. The compiled filter includes loads and
+stores and uses the call-to-return definition from Section~\ref{sec:fir_d7}.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Kernel & C clocks & Flow clocks & C IPC & Flow IPC\\
+\midrule
+Sliding window &5,380&4,388&1.33234&1.63355\\
+Interleaved outputs &3,583&3,071&2.00056&2.33409\\
+Compiled \texttt{-O1} &24,874&24,619&0.40199&0.40615\\
+Compiled \texttt{-O3} &24,618&24,364&0.40097&0.40515\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Follow one interleaved group on Flow.}
+Each row below holds four instructions. $P_k$ multiplies four
+samples by coefficient $k$. $A_j$ adds the four corresponding
+products into the running sums.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Program order &$P_0$&$P_1$&$A_1$&$P_2$&$A_2$&$P_3$&$A_3$\\
+\midrule
+Grant clock &13&14&19&15&23&16&27\\
+Retire clock &21&22&25&26&29&30&33\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The first addition waits five clocks after $P_1$. The remaining
+additions depend on the preceding sums and issue four clocks apart.
+The scheduler reaches into later iterations, but the window holds
+only eight rows. Every nonempty retirement clock is four wide.
+There are 1,792 such clocks and 1,279 empty ones.
+
+\paragraph{Put memory back into the loop.}
+Flow's compiled O1 kernel retires 1,412 loads and 1,024 stores.
+All 2,436 transfers are acknowledged without external waits. Only
+two redirects occur. On 17,533 clocks all eight rows are occupied,
+work is pending and nothing issues. Requests depend on the ordered
+head, so a zero-wait memory still leaves consumers waiting.
+The grant bins from zero to four are 18,322, 4,110, 1,284, 261 and
+642, including speculative and overlapping work. The retirement
+bins are 17,055, 5,897, 899, 768 and zero. Saving 255 cycles costs
+more than it saves when the issue path grows to 676.15\,ps.
+Estimated kernel time rises to 16.646\,$\mu$s.
+
+\clearpage
+\subsection{Can a multiply and an add issue as one computation?}
+\label{sec:d7_pair}
+\index{instruction fusion!multiply and add}
+
+There is no pair recognition in the preceding product designs.
+Profile the last writer of each source register on the retirement
+stream. Count each register ADD once, using the nearer producer
+if both inputs are products. Require a low MUL at the immediately
+preceding PC, two nonzero destinations and exactly one use of its
+result by the ADD. The 21 O1 images have 468,401 opportunities at
+30 executed sites. The O3 images have 524,384 at 95. Even complete
+coverage could combine only 0.328\% and 0.378\% of instructions
+into preceding operations.
+
+\paragraph{Preserve the intermediate result.}
+Pair is an optional internal implementation of ordinary instructions.
+For example, let \texttt{x1} hold $-2$, \texttt{x2} hold 7 and
+\texttt{x3} hold 17.
+\begin{center}
+\begin{tabular}{ll}
+\texttt{mul x5,x1,x2} & retire $-14$ to \texttt{x5}\\
+\texttt{add x5,x5,x3} & retire 3 to \texttt{x5}
+\end{tabular}
+\end{center}
+Two valid writers must be in one row. The MUL must win normally,
+the other addend must be ready and the next bank must be idle.
+Otherwise issue separately. A second carry-save computation in M3
+includes the delayed addend. M4 returns both low words modulo $2^{32}$.
+Both PCs, physical destinations, writeback ports and retirement slots
+remain distinct. An older load fault cancels both and prevents their
+dependent store. A speculative grant can therefore disappear before
+retirement. Count internal computations as instructions retired
+minus linked ADDs retired. The ISA count stays fixed.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Kernel & Eligible & Linked & Cycles saved & Flow $\mu$s & Pair $\mu$s\\
+\midrule
+Dependent chain &2,048&2,047&8,187&12.459&7.966\\
+Interleaved outputs &0&0&0&2.076&2.389\\
+Compiled O1 &768&130&8&16.646&19.145\\
+Compiled O3 &512&3&12&16.474&18.944\\
+\bottomrule
+\end{tabular}
+\end{center}
+In both hand schedules the sums are too far from their producers.
+The chain can reuse a linked result after five clocks instead of
+five plus four. The compiled loop rarely has a ready third input
+and an idle partner at the right time. The path from pending
+state to a reservation register takes $50.59+706.71+20.63\simeq777.92$
+ps to rounding. Pair would need to save over 13\% of Flow's clocks
+to break even.
+
+\paragraph{Exercise.}
+Use the five Flow retirement bins to recover the O1 instruction
+count. Would eliminating all width-three clocks alone, even at no
+cost for moving those instructions, pay for Pair's longer period?
+Compare your answer with the eight clocks actually saved.
+\endgroup
+\clearpage

@@ -91,7 +91,7 @@ def main():
                                     result=int(r["result"]), trace=r["trace"]) for r in solo}
             require({k: r["cycles"] for k, r in runs.items()} == records["drain"]["cycles"],
                     "Solo SimulNyte timing differs from D7")
-        elif source in ("fusion", "indexed", "retirement", "targets"):
+        elif source in ("fusion", "indexed", "retirement", "targets", "repair"):
             folder = "calls" if source == "fusion" else source
             def experiment_rows(table):
                 data = (HERE / folder / (table + ".csv")).read_text().splitlines()
@@ -100,18 +100,30 @@ def main():
             require(len(physical) == 1 and physical[0]["rtl_sha256"] == digest and
                     physical[0]["netlist_sha256"] == netlist, f"Different hardware for {key}")
             measured = experiment_rows("suite")
-            if source in ("retirement", "targets"):
+            if source in ("retirement", "targets", "repair"):
                 measured = [r for r in measured if r["build"] == "o1"]
                 require(all(r["name"] in manifest and r["image_sha256"] == manifest[r["name"]]["sha256"]
                             for r in measured), f"Retirement image mismatch for {key}")
             require(len(measured) == len(manifest), f"Expected one run per image for {key}")
             runs = {r["name"]: dict(cycles=int(r["cycles"]), retired=int(r["retired"]),
                                     result=int(r["result"]), trace=r["trace"]) for r in measured}
+        elif source == "products":
+            def product(table):
+                return csv.DictReader((HERE / "products" / (table + ".csv")).read_text().splitlines())
+            sample, = [r for r in product("archive") if r["core"] == key]
+            proof, = [r for r in product("timing") if r["design"] == sample["design"]]
+            require(proof["rtl_manifest_sha256"] == digest and proof["netlist_sha256"] == netlist,
+                    f"Different product hardware for {key}")
+            require(sample["sha256"] == DSP["sha256"] and sample["name"] == "dsp"
+                    and sample["trace_sha256"] == next(product("archive"))["trace_sha256"],
+                    f"Different archive or product stream for {key}")
+            runs = {"dsp_bench": dict(cycles=int(sample["cycles"]), retired=int(sample["retired"]),
+                                      result=int(sample["expected"]))}
         elif source == "window":
             runs = load(args.study / (key + ".json"))
         else:
             raise ValueError(f"Unknown source {source}")
-        if suite == "rv32i" and source not in ("smt", "fusion", "indexed", "retirement", "targets"):
+        if suite == "rv32i" and source not in ("smt", "fusion", "indexed", "retirement", "targets", "repair"):
             require(f"{digest}  {key}" in expected, f"Unrecognized mapped RTL for {key}")
         if key == "balanced":
             require(runs == load(args.study / "combined.json"), "Recovery counters changed")
@@ -128,7 +140,7 @@ def main():
                 continue
             require(r["retired"] == ref["retired"] and r["result"] == ref["expected"] and
                     0 < r["cycles"] <= ref["limit"], f"Failed validation {key}/{name}")
-            if source != "scalar":
+            if source not in ("scalar", "products"):
                 require(r["trace"] == ref["trace"], f"Different retirement trace {key}/{name}")
             samples[name] = r["cycles"]
         status = "timeout" if key == "zmul" else "completed"

@@ -11,6 +11,8 @@ import call_tables
 import indexed_tables
 import retirement_tables
 import target_tables
+import audit_tables
+import product_tables
 import smt_tables
 from statistics import geometric_mean
 
@@ -183,6 +185,9 @@ TRIALS = (
     ("sustained", "stack"),
     ("stack", "ahead"),
     ("sustained", "ahead"),
+    ("ahead", "checkpoint"),
+    ("checkpoint", "prefix"),
+    ("ahead", "prefix"),
 )
 
 
@@ -194,7 +199,7 @@ def paired_rows(records):
         require(before["status"] == after["status"] == "completed" and
                 b.keys() == a.keys() == records["suites"]["rv32i"]["images"].keys(),
                 f"Unmatched runs for {base}/{variant}")
-        if (variant in ("retimed", "staged", "simul1", "fusion", "fusion2") or
+        if (base == "checkpoint" or variant in ("retimed", "staged", "simul1", "fusion", "fusion2") or
                 (base, variant) == ("btb", "btbif") or base in ("drain4", "drain5", "drain6")):
             require(a == b, f"Retiming changed cycle counts for {variant}")
         # Equal instruction counts for each pair cancel in this IPC ratio.
@@ -294,6 +299,8 @@ def main():
                "unmeasured.tex": panel(totals, "")}
     outputs.update(retirement_tables.render(records, retirement_tables.read()))
     outputs.update(target_tables.render(records, target_tables.read()))
+    outputs.update(audit_tables.render(records, audit_tables.read()))
+    outputs.update(product_tables.render(records, product_tables.read()))
     for name, text in outputs.items():
         path = HERE / name
         if args.check:
