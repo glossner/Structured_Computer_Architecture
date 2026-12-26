@@ -98,8 +98,8 @@ Splice64 keeps Spark64's recovery. Weave64 combines the two changes.
 The snapshot may sample three entries of the following row only when
 the head can leave without a late decision. A pending access, trap or
 second control instruction ends the extra prefix. A completed private
-load can cross. Two complete rows can leave, but the total is still
-at most four instructions. Each old physical name is returned once.
+load can cross. The release circuit tests whether both rows are consumed. At most
+four instructions retire and each old name is returned once.
 
 In the directed test an ordered load is held for 45 requests. The jump
 at word 4 targets word 12. The test requires both on one retirement
@@ -255,7 +255,7 @@ Setting & MUL & Taps & Slide & O1 & O3 & O1 & O3\\
 
 The first three columns time 4,096 independent multiplies and
 7,168 instructions in each assembly filter. All preserve four
-consecutive product grants per clock in the steady region and a
+product grants per clock on the independent stream and a
 five-clock dependent product recurrence. The C calls use 9,999
 and 9,871 instructions. Both check all 1,024 stored results.
 
@@ -433,7 +433,7 @@ Setting & Active clocks & Per active & ROB stall & Gap 2 & Gap $\geq8$\\
 Active clocks have at least one retirement. Per active divides
 retirements by that count. ROB stall counts clocks when the reorder
 buffer prevents advance. The last two columns count load-use
-edges, as in Section~\ref{sec:rejoin_chain}. A single clock may
+edges from the preceding experiment. A single clock may
 contribute to several columns. The two latency columns are
 examples from a distribution.
 
@@ -550,12 +550,11 @@ model's remaining margin.
 \label{sec:rejoin_choice}
 \index{DeepNyte!Pivot64}
 
-Choose Pivot64 for this pair of workloads. Shelter64 and Pivot64
+Choose Pivot64 for CoreMark and the compiled filters. Shelter64 and Pivot64
 have identical timer, per-PC, issue and crossing records on both
 inputs. We also checked their identical filter outputs and product
-schedules. Moving the demand test is the step that converts a
-cycle gain into the best measured cycle and mapped-period
-combination here.
+schedules. Moving the demand test preserves the cycle gain and
+reduces the period enough to give the shortest estimated GU time.
 
 \begin{center}\small
 \begin{tabular}{@{}lrrr@{}}
