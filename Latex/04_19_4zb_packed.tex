@@ -1,0 +1,762 @@
+% Chapter 19 experiment record v1.31.0
+\input{chapter19/packed64/panels}
+\begingroup\normalfont\raggedbottom
+\clearpage
+\section{When does a four-wide processor retire four instructions?}
+\label{sec:packed_gu}
+\index{DeepNyte!instruction credits}
+\index{reorder buffer!packing}
+\index{load!speculative wakeup}
+
+Suppose a taken branch is the first instruction in a four-word
+fetch. Its target is a useful instruction, but the three words
+after the branch are on the wrong path. A row-based reorder
+buffer (ROB) can spend four positions on that single branch.
+Lending a few retirement lanes to the next row helps only when
+the next row satisfies the lending rules. What happens if the
+unit of admission and retirement is one instruction?
+
+\RVWorked{Pivot64 takes 20,600,437 clocks for 27,853,338
+instructions. Of these clocks, 6,235,888 retire nothing.
+Could filling only those empty clocks reach 2.4 IPC?}
+{Even deleting every empty clock leaves 14,364,549 clocks.
+The quotient is 1.939 IPC. The budget is 11,605,557 clocks,
+so at least 2,758,992 of the active clocks would also have
+to disappear. This calculation holds the active groups fixed.}
+
+\subsection*{Spend one credit for one instruction}
+
+Ribbon64 replaces the row boundary with a circular sequence
+number. Consider the following example with the head of the
+allocation queue near the end of a 64-slot ring. Arrows denote
+predicted transfers. The addresses and slot numbers illustrate
+the rule.
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Beat & Predicted path entering the FIFO & Queue action\\
+\midrule
+1 & $A\to B$ & Enqueue $A$\\
+2 & $B,C\to D$ & Enqueue $B,C$\\
+3 & $D,E,F,G$ & Enqueue $D,E,F,G$\\
+\midrule
+Dispatch example & $A,B,C,D$ ready in the FIFO &
+Allocate $62,63,0,1$\\
+Retirement example & $A,B,C$ done, $D$ pending &
+Return three credits, head at 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A 16-word FIFO decouples fetch from dispatch. Fetch sees four
+consecutive words and follows at most the first predicted taken
+transfer on each clock. Once the FIFO has filled, four instructions
+can leave it together even if they came from several fetches.
+A steady stream of one-word taken blocks still supplies only one
+instruction per clock. A larger queue cannot change that rate.
+
+The hardware tracks a head, a tail and a count. Equal pointers can
+mean either full or empty. Subtraction modulo the capacity orders
+live slots relative to the head. The oldest four consecutive slots
+are retirement candidates. The first incomplete instruction, trap
+or unavailable binding access limits the committed prefix.
+
+\RVWorked{With $A,B,C,D$ in slots $62,63,0,1$, suppose $C$
+resolves a wrong prediction. Is slot 1 older than slot 63?}
+{Subtract 62 modulo 64. Slot 1 has age 3 and slot 63 has age 1.
+Keep $A,B,C$ and remove $D$ and every later instruction.
+The rewound tail points to slot 1, even if no older instruction retired.}
+
+\clearpage
+\subsection*{Restore the right register names}
+
+The four-wide rename circuit walks each admitted group in program
+order. A later source in the group sees the earlier definition.
+Each control instruction saves the map \emph{after} its own
+destination, the return stack and its store-ticket boundary.
+A link register therefore survives a correction of its own jump.
+If several branches resolve incorrectly together, the oldest
+surviving one selects the target. The machine discards the younger
+suffix, rewinds the tail and restores the selected checkpoint.
+It cancels outstanding products and private reads at each pipeline
+boundary before a reused slot can inherit their data.
+
+Each admitted instruction reserves a physical name. A writer
+returns its previous name at commit. A nonwriter returns its own
+reservation. A banked recycler holds another 16 names between
+retirement and allocation. A 64-slot machine needs $32+64+16=112$
+physical registers under this rule. With 128 slots it needs 176.
+This makes register space and ROB credits advance together. The
+eight store tickets are a separate resource. A store can still
+stop dispatch when the ROB has free space.
+
+\paragraph{Precision at the store port.}
+Only a ready prefix can expose an ordered request. Its address,
+mask and data remain stable under backpressure. A store can still
+report an access error on acceptance. Marking it committed earlier
+would make that trap imprecise. No measured configuration here
+posts writes. Step64 allows younger ready register instructions
+on the \emph{same} edge as a successfully acknowledged store.
+A second binding request must wait. If the store instead reports
+an error, only older instructions retire.
+
+The separate speculative store queue can collect address and data
+on different grants. For a private read, every older store address
+must be known and the youngest overlapping store must supply all
+the requested bytes. A younger partial overlap vetoes an older full
+word. A denied read, an uncertain alias or an access outside the
+permitted scratchpad takes the ordered path. No failed speculative
+probe raises an architectural exception by itself.
+
+\RVWorked{An older word store covers a load. A younger, still
+older-than-the-load byte store changes just byte 2. May the load
+use the whole word from the first store?}
+{No. That would return a stale byte. This design waits for ordered
+access. A byte-merging design would have to prove the youngest
+producer of every byte separately.}
+
+This policy depends on the memory contract. Nanhu documents
+per-instruction ROB commit, a 64-entry store queue and a committed
+buffer holding up to 16 cache lines.\footnote{XiangShan design
+documentation for the ROB at \url{https://docs.xiangshan.cc/projects/design/zh-cn/nanhu/backend/rob/},
+store queue at \url{https://docs.xiangshan.cc/projects/design/zh-cn/nanhu/memory/lsq/store_queue/} and
+committed store buffer at \url{https://docs.xiangshan.cc/projects/design/zh-cn/nanhu/memory/lsq/committed_store_buffer/}.}
+Copying a buffer depth does not supply a cache's acceptance and
+fault guarantees.
+
+\clearpage
+\subsection*{What moves when a load wakes its consumer?}
+
+Ribbon64 selects one ready instruction from each of four banks.
+A third or fourth selected load misses the two available read
+opportunities and must return through the ordered port.
+Weft64 leaves excess loads eligible in the scheduler. Both retain
+a five-clock dependent-load interval. Dash64 starts selection
+from a locally validated response. Step64 changes only the store
+retirement rule. Pool64 lets all four lanes choose from the same
+ready set, taking up to four oldest candidates and holding any
+load beyond the first two. A withheld load does not trigger a
+second selection pass. Pool128 doubles instruction capacity,
+with the linked physical-name change above.
+
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Edge & Dash64, successful private read\\
+\midrule
+$g$ & Select the load\\
+$g+1$ & Read operands and compute the effective address\\
+$g+2$ & Check stores and response, grant a dependent consumer\\
+$g+3$ & Use the value in the consumer's execute stage\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Weft64 and Dash64 execute the same RV32I with Zmmul image.
+The timer covers 100 iterations, starting after the return from
+\texttt{start\_time} and including the call to \texttt{stop\_time}.
+We compare all architectural records with Spike and both sets of
+five CRCs with native execution. The two final CRCs are
+\texttt{988c} and \texttt{844d}. These runs are too short
+for official scores. A clock touching the timer boundary counts
+once. Only instructions within the interval enter the IPC numerator.
+
+\RVWorked{Weft64 needs 18,658,186 clocks at 2,950.5881 ps.
+Dash64 needs 14,120,635 clocks at 4,879.1050 ps. Which would
+you choose for elapsed time under the mapped estimate?}
+{Weft64. Multiplying clocks by ps and dividing by $10^9$ gives
+55.053 ms versus 68.896 ms. The 1.321-fold improvement in
+clocks cannot pay for a 1.654-fold increase in period. The
+earlier Pivot64 remains faster than either at 21.821 ms.}
+
+The longest Weft64 register path starts at the head pointer and
+ends in the register-ready vector. In Dash64 an execute source
+tag reaches the same kind of endpoint through correction, read
+permission and priority selection. A shorter grant interval can
+place more logic between a launch flop and its capture flop.
+Line64 registers the recovery decision and physical writes, with
+bypass for the written data, and allows three clocks between
+dependent loads. It still steers the target on resolution. On
+the next edge it can accept the corrected packet while discarding
+the rejected queue. An unfinished resolving branch cannot have
+retired on the earlier edge.
+
+\clearpage
+\subsection*{What exactly did the scheduler promise?}
+
+An address, a validated word and an available issue lane are three
+different facts. A scheduler can predict the second while computing
+the first. The design must say which state is provisional and how
+to undo it.
+
+\paragraph{Before granting.}
+Silk64 starts a bank's priority search using the two registered
+load tags. A rejected response masks a dependent selection before
+the bank consumes the grant or announces a new result. An earlier
+trial, Loom64, vetoed \emph{every} selection on a failed read.
+Its 962-instruction isolated tests matched Spike at all three
+wait settings, but the combined test broke the independent
+ALU recurrence. A program can be correct and still violate a throughput
+invariant.
+
+\RVWorked{The cumulative probe issues an independent add at
+\texttt{800001a8} on clock 103. With delayed reads, its successor
+issues on 106. Did the integer ALU acquire a three-cycle latency?}
+{No. The measured separation is three clocks. The rejected
+read policy left clocks 104 and 105 without grants. Across the
+128-add chain it broke the one-clock interval 12 times with six
+clocks of memory wait and 14 times with nineteen. This is why we
+test a dependency chain while unrelated traffic is in flight.}
+
+\paragraph{After granting.}
+Flight64 instead predicts availability while computing the
+producer's effective address. A consumer granted on the next
+clock gets a validated word directly in execute. An unconfirmed
+load cannot permanently wake a consumer. A failed read used by
+that group cancels the execute beat, blocks its descendants,
+restores pending instructions and partial store collection,
+and revokes tentative destination readiness. A simultaneous
+older cut still removes the younger suffix. A successful binding
+read or a precise exception resolves the original instruction.
+
+\begin{center}\small
+\begin{tabular}{@{}rlp{0.56\linewidth}@{}}
+\toprule
+Clock & PC suffix & Flight64, dependent loads, zero added waits\\
+\midrule
+91 & \texttt{2e0} & Grant the first pointer load.\\
+92 & \texttt{2e4} & Grant its consumer provisionally.\\
+93 & & Older stores prevent validation. Cancel previous lanes
+0, 1 and 2 (mask 7).\\
+94 & \texttt{2d0,2d4} & Reissue the two older instructions.\\
+97 & \texttt{2e0} & Retire the ordered load with \texttt{80002204}.\\
+98 & \texttt{2e4} & Grant the consumer again.\\
+99 & \texttt{2e8} & Grant its successor.\\
+101 & \texttt{2e4} & Retire once with \texttt{80002208}.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Should we count clock 92 or 98 for the first
+successful dependence interval?}
+{Count both attempts for issue utilization and only 98 for
+the successful grant. Its distance from 91 is seven clocks.
+The other 126 adjacent intervals each take one clock. The span
+is $1+7+126=134$ clocks for 128 dependent loads. Counting
+only successful attempts without checking the actual veto mask
+could conceal a duplicate grant.}
+
+\clearpage
+\subsection*{Which losses can overlap?}
+
+For a timer interval of $C$ clocks, let $R$ be the sum of the
+number of ready candidates per clock capped at four, $G$ the
+actual grant count, and $N$ the number of retired instructions.
+Then
+\[
+  4C-N=(4C-R)+(R-G)+(G-N).
+\]
+The first term includes missing supply and true dependences.
+The second measures lost selection opportunities including
+port limits and corrections. The last is a \emph{net} difference.
+It includes wrong paths, split stores, provisional work that was
+replayed and instructions crossing the timer boundaries. It is
+not a misprediction count. In contrast, an empty retirement edge
+may coincide with any of these events.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+& Mean & Full & \multicolumn{3}{c}{Million issue slots} &
+Empty & Binding\\
+Setting & live & \% & $4C-R$ & $R-G$ & $G-N$ &
+M clocks & M beats\\
+\midrule
+\PackedSlots
+\bottomrule
+\end{tabular}
+\end{center}
+
+Full means all instruction credits consumed. Binding counts the
+single ordered port, including the two boundary edges. Compare
+the three central columns horizontally. Do not add the other
+columns to them.
+
+\RVWorked{For Dash64, $R=35{,}329{,}969$,
+$G=30{,}235{,}343$ and $C=14{,}120{,}635$. If we filled all
+2,252,068 empty retirement clocks, could the existing nonempty
+groups deliver 2.4 IPC?}
+{The three losses are 21,152,571, 5,094,626 and 2,382,005
+slots. They sum to 28,629,202. Removing the empty clocks leaves
+11,868,567 active clocks, or 2.347 IPC. This is still 263,010
+clocks above the budget. More useful instructions must retire
+together.}
+
+\clearpage
+\subsection*{Why the queue alone cannot solve it}
+The separate known-path scheduler in
+\texttt{chapter19/packed64/path.cpp} uses the actual GU register
+dependences and the last older writer of each loaded byte.
+It knows the addresses and path in advance. It ignores wrong-path
+work, partly ready stores and memory failures. It can supply four
+useful words every clock. With pooled selection and two-clock
+loads it schedules 10,894,844 clocks with 64 slots and 10,776,983
+with 128, holding the store queue at eight. A 64-slot schedule
+with one-clock loads takes 10,063,155 clocks. These are
+counterfactual schedules, with neither an RTL period nor an
+execution-time claim.
+
+\RVWorked{Does doubling the window double modeled throughput?}
+{The same instruction count gives a ratio of
+$10{,}894{,}844/10{,}776{,}983=1.011$. Window space helps
+when it exposes ready work. A longer dependent pointer chain
+does not provide such work.}
+
+\subsection*{Choose a predictor with a trace, then test the choice}
+
+In GU performance, 4,803,495 instructions are conditional
+branches. Replaying the correct path permits a cheap experiment.
+For each branch, predict from its PC and previous local outcomes,
+compare with the next architectural PC, then train immediately.
+Start at reset, keep the warm-up state, and count errors only
+within the timer. In hardware, the next branch may arrive long
+before the previous one retires. A direction change with a target
+equal to the fall-through address is invisible to this replay.
+
+\begin{center}\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Correct-path replay & Performance misses & Validation misses\\
+\midrule
+256 rows, 2 history bits, 4 counters per row & 288,555 & 295,539\\
+512 rows, 10 history bits, folded index & 209,224 & 221,095\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Harp64 implements the second organization. Write $x$ for the word
+PC and $h$ for ten bits of local history. Use the low nine bits
+of $x\oplus(x\gg8)$ to select a history. XOR this row index with
+$h$ and $h\gg3$, taking nine bits for the counter row and the
+low two bits of $h$ to select one of four saturating counters.
+Advance tentative histories when instructions enter the fetch
+queue. On a correction, discard the tentative copy and restart
+from committed histories. Train the counters at retirement.
+Two updates to the same entry in a beat give priority to the
+later retiring lane.
+
+\RVWorked{Does the performance replay save 79,331 pipeline
+flushes?}
+{The subtraction is right for direction errors under immediate
+training. The RTL may predict the same PC again before it learns
+the outcome. It may also correct a younger control that an older
+instruction later discards. Count actual steering events in the
+RTL before converting errors to clocks.}
+
+\clearpage
+\subsection*{Regression gates}
+The two four-tap assembly schedules each retire 7,168 instructions.
+The independent-product schedule retires 4,096. Each C program
+checks 1,024 outputs and performs 4,096 products. Its measured
+kernel retires 9,999 instructions at \texttt{-O1} or 9,871 at
+\texttt{-O3}. The last two columns include all setup and checking
+in the C programs. All entries are clock counts.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{Assembly spans} & \multicolumn{2}{c}{C kernel}
+& \multicolumn{2}{c}{C program}\\
+Setting & MUL & Taps & Sliding & O1 & O3 & O1 & O3\\
+\midrule
+\PackedFilter
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Why do 7,168 retired instructions in 1,796 clocks
+give 3.991 IPC while the filter produces fewer than four products
+per clock?}
+{Each of the 1,024 outputs needs four multiplies and three adds.
+Across the retirement span they deliver $4{,}096/1{,}796=2.281$ products and
+$1{,}024/1{,}796=0.570$ outputs per clock. A stream with no adds
+can use all four product lanes. Its dependent multiply recurrence
+is still five clocks.}
+
+\paragraph{Two checks before trusting a faster schedule.}
+The first direction pilot matched 160,000 architectural records.
+Yet at PC \texttt{80005688} it predicted taken 879 times in
+884 executions, all actually not taken. A saturation mux was
+reversed. A separate first attempt at pooled issue granted PC
+\texttt{8000000c} in three lanes on clock 3. A singleton selection
+did not zero its absent suffix. Both attempts were excluded.
+The repaired tests check predictor adaptation, one-hot grants and
+disjoint selections.
+
+\RVWorked{Why can the first defect escape a retirement comparison?}
+{Correction can restore the right PC after every wrong guess.
+The comparison checks the instructions that survive. It says
+nothing about how much discarded work they required.}
+
+\clearpage
+\subsection*{When one free slot hides a full-window stall}
+
+Pool64 clears two retired instructions per clock on both complete
+GU streams. Performance needs 13,436,668 clocks, 630,078 fewer
+than Step64. Pooling reduces the loss between ready and granted
+slots. It leaves a much larger loss before arbitration. A
+different question now matters. Which producer holds up the work?
+
+\paragraph{Look behind an unavailable operand.}
+For a quick diagnostic, stop Harp64 after the complete retirement
+beat that reaches 600,000 instructions from reset. Its 600,003
+records match the reference. Of these, 588,712 fall inside the
+timer, spanning 250,561 clocks. This prefix is a diagnostic
+subset of the performance stream. The headline results below
+use both complete runs.
+
+\begin{center}\small
+\begin{tabular}{@{}lrlr@{}}
+\toprule
+Admission & Slots & Issue & Slots\\
+\midrule
+No queued word & 129,493 & Too few pending & 34,333\\
+No ROB credit & 200,474 & Operands unavailable & 308,822\\
+Store ticket limit & 7,594 & Read port limit & 3,815\\
+Correction & 20,444 & Rejected group & 1,340\\
+& & Correction & 11,485\\
+Admitted & 644,239 & Granted & 642,449\\
+\midrule
+Total & 1,002,244 & Total & 1,002,244\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At admission first charge a correction, then missing queued
+words, missing ROB credits for available words, then store tickets.
+For issue, cap both pending and ready counts at four. Of the
+available candidates, charge a withheld grant first to correction,
+then to replay, then to the port quota. Each side accounts for
+the entire interval. Adding the two sides would count capacity twice.
+
+\RVWorked{The ROB is completely full for just 1,400 clocks.
+Does that bound the loss of admission slots by $4\times1{,}400$?}
+{No. There is exactly one free credit on 51,617 other clocks.
+With four queued words that condition alone could lose up to
+$3\times51{,}617=154{,}851$ slots. The 200,474 in the table
+counts only words actually available.}
+
+Assign the missing operand slots to the oldest blocked operations.
+Follow an unavailable physical name to the instruction producing it.
+If both inputs are missing, follow A first. Repeat until reaching an
+eligible or already issued producer. When occupancy exceeds 60,
+180,283 slots receive these charges. Of those, 73,412 lead to
+\texttt{crc16} and 72,440 to \texttt{crcu32}. This diagnosis
+includes speculative work. Several waits can lead to the same
+producer. It measures attribution under a rule, not recoverable
+clocks.
+
+\clearpage
+\subsection*{Spend an unused lane on a true dependence}
+
+Turn64 fills a short FIFO from the current fetch beat. It still
+accepts at most four instructions. On a registered correction,
+restore the map and allocate a prefix of the corrected packet on
+the same edge. Reserve no new store ticket during rewind.
+If the corrected path starts with two writes and a store, admit
+the two writes and leave the store and its suffix queued. The
+second writer sees the first writer's new name. An even older
+correction can still annul both.
+
+\paragraph{Choose the forwarding path.}
+The GU disassembly contains long chains of shifts, masks and
+logical operations. Here is a short excerpt from the linked
+\texttt{crcu32} routine. The shift counts belong to the original
+instructions.
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+PC & RV32I instruction & Source of interest\\
+\midrule
+\texttt{80006144} & \texttt{xor s0,t2,a1} & Two register inputs\\
+\texttt{80006148} & \texttt{slli a3,s0,16} & New value of \texttt{s0}\\
+\texttt{8000614c} & \texttt{srli a6,a3,16} & New value of \texttt{a3}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+For the complete correct-path schedule with one-clock loads,
+we can try several bypasses without changing the program.
+Only an adjacent immediate ALU instruction may consume a value
+this way, and only an unused lane can accept it.
+\begin{center}\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Modeled opportunity & Continuous words & Stop on taken\\
+\midrule
+No link & 10,063,155 & 10,784,327\\
+First grant, integer ALU & 9,020,446 & 9,716,130\\
+Any grant, integer ALU & 9,019,807 & 9,715,630\\
+First grant, logic or shifts only & 9,062,653 & 9,771,730\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Should we build paths from every producer lane?}
+{The modeled gain over the first-grant policy is only
+$9{,}020{,}446-9{,}019{,}807=639$ clocks with continuous supply.
+Restricting both operations to logic and shifts still captures
+$1{,}000{,}502/1{,}042{,}709=95.95\%$ of the first-grant savings.
+Try the narrower circuit and measure its path.}
+
+Span64 keeps ordinary arbitration first. If lane 3 would be
+unused, lane 0 can lend its Boolean or shift result to the next
+instruction in the ring. Require its sole source to match the
+producer's physical destination. Check the opcode, shift encoding,
+age and fetch status. Both instructions occupy slots, execute in
+two real lanes and retain separate results. A failed provisional
+load feeding lane 0 cancels both attempts. A fault at the ordered
+retry takes precedence over either retirement. At most four
+instructions can issue or retire in a clock.
+
+\clearpage
+\subsection*{Can we stop after the first promising trace?}
+Use exactly the first 600,003 checked architectural records from
+each design, with 588,712 timed instructions. The link column
+counts grant attempts and includes work that may be replayed
+or squashed. No extra retirement credit is awarded.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Prefix only & Clocks & IPC & Corrections & Links\\
+\midrule
+Flight64 & 259,085 & 2.272 & 7,493 & 0\\
+Harp64 & 250,561 & 2.350 & 5,111 & 0\\
+Turn64 & 246,263 & 2.391 & 5,126 & 0\\
+Span64 & 226,440 & 2.600 & 5,072 & 20,028\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Can we report 2.600 IPC for the 100-iteration run?}
+{This sample represents $588{,}712/27{,}853{,}338=2.11\%$
+of performance instructions. It answers a question about the
+sample. For the full result divide the entire timed instruction
+count by the entire timed clock count. A mean of the two IPCs
+would count the beginning of the program twice.}
+
+\paragraph{Which external evidence is comparable?}
+The historical Nanhu result of 2.405 IPC used RV64GCB, GCC 10.2
+and \texttt{-O2}. It retired 31,217,108 instructions in
+12,979,299 clocks. A later XiangShan CI artifact reports
+3.001526 IPC.\footnote{For Nanhu see the preceding section on
+Pivot64, including slide 18. For the newer result see the XiangShan CI run, ipc-reports artifact at \url{https://github.com/OpenXiangShan/XiangShan/actions/runs/51778012251},
+the source defaults at that revision at \url{https://github.com/OpenXiangShan/XiangShan/blob/869d375d119a/src/main/scala/xiangshan/Parameters.scala}
+and the Kunminghu V3 backend description at \url{https://docs.xiangshan.cc/projects/design/en/kunminghu-v3/backend/}.}
+The later source defaults include eight-wide decode, rename
+and commit, 160 compressed ROB entries, 224 integer physical
+registers, 120 load entries and 64 store entries. The artifact
+alone does not establish the exact elaboration, compiler, program
+or interval. Neither number is a matched four-wide speedup.
+No evidence here attributes the difference to a hand-optimized
+kernel.
+
+\clearpage
+\subsection*{Where did the time go?}
+
+Reducing load-use latency in clocks changes the timing budget.
+For each implementation, measure the longest path to each group
+of destination registers. The pre-existing timing flow groups
+control pointers and counts, allocation and map state, pending
+or read state, and physical writeback. The four groups are
+selected by name. They do not cover every register. Entries are
+maximum delays in picoseconds, including clock-to-Q and setup
+for register paths. They do not add.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Setting & Control & Rename & Issue & Writeback & All reg. & All paths\\
+\midrule
+\PackedBudgets
+\bottomrule
+\end{tabular}
+\end{center}
+
+For Pool64 a path from an executing source tag to a physical
+ready bit takes 5,038.5801 ps. The slightly longer 5,040.1265 ps
+path ends at the bypass observation port. Removing that observation
+would not fix the long register path. Pool128 moves the limiting
+launch to a different lane and reaches a ready bit in 6,073.7412 ps.
+
+\RVWorked{What reduction in clocks would pay for the larger window?}
+{On identical work the break-even fraction is
+$1-5{,}038.5801/6{,}073.7412=17.04\%$ to two decimal places.
+The area meanwhile rises from 114,496 to 215,496 square
+micrometers. A few extra ready instructions are insufficient.}
+
+Flight64 moves the worst launch to the store-queue head.
+The budget is 44.3579 ps clock-to-Q, 5,397.3023 ps through logic
+and 8.7169 ps setup, or 5,450.377 ps after report rounding.
+The ready vector again captures it. Returning a provisional tag
+sooner cannot by itself shorten the validation and cancellation
+path.
+
+\clearpage
+\subsection*{Compare cycles, period and useful work together}
+
+Each performance row retires 27,853,338 instructions. Each
+validation row retires 27,880,413. The images use GCC 14.2.0,
+\texttt{-O3 -funroll-loops}, RV32I and Zmmul, with distinct
+performance and validation seeds. The program, timer boundaries
+and inputs within each column remain fixed. Times based on the
+register period and the interface-inclusive estimate appear
+separately in the final comparison and its data files.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Performance} & \multicolumn{2}{c}{Validation}
+& Register & Area\\
+Setting & Clocks & IPC & Clocks & IPC & ps & $10^3\,\mu\mathrm m^2$\\
+\midrule
+\PackedRuns
+\bottomrule
+\end{tabular}
+\end{center}
+
+The periods are estimates from clocked register-to-register
+static timing after mapping at ASAP7 RVT TT, 0.70 V, 25$^\circ$C
+and 2 fF. The 1,000 ps constraint is a trial budget. The core
+includes standard-cell register arrays and multiplexers. It
+excludes external instruction and data memory delay, routing,
+the clock tree and the return path through external memory.
+The single-clock validated read therefore places an additional
+obligation on a system builder.
+
+The native runs and reference images agree on the seed, list,
+matrix, state and final checksums. The final values are
+\texttt{988c} and \texttt{844d}, respectively. Including startup
+and checks, each design must reproduce all 27,865,900 performance
+records and all 27,893,064 validation records from Spike. Only
+the instructions inside the fixed timer contribute to IPC.
+The short runs are for processor comparison. They do not meet
+CoreMark's ten-second requirement for a submitted score.
+
+\clearpage
+\subsection*{Which change would you keep?}
+
+Read each row from its own parent. The last two columns subtract
+the new value from the parent's value, so a positive number means
+a saving on the performance input. Corrections count actual
+steering events. Links count provisional companion grants in the
+new design. Neither counter measures the number of clocks saved.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{New design} & \multicolumn{2}{c}{Saving}\\
+Parent & Change & Corrections & Links & Clocks & Est.\ ms\\
+\midrule
+\PackedEffects
+\bottomrule
+\end{tabular}
+\end{center}
+
+Pool128 raises mean occupancy from 38.6 to 58.3 and more
+than halves the count of full clocks. It saves only 92,410
+clocks, or $0.69\%$. The required $17.04\%$ saving was far
+larger. Even with 176 physical names the enlarged scheduler
+cannot manufacture earlier inputs for a serial dependence.
+
+Harp64 does better on both axes. Changing the predictor cuts
+steering corrections from 356,333 to 222,048. It saves
+469,265 clocks and brings performance IPC to 2.361. The
+134,285 fewer corrections differ from the 79,331 fewer
+direction misses in the replay. The two counts come from
+different experiments.
+
+\RVWorked{Which matters more for Silk64, the program result or
+the independent ALU test?}
+{Both are acceptance conditions. The rejected Loom64 trial
+passed both complete GU streams in 14,076,566 and 14,131,600
+clocks. Silk64 saves just 6,350 performance clocks. Its decisive
+advantage is that an unrelated missing read no longer cancels
+an independent ALU grant. A total benchmark time alone would
+have concealed that defect.}
+
+The measurements refer to specific generated circuits. In the
+accompanying \texttt{chapter19/packed64} directory,
+\texttt{manifest.csv} identifies source and test commits.
+\texttt{revisions.csv} links their reviewed integrations.
+Regenerating all the controls with a later generator reproduces
+the Pivot64 and Span64 files exactly. Two further controls have
+only internal name changes. Nine differ beyond this check.
+Reproduce each comparison at its recorded revision.
+
+\clearpage
+\subsection*{Read the last two rows as an engineering decision}
+
+\RVWorked{Turn64 rounds to 2.40 IPC. Did it reach 2.4?}
+{No. The exact performance budget is
+$\lfloor27{,}853{,}338/2.4\rfloor=11{,}605{,}557$ clocks.
+Turn64 needs 11,613,063, an excess of 7,506. It does save
+186,434 clocks relative to Harp64, but the mapped estimate rises
+from 62.706 to 62.904 ms.}
+
+Span64 crosses the threshold on both complete RTL runs.
+Performance retires 27,853,338 instructions in 10,618,680
+clocks (2.6231 IPC) and validation retires 27,880,413 in
+10,684,878 (2.6093 IPC). These counts leave 986,877 and
+931,960 clocks of headroom, respectively. The full harnesses
+take 10,623,914 and 10,690,252 clocks.
+
+The performance run uses 1,000,930 companion grants and saves
+994,383 clocks relative to Turn64. A grant can be discarded.
+A successful pair can overlap other work. The strongest evidence
+for the mechanism is that missing-candidate slots fall from
+15,400,788 to 11,409,403 while empty retirement clocks change
+only from 576,389 to 574,054. The processor fills more of its
+four lanes on clocks already doing useful work.
+
+\paragraph{Find the physical bottleneck.}
+For Span64, the longest mapped path starts at bit 0 of the second
+private read's store ticket and ends at physical ready bit 11.
+From the register report, in ps,
+\[
+   48.5327\ \text{(clock to Q)}
+   +5{,}971.4907\ \text{(logic)}
+   +6.6520\ \text{(setup)}
+   \simeq 6{,}026.6758.
+\]
+The sum and the slack-derived figure differ slightly because
+the timing tool rounds the printed terms. The 173 combinational
+cell arcs include buffers. The largest single arc takes 113.6837 ps
+at fanout ten. Replacing that cell alone cannot recover several
+nanoseconds.
+
+The ticket specifies which stores precede the load. That information
+affects whether a provisional value is usable. A rejected value
+can revoke the readiness of a just-issued consumer. The extra
+forwarding lane changes the circuit, but the longest path is still
+in the machinery that validates work. A useful next experiment
+would keep tentative results local until older-store checks finish,
+then distribute a registered confirmation or cancellation. Check the
+dependent grant interval again and charge any added replay clocks.
+
+\RVWorked{Which four-wide core finishes the performance input sooner?}
+{Pivot64 takes an estimated $20{,}600{,}437\times1{,}059.2509$
+ps, or 21.821 ms. Span64 takes
+$10{,}618{,}680\times6{,}026.6758$ ps, or 63.995 ms.
+Pivot64 finishes first. Span64 would need about 2,055 ps
+per clock to tie it at this instruction schedule. The higher
+retirement rate answers a different question from elapsed time.}
+
+\clearpage
+
+\endgroup
