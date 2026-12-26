@@ -1,4 +1,5 @@
 % SummitNyte laboratory v1.35.0
+\input{chapter20/confluence/panels}
 \clearpage
 \section{Who gets an unused issue slot?}
 \label{sec:summit-confluence}
@@ -45,6 +46,23 @@ its eight slots for each multiply, branch or floating-point operation.
 The class limits include four product starts, two of which can
 instead start divides, four branches and six floating-point operations.
 A second fetch block is available when the other hart leaves it free.
+
+Suppose hart 0 has eight ready integer adds and hart 1 has two.
+Let hart 0 win the first tie. Each slot considers the remaining
+ready adds. The two threads have no dependencies on each other.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Issue slot & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7\\
+\midrule
+Preferred hart & 0 & 1 & 0 & 1 & 0 & 1 & 0 & 1\\
+Winning hart & 0 & 1 & 0 & 1 & 0 & 0 & 0 & 0\\
+\bottomrule
+\end{tabular}
+\end{center}
+Slots 5 and 7 go to hart 0 because hart 1 has run out of work.
+On the next clock, hart 1 wins the first tie.
 
 \summitquestion{Both harts have a full queue. Hart 0 can retire two
 instructions and hart 1 can retire seven. How many can they retire?}
@@ -152,11 +170,236 @@ Only the in-order prefix publishes stores. When both harts could
 publish, neither may also retire a later load behind its own store
 on that edge. Atomic and device accesses use a serialized path.
 
-In one direct-memory race, hart 0 read early on clock 15. Hart 1
-stored 136 on clock 55. Two older divides delayed the reader.
-The marked load retired 136 on clock 148 and its consumer stored
-137 on clock 153. An identical-value write still forced replay.
-A write to the next word did not. All 144 shared RTL observations
+The following direct-memory test delays the reader with two older
+divides. Only the first row shows a speculative observation.
+\begin{center}\small
+\begin{tabular}{@{}rll@{}}
+\toprule
+Clock & Hart & Event in the zero-wait test\\
+\midrule
+15 & 0 & Early load sees 0 at \texttt{0x800001c0}.\\
+55 & 1 & Store publishes 136 at that address.\\
+80, 145 & 0 & The two older divides retire in order.\\
+148 & 0 & Replayed load retires with \texttt{x7} equal to 136.\\
+152 & 0 & Add retires with \texttt{x28} equal to 137.\\
+153 & 0 & Store publishes 137 in the next word.\\
+\bottomrule
+\end{tabular}
+\end{center}
+In two controls, an identical-value write still forced replay
+and a write to the next word did not. All 144 shared RTL observations
 from the 36 memory-order tests belonged to the allowed sets. They
 covered 63 of 130 distinct program--outcome pairs. These schedules
 leave other interleavings untested.
+
+\clearpage
+\subsection{Where do the extra reads come from?}
+
+The short experiment predicts a signature in a longer one. Take
+the same 100-iteration CoreMark performance run on one Twin hart.
+Record a sequence number for each new ROB occupant. Remember the
+first actual tag lookup separately for the early load, the retirement
+check and the store. Moving to another port or retrying after a
+miss leaves that identity unchanged. Count a speculative probe even
+if its instruction is later discarded.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Whole Twin run & Early load & Check & Store\\
+\midrule
+\cfExample
+\bottomrule
+\end{tabular}
+\end{center}
+
+The mean includes the first and final clocks of each completed
+request. A request refused before a lookup adds no attempt. An
+early local store-queue bypass needs no tag lookup, yet the load
+can still require a retirement check. This helps explain why the
+check column can be longer than the early-load column.
+
+The store buffer sent 1,449,023 writes to backing memory. Set
+invalidation removed 1,386,141 valid sectors from each data level.
+The 1,386,479 demand refills found no L2 hits. A refill can serve
+several probes, and a first miss may eventually get its value
+from the write buffer. Adding the three miss counts would give
+the wrong refill count.
+
+\summitquestion{The old summary listed 10,689,045 hit deliveries
+for 10,765,234 completed reads. What does the quotient hide?}
+{It gives 99.29\%. A retry that succeeds after a refill contributes
+a hit delivery. The 5,446,844 completed rechecks also enter the
+denominator. For the first lookup of an early load the fraction is
+$4{,}111{,}396/5{,}342{,}180=76.96\%$. Even the retirement checks
+missed on their first attempt 244,852 times.}
+
+\noindent The intervention that isolates caching is still the
+fixed-width run. A comparison against Twin changes the scheduler,
+amount of private storage, fill unit, miss latency and load-validation
+policy together.
+
+\clearpage
+\subsection{A cache experiment with the width held fixed}
+
+We now change one thing in each row. The same program runs on
+direct RAM and then on the cold, write-back Terrace hierarchy. Only
+one hart runs. P and V use the performance and validation seeds,
+respectively, at 100 iterations. The Crest rows use the original
+standalone images. Confluence uses the launcher for the sharing
+experiment, including when the sibling is held in reset.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Timed clocks} & \multicolumn{2}{c}{Retired IPC} & Extra\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Core & & RAM & Cold & RAM & Cold & \% clocks\\
+\midrule
+\cfControls
+\bottomrule
+\end{tabular}
+\end{center}
+
+For P, the Confluence launcher reproduces the original Crest8 RAM
+interval exactly. With Terrace the two intervals differ by three
+clocks. This close agreement is a check on the transfer of the
+wide design. We still use the matching launcher for every ratio.
+
+\summitquestion{Holding this eight-wide shared machine fixed,
+what is the cost of its cold hierarchy on one performance job?}
+{The 34,359,338 timed instructions take
+$7{,}573{,}826-7{,}487{,}096=86{,}730$ extra clocks, or
+$86{,}730/7{,}487{,}096=1.16\%$. A comparison with the
+13,708,668 clocks of one Twin hart would answer a different question.}
+
+\summithead{How much of that difference is a miss penalty?}
+The counters alone cannot say. Across the whole cached run, 45 of
+5,499,267 first early-load lookups missed. There were also 76 misses
+on first store lookups. The hierarchy allocated 66 data lines and
+235 instruction lines. A miss can join another request, and bank
+conflicts can delay a hit. Meanwhile the core may execute independent
+work. Dividing the extra clocks by 45 would assign all those effects
+to a single class of requests.
+
+The data fit well here. They do not exercise every aspect of
+replacement. The larger capacity and conflict tests earlier in the
+chapter remain necessary, particularly for dirty write-back.
+
+\clearpage
+\subsection{Where does the second thread find room?}
+
+Give the second hart an independent copy of the performance job.
+Each application uses its own stack, code and data. Both access the
+same physical memory system. The counts here cover the entire run,
+including startup, speculation and the final exchange. The number
+after the name is the number of runnable harts.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{Early load, first lookup} & & & RAM\\
+\cmidrule(lr){2-4}
+Machine & Lookups & Misses & Hit \% & Rechecks & Fills & writes\\
+\midrule
+\cfTraffic
+\bottomrule
+\end{tabular}
+\end{center}
+Rechecks count completed retirement reads. Twin fills eight-byte
+sectors. Shared fills count 64-byte L1 data allocations. Neither
+figure is a count of DRAM reads. With two jobs, Twin removed
+3,562,178 valid sectors at L1 and 3,552,737 at L2.
+The shared pair recorded no dirty evictions or writes to RAM
+before the simulation ended. Its 2,898,046 writes updated the
+cache, with 77,772 store combinations. The test did not force a
+final drain. Blocked bank requests rose from 251,594 with one
+job to 4,080,070 with two. The first-lookup ratio excludes requests
+still waiting for a port.
+
+\summithead{Look at the harts separately.}
+For the two jobs sharing the write-back machine, count the clocks
+on which each hart took at least five issue slots while its peer
+took at least one. Then count clocks on which the hart retired
+nothing. The two events can coincide.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& Mixed & No & \multicolumn{3}{c}{Selected idle head states} & Mean\\
+\cmidrule(lr){4-6}
+Hart & $>4$ & retire & Long & Done & Load & ROB\\
+\midrule
+\cfActivity
+\bottomrule
+\end{tabular}
+\end{center}
+Here \emph{Long} awaits a multicycle result, \emph{Done} is complete
+but blocked and \emph{Load} is still pending. The states are disjoint.
+Other states include empty, inactive, store and branch. A pending
+load might be waiting for an operand. These columns cannot tell
+us how many clocks an ideal cache would save. The last column is
+mean occupancy out of 128 entries per hart.
+
+\summitquestion{In the direct run, can we add the two harts'
+counts of clocks with a peer grant and more than four local issues?}
+{Yes. Both cannot take five of eight slots at once. The sum is
+$942{,}351+932{,}747=1{,}875{,}098$ of 10,159,398 whole-run clocks,
+or 18.46\%. Adding the two no-retirement columns would double-count
+clocks on which neither hart retired.}
+
+\clearpage
+\subsection{Would you choose the largest speedup?}
+
+In the last experiment, the two harts check their own CRCs and
+retire the same application streams as their respective Spike
+references. A single P job retires 34,359,338 instructions between
+the timer markers and ends with CRC \texttt{988c}. A V job retires
+34,352,963 and ends with \texttt{844d}. A polling loop after one
+job finishes earns no credit. The span runs from the first start
+through the last finish, including both clocks.
+
+\summitquestion{Two cached P jobs on Confluence start on clocks
+11,450 and 11,949. They finish on clocks 10,482,727 and 10,485,087.
+Does each job finish sooner?}
+{No. Their intervals are 10,471,278 and 10,473,139 clocks. Each
+takes about $1.383$ times the solo interval. Yet the pair needs
+only $10{,}485{,}087-11{,}450+1=10{,}473{,}638$ clocks. Against two
+sequential jobs the speedup is
+$2(7{,}573{,}826)/10{,}473{,}638=1.446$. That saves 30.86\%
+of the clocks. The difference between individual durations is
+1,861 clocks, small for this pair of identical jobs.}
+
+On P, Twin has the larger speedup against its own solo reference.
+It starts from a slower single job. Shared write-back completes the
+same pair in 29.03\% fewer clocks than Twin. The relative clock
+periods of these two machines remain unknown. Additional steering,
+wider private windows and two complete rename histories all have
+implementation costs.
+
+\noindent The companion data in \texttt{chapter20/confluence} include
+the launcher hashes, CPI, individual start and stop clocks, slowdown,
+activity and cache traffic. The public implementation includes the
+test recipe.\footnote{\url{https://github.com/Ypologist/KryptoNyte/pull/123}}
+These are bare RV64GC RTL runs. The protected Linux study
+above uses a different execution path.
+
+\summithead{Single-job latency and two-job throughput.}
+Solo and each hart report retired IPC. Pair IPC divides twice
+the timed work by the common span. Speedup compares two jobs
+against two sequential solo runs on the same machine and input.
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+ & & & \multicolumn{2}{c}{Together} & \multicolumn{3}{c}{Pair}\\
+\cmidrule(lr){4-5}\cmidrule(lr){6-8}
+ & Machine & Solo & Hart 0 & Hart 1 & Span (clocks) & IPC & Speedup\\
+\midrule
+\cfSummary
+\bottomrule
+\end{tabular}
+\end{center}

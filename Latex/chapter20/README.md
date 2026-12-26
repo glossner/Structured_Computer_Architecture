@@ -1,5 +1,7 @@
 # SummitNyte laboratory
 
+See [Confluence](confluence/README.md) for v1.35.0, the shared eight-slot
+SMT comparison and first-probe accounting.
 See [Terrace](terrace/README.md) for the v1.34.0 memory hierarchy,
 controlled bank tests and the Linux user-mode timer.
 See [the cumulative four- and eight-wide window](crest/README.md) for the
