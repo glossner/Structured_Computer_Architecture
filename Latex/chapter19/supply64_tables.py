@@ -124,5 +124,7 @@ def render(d, csv_text):
         slots.append([label]+[f'{int(r[k])/1e6:.3f}' for k in GROUPS[1].split()])
         packets.append([label]+[r[k] for k in ("secondBlock","secondWords","wrongSecond","bothTaken",
                                                "fastLinks","redirects")])
-    return {"supply64/panels.tex":macro("SupplySummary",summary)+macro("SupplyIssues",slots)+
-            macro("SupplyPackets",packets)}
+    def grouped(lines):
+        return [[f"{int(x):,}" if x.isdigit() else x for x in line] for line in lines]
+    return {"supply64/panels.tex":macro("SupplySummary",grouped(summary))+macro("SupplyIssues",slots)+
+            macro("SupplyPackets",grouped(packets))}
