@@ -1,0 +1,592 @@
+% Chapter 19 experiment record v1.29.0
+\input{chapter19/stride64/panels}
+\begingroup\normalfont\raggedbottom
+\clearpage
+\section{Why does a four-wide core retire one instruction per clock?}
+\label{sec:stride_gu}
+\index{CoreMark!dependent load reservations}
+\index{DeepNyte!local branch history}
+\index{retirement!packet boundaries}
+
+Pulse64 sustains four independent integer instructions per clock.
+It also delivers 3.852 IPC on the interleaved filter. On the GU
+performance image it takes 28,082,855 clocks to retire 27,853,338
+instructions. Which operations should we speed up?
+
+\subsection*{Follow the linked program}
+
+Use the two GCC 14.2 GU images from
+Section~\ref{sec:coremark_hundred}. Keep RV32I with Zmmul,
+ILP32, \texttt{-O3 -funroll-loops}, 100 iterations and the same
+2,000 bytes of input. Run both seed sets. The performance and
+validation final CRCs are \texttt{988c} and \texttt{844d}.
+Every trial checks the complete retirement stream against Spike.
+The timer runs from the first instruction after the start routine to the
+call of the stop routine, including both boundary clocks.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Pulse64, performance & Retired & Clocks & Loads & Redirects\\
+\midrule
+List routine & 7,703,244 & 10,228,980 & 2,653,790 & 98,874\\
+State transition & 6,583,200 & 7,872,126 & 872,800 & 262,905\\
+Matrix test & 7,590,400 & 4,954,250 & 1,463,200 & 73,857\\
+\texttt{crc16} & 1,996,600 & 1,513,600 & 0 & 0\\
+\texttt{crcu32} & 1,907,200 & 1,438,000 & 6,400 & 0\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Assign a clock to the first instruction retiring on it and assign
+empty clocks to the next such instruction. Charge a correction to
+the preceding retiring PC. This partitions the timer. In an
+out-of-order machine the assigned routine can be waiting for work
+in another routine. A source-level name can also disappear through
+inlining. For example, the list search and reversal execute inside
+\texttt{core\_bench\_list}. Counting calls to their standalone
+entry points misses the work.
+
+\RVWorked{Which is the better first experiment, eight product lanes
+or earlier dependent loads?}
+{All 939,600 products lie in the matrix test. Even deleting every
+clock charged to that function leaves 23,128,605 clocks, about
+1.20 IPC if we keep the same instruction count. The list routine
+alone has 1,922,277 loads whose address source comes from a load.
+Trace those producers before adding more arithmetic units.}
+
+\clearpage
+\subsection{Read the dependency and count the empty slots}
+\label{sec:stride_pointer}
+
+Here is the reversal loop in the linked image. Add
+\texttt{0x80000000} to each offset. The labels name the old head,
+new head and next link for a single iteration.
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Offset & RV32 instruction & Dependence\\
+\midrule
+\texttt{0f18} & \texttt{addi s0,t0,0} & Next link becomes the head\\
+\texttt{0f1c} & \texttt{lw t0,0(s0)} & Fetch next link before overwriting it\\
+\texttt{0f20} & \texttt{sw a3,0(s0)} & Point back to the reversed prefix\\
+\texttt{0f24} & \texttt{addi a3,s0,0} & Extend the reversed prefix\\
+\texttt{0f28} & \texttt{bne t0,zero,0f18} & Another link?\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The load executes 612,000 times. The following branch is the first
+retirement after 1,223,800 empty clocks in aggregate. Another
+1,093,321 empty clocks precede the search branch at
+\texttt{0f0c}. In the first loop, renaming lets the next write to
+\texttt{t0} occur before all reads of its old name finish. It cannot manufacture
+the address of the next node. The branch and the next iteration
+both need the value read from memory.
+
+\paragraph{Account once for each position.}
+In the Pulse64 timer there are $4\times28{,}082{,}855=112{,}331{,}420$
+issue positions. Count grants first, including speculative work and
+split store operands. For every other position, test in order for
+redirect suppression, an empty bank, no eligible whole instruction,
+then an eligible bank denied service.
+
+\begin{center}\small
+\begin{tabular}{@{}lr@{\qquad}lr@{}}
+\toprule
+Issued & 39,822,100 & Redirect & 1,778,004\\
+Empty bank & 10,868,306 & No eligible operation & 58,978,826\\
+Denied & 884,184 & Total & 112,331,420\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Eligibility includes operand readiness and reserved writeback slots.
+A store can issue a single available operand even when there is no
+eligible whole instruction. Of the 5,342,202 recovery clocks,
+only the redirect edges have priority in this issue accounting.
+
+\RVWorked{Can a perfect arbiter alone recover 58,978,826 slots?}
+{No. Only 884,184 slots had a ready whole instruction and lost
+service. Replacing the arbiter cannot give a dependent operation
+its missing operand. Moving operations between banks can change
+which candidates are visible in the first place.}
+
+\clearpage
+\subsection{Change one scheduling rule at a time}
+\label{sec:stride_model}
+
+Replay the 27,853,338 timed retirements on the known path. Rename
+architectural registers in order. For each byte, a reader follows
+the last writer. A writer also waits for earlier readers of that
+byte. The simulator knows effective addresses from the trace. Real
+hardware must establish them, check permission and handle errors.
+This replaces the no-alias relaxation of
+Section~\ref{sec:deep_ports_floor} with a different experiment.
+
+Admit up to four instructions and select up to four ready operations
+in age order. Retire a contiguous prefix of at most four. Allow two
+loads and one store per clock. Set the ordinary producer interval to
+one clock and the product interval to five. The four columns vary
+the load interval. Supply can cross blocks or end at the first taken
+transfer. A banked schedule grants one operation per packet position
+and one load per even or odd pair. Pooled selection shares the four
+slots and two load opportunities. Neither scheme models a physical
+clock or wrong-path work.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lllrrrr@{}}
+\toprule
+ & & & \multicolumn{4}{c}{Replay IPC at load interval}\\
+Window & Supply & Selection & 5 & 4 & 3 & 2\\
+\midrule
+\StrideBounds
+\bottomrule
+\end{tabular}
+\end{center}
+
+The slot model fills vacancies up to capacity, even if a packet must
+end early. The row model admits a whole packet and holds its row
+until the final member retires. Changing where a packet ends can
+change the next operation's bank. A larger nominal capacity need
+not improve this greedy schedule. Both models allow immediate
+selection at admission. Retirement can cross rows and follow a
+store on the same clock. Neither uses completion snapshots.
+
+\RVWorked{Which rule changes the result more in the 64-slot replay
+at a two-clock load interval?}
+{With packet supply and banked selection the replay takes
+13,654,815 clocks. Continuous supply alone saves 1,272,315.
+Pooling alone saves 2,528,622. Both together save 2,966,180,
+less than the sum. These model differences depend on the schedule.
+They do not predict the speed of an RTL selection network.}
+
+\clearpage
+\subsection{Reserve a slot before promising a value}
+\label{sec:stride_retry}
+
+Use Pulse64's sixteen four-entry rows, 112 physical registers,
+one-clock integer path, four independent four-stage product lanes,
+return stack, early target parking and continuous row turnover.
+Keep the two private read paths and the eight-entry store queue.
+An external store still needs a successful retirement handshake.
+The memory contract is that of Section~\ref{sec:deep_ports_stores}.
+
+\paragraph{Stride64.}
+On a successful private response, advertise the destination at
+writeback. In a dependent pointer test, 126 of 127 consecutive
+grant intervals are now four clocks. The remaining interval is 21.
+Pulse64 had 125 intervals of five, one of six and one of 21.
+This saves 836,688 GU performance clocks. It also connects the
+store address check to many busy bits. The period increases from
+1,086.08 to 1,164.34\,ps.
+
+\paragraph{Jet64.}
+The producer selects at $G$. Its address stage can already name
+the destination. Reserve a dependent load or conditional branch
+at $G+2$. Check both physical sources at register read. A
+permitted response or proven forwarding hit supplies the value.
+A denied read cancels the reservation before execution and puts
+the consumer back in its original pending slot. Cleanup wins.
+The original load can still finish on the ordered port.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llllll@{}}
+\toprule
+& $G$ & $G+1$ & $G+2$ & $G+3$ & $G+4$\\
+\midrule
+Load & Grant & Read & Address & Check & Data\\
+Success & & & Reserve & Validate & Bypass to EX1\\
+Denial & & & Reserve & Veto & No EX1 effect\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Now 126 pointer intervals are two clocks. Inside the list routine,
+2,746,834 load-to-source edges have a two-clock grant gap.
+Its assigned clocks fall to 9,038,145. Matrix clocks stay at
+4,954,250. Counting all attempted reservations as completed
+operations would double-count retries.
+
+\RVWorked{Did Jet64 speed up the whole timer?}
+{It retired the same instructions in 26,512,759 clocks.
+Multiplying by 1,188.3025\,ps gives 31.505\,ms.
+Pulse64 needs 30.500\,ms. The shorter recurrence costs more
+on the address-to-pending path than it saves in clocks. Trim64 later reproduces both Jet64 timer
+counts and cuts the performance estimate to 29.209\,ms.}
+
+\clearpage
+\subsection{Which consumers should speculate?}
+
+\paragraph{Sprint64.}
+Extend the reservation to ordinary integer writers. This creates
+a new hazard. An ADD normally signals its consumer one clock
+after selection. The ADD may itself be reading an unconfirmed
+load. If it announces a result and the read fails, canceling the
+ADD alone is insufficient.
+
+Suppress the early announcement for such an ADD. After the load
+check succeeds, emit a delayed tag from EX1. The next instruction
+can then use the normal bypass. An independent ADD chain retains
+its one-clock spacing. Products and stores cannot use provisional
+operands.
+
+The directed load-to-integer test now has 112 two-clock pairs out
+of 128. On GU, list clocks decrease from Jet64's 9,038,145 to
+8,991,808. Yet ordered loads in the state transition grow from
+95,325 to 128,400. Issuing earlier changes which older stores
+have known addresses when a load reaches the queue. The whole
+performance timer grows by 71,116 clocks, and the path from
+execution decode back to the issue bank stretches to
+1,217.88\,ps. Keep this alternative separate.
+
+\RVWorked{A test reported an integer grant while the only load
+port available to it was still held. Has the core consumed bad data?}
+{Check the next edge. In the directed ordered-only test, the mask
+must veto that exact bank's reservation before EX1. Remove only
+the matched attempt. The surviving grant must still follow the
+real response, in age order, with the original result.
+Checking only the final CRC could miss a broken replay mechanism.}
+
+\paragraph{Trim64.}
+Return to Jet64's load and branch consumers. When a store address
+arrives, decode its aligned byte mask once. Each lookup still
+checks the age interval and the youngest overlapping bytes.
+Register the successful load name, bypass it into the next
+scoreboard lookup and clear the stored busy bit separately.
+Register the rejected consumer before returning it to pending.
+This moves work away from the store-address fanout. The new
+longest path starts at the EX1 load classification and ends at the
+read-stage instruction register. The mapped register period falls
+from 1,188.30 to 1,101.69\,ps.
+
+\paragraph{Glide64.}
+In Trim64, a store can leave a completed suffix stranded behind
+the old snapshot. On a successful ordered transfer, let the
+surviving suffix of the same row prepare for the next clock.
+Still stop at its first unfinished operation or next terminal.
+A blocked or faulting transfer cannot grant this permission.
+The suffix cannot retire on the acknowledgment edge itself.
+On the O3 filter program 1,831 out of 2,052 stores now have a
+retirement on the next edge. Trim64 has none.
+
+\clearpage
+\subsection{Separate prediction from load latency}
+\label{sec:stride_predictor}
+
+A branch in the state machine need not follow the same pattern as
+a list traversal. Pulse64 indexes 64 two-bit counters by PC.
+Replay its committed branches in order. If each outcome trained
+the predictor before the next lookup, a 256-entry bimodal table
+would miss 355,844 times and a 1,024-entry one 377,261 times.
+Sharing can help as well as hurt. At 256 indices, use the last
+two outcomes at each index to select one of four counters.
+The same replay now predicts 291,046 directions incorrectly.
+
+\paragraph{Prism64.}
+Implement this last rule on Pulse64. Only an accepted branch
+updates the counter selected by the old history and shifts in
+its true direction. Fetch can run far ahead of that training.
+The RTL makes 335,300 corrections. Of the 109,201 corrections
+avoided relative to Pulse64, 81,417 come from the state transition.
+Its assigned clocks fall from 7,872,126 to 6,334,939.
+The comparison includes the unchanged eight-entry return stack
+and early target parking in both cases.
+
+\RVWorked{Why does a correct-path replay miss fewer times than
+the hardware if the counter update rule is the same?}
+{In the replay the second occurrence can use the outcome of the
+first immediately. In hardware its fetch may see a much older
+history. Subtracting 291,046 from 335,300 gives a gap of 44,254
+events. One is a direction count and the other counts all
+corrections. The difference alone cannot identify each cause.}
+
+\paragraph{Crest64 and Spark64.}
+Crest64 combines Prism64's predictor and Trim64's load path.
+With every counter initially weakly predicting fall-through,
+a taken loop can train several cold contexts before settling.
+Spark64 starts a context weakly taken if its most recent bit is
+one. This still predicts fall-through for the initial zero history.
+On the original compiled filter programs, immediate-update replay
+changes from 105 to 100 wrong directions apiece.
+
+Spark64 also forms the speculative tag on the input side of the
+existing register between read and EX1. A hardware assertion
+checks its equality to the EX1 expression on every edge.
+This separates an architectural change in predictions from an
+equivalent movement of logic. Compare the two complete maps
+when attributing area or delay to the combined design.
+
+\clearpage
+\subsection{Compare cycles, clock period and time}
+\label{sec:stride_timer}
+
+The two timers retire 27,853,338 and 27,880,413 instructions.
+Their complete programs retire 27,865,900 and 27,893,064.
+The tables report architectural instructions per timer clock.
+Use $C\,T/10^9$ for milliseconds from simulated clocks $C$ and
+mapped register period $T$ in ps. These short runs diagnose the
+processor. They do not constitute reportable CoreMark scores.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Performance} & \multicolumn{3}{c}{Validation}\\
+Setting & Clocks & IPC & Est.\ ms & Clocks & IPC & Est.\ ms\\
+\midrule
+\StrideGU
+\bottomrule
+\end{tabular}
+\end{center}
+
+Use the same clocked, mapped ASAP7 RVT TT libraries, 0.70\,V,
+$25\,{}^\circ$C and 2\,fF load as Section~\ref{sec:carry_paths}.
+The last four columns give path delays in ps. Issue and WB
+restrict the endpoints to named register groups. Reg.\ covers
+all register pairs. All includes paths touching interfaces.
+There is no extracted wiring, external RAM timing or clock tree
+in these estimates. A delay exceeding 1,000\,ps misses the
+1\,ns mapping constraint.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Setting & Cells & $\mu\mathrm{m}^2$ & Issue & WB & Reg. & All\\
+\midrule
+\StridePhysical
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Does a lower correction count justify the predictor's
+cost on its own?}
+{Use the whole timer. Prism64 takes 26,025,033 clocks at
+1,086.0729\,ps, or 28.265\,ms. Its mapped area rises from
+44,983 to 47,049\,$\mu\mathrm{m}^2$. A design with a strict
+area budget could make a different choice.}
+
+\clearpage
+\subsection{Keep the fast filter as a regression test}
+\label{sec:stride_fir}
+
+A target workload can improve while an earlier example loses
+throughput. Keep both of the original 7,168-instruction schedules,
+the 4,096 independent products and both compiled calls. The
+calls retire 9,999 and 9,871 instructions and check all 1,024
+output values. Each entry through O3 is a clock count. The
+last column estimates the O3 call time at each mapped Reg.\ period.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Setting & MUL & Taps & Sliding & O1 & O3 & O3 $\mu$s\\
+\midrule
+\StrideRegressions
+\bottomrule
+\end{tabular}
+\end{center}
+
+The independent products sustain 3.996 retired instructions per
+clock. The interleaved and sliding filters sustain 3.852 and
+3.353. All settings also retire 32,768 independent ADDIs in
+8,192 consecutive four-instruction groups. On the load tests the
+isolated striped schedule grants 128 loads in 64 clocks. These
+are different experiments. None measures useful filter outputs
+per clock on a stream with pointer chasing.
+
+\paragraph{Why the compiler setting matters.}
+On the O3 call, Stride64 encounters 126 speculative reads for
+which the older stores cannot yet be proved safe, up from 43.
+Its ROB blocks allocation on 4,177 clocks, up from 3,436.
+A faster individual wakeup can move other requests into a busy
+part of the schedule.
+
+\RVWorked{Does the shorter wait for Glide64's retirement suffix
+help both versions of the C filter?}
+{Relative to Trim64, O1 drops from 6,387 to 5,341 clocks.
+O3 rises from 6,188 to 6,522. In O3, denials due to competing
+primary-port loads or stores rise from $0+87$ to $41+128$.
+Ordered reads grow from 127 to 212. Both programs still
+compute all 1,024 outputs correctly.}
+
+The cycle-by-cycle load test includes an ordered-only mode, two
+linked chains, younger wrong-path stores and delayed data.
+The latency and bank measurements count only reservations that
+survive their next-edge check. The raw GU issue histograms keep
+every attempt.
+
+\clearpage
+\subsection{Where can the missing clocks go?}
+\label{sec:stride_loss}
+
+Start with clocks on which nothing retires. Count recovery first,
+then discard of a stale snapshot, an empty row, an unissued head,
+an issued but incomplete head, and finally a completed head waiting
+to be accepted. These six classes do not overlap. The table shows
+the three largest Pulse64 classes and the total of all six.
+Corrections are counts. The remaining columns are millions of
+clocks on the performance input.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & & \multicolumn{4}{c}{Zero retirement} &
+ \multicolumn{2}{c}{Symptoms}\\
+Setting & Corrections & Recover & Incomplete & Ready & Total & ROB & No issue\\
+\midrule
+\StrideLosses
+\bottomrule
+\end{tabular}
+\end{center}
+
+A blocked allocation and a clock without a grant can overlap any
+retirement class. For instance, an unavailable result at the head
+may eventually fill the window. A full window can still issue
+older work. Pulse64 has 6,655,784 clocks blocked on ROB capacity
+and zero blocked for lack of physical names. The 112 names matter.
+More names alone would address no observed allocation denial here.
+
+\RVWorked{What if Spark64 eliminated every empty retirement clock
+but kept each existing retirement group intact?}
+{There are $24{,}576{,}791-9{,}543{,}288=15{,}033{,}503$ active
+clocks. Even this ideal compression gives only
+$27{,}853{,}338/15{,}033{,}503=1.853$ IPC. To reach 2.4, more
+instructions must retire together. A change in readiness or
+control can change the groups themselves.}
+
+\paragraph{Place a lower limit on active clocks.}
+Take the exact program order. Pack at most four instructions in a
+group and end a group before a discontinuous next PC. A group
+cannot span two packet rows. End it after a store as well. The
+ordered transfer terminates the retirement prefix. Within each
+remaining run of length $n$, even perfect readiness needs
+$\lceil n/4\rceil$ groups. Summing over the timer gives
+6,963,335 clocks for width alone, 8,326,332 with the PC cuts and
+8,819,128 including stores. We have ignored all extra cuts caused
+by late results, mispredictions or ordered loads.
+
+\RVWorked{Could ideal readiness alone give Prism64 2.4 IPC while
+preserving its measured recovery cost?}
+{Recovery uses 4,027,934 clocks with zero retirement. Those are
+disjoint from the 8,819,128 required active clocks. Dividing
+27,853,338 by their sum gives at most 2.168 IPC under that
+condition. A new machine may also shorten recovery or change
+the grouping rules.}
+
+\clearpage
+\subsection{A limit from the pipeline itself}
+\label{sec:stride_floor}
+
+The replay scheduler chose a particular order. A second calculation
+asks how early retirement could possibly occur under specified
+pipeline delays. As in Section~\ref{sec:deep_ports_floor}, give
+away the first window. Allow unlimited issue, perfect control,
+instantaneous admission and no memory ordering constraints.
+This last relaxation can violate alias dependencies. Its purpose
+is to rule out a proposed schedule, never to run a program.
+
+For instruction $i$, pack backward from its PC into rows of at
+most four sequential instructions. Stop at each nonsequential
+edge. Call the earliest index that still fits $a(i)$. Every older
+instruction must have vacated the window before $i$ can issue.
+Let $G_i$ denote earliest grant, $R_i$ earliest retirement and
+$P_i$ its register producers. With zero for missing predecessors,
+\[
+ G_i=\max\left(R_{a(i)-1},\ \max_{j\in P_i}(G_j+L_{ji})\right),
+ \qquad
+ R_i=\max\left(G_i+D_i,\ R_{i-1}+s_i,\ R_{i-4}+1\right).
+\]
+Use minimum grant-to-retire delays $D_i$ of six clocks, eight
+for a product. Set $L$ to one for ordinary results, five for
+products and initially two for every load consumer.
+With slots alone, $a(i)$ uses instruction count and $s_i=0$.
+With rows, $s_i=1$ across a nonsequential edge or after a store,
+zero otherwise. The bubble column requires one more clock after
+a store. In the selective column keep this bubble and permit
+two-clock load use only for loads and conditional branches.
+Other load consumers wait five clocks by assumption in this
+Spark64 sensitivity test. A storage row can contain a store and
+its suffix. The store cuts the retirement group only.
+We allow a grant on the very edge that frees a row.
+
+\begin{center}\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+ & \multicolumn{4}{c}{Optimistic IPC limits under stated delays}\\
+Entries & Slots & Rows & Bubble & Selective\\
+\midrule
+\StrideLimits
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Can a perfect predictor alone meet the target?}
+{At 64 entries, even the two-clock row calculation requires
+11,637,381 clocks. The 2.4 budget is 11,605,557. The shortfall
+is 31,824 clocks before issue conflicts or real memory ordering.
+The greedy replay could retire across rows and stores immediately
+after execution. These extra restrictions explain why the two
+calculations can give different answers.}
+
+\clearpage
+\subsection*{Decide what to change next}
+
+Of the 3,506,064 clocks saved from Pulse64 to Spark64, 1,351,904
+come from clocks charged to the list routine and 1,769,310 from
+state transitions. Together these account for 89.0\% of the
+difference. The matrix test saves 298,104. The \texttt{crc16}
+routine takes 819 more. This attribution tells us where the
+difference appears. It cannot isolate two overlapping causes.
+
+\paragraph{Check the new path.}
+Crest64 and Spark64 differ by only 82,795 performance clocks.
+Their mapped periods differ by 100.2263\,ps. In Spark64, a
+source tag in issue bank 2 controls which PC enters register
+read. On that path, clock-to-Q, combinational delay and setup
+consume $44.6098+956.2935+8.6571=1{,}009.5604$\,ps.
+A selector spanning every bank could lengthen this very path.
+
+\RVWorked{Why keep Spark64 when Glide64 removed more than a
+million completed-head waits relative to Trim64?}
+{Glide64 cuts those waits from 3,749,704 to 2,355,836. Incomplete
+head waits grow from 1,718,610 to 2,552,291. Across all classes
+the timer saves only 236,216 clocks. Spark64 instead combines
+the shorter permission path and local prediction. It preserves
+both compiled filter counts and takes 24.812\,ms on GU versus
+Glide64's 28.939\,ms, using each design's mapped period.}
+
+\paragraph{Compare organizations.}
+Nanhu's 2.405 IPC used an RV64GCB GCC O2 build and 100 iterations
+\cite[slide~18]{bao2021nanhu}. Those counters do not establish
+the same timer boundaries. The integration
+guide\footnote{\url{https://docs.xiangshan.cc/zh-cn/dev/integration/overview/}}
+lists six-wide decode and rename, 256 ROB entries, 192 integer
+physical registers, 80 load entries and 64 store entries.
+Its issue queues capture operands before issue. Most integer
+arithmetic takes one clock and a load feeding an ALU or load
+takes four. Spark64 selects from four banks before reading
+registers (Section~\ref{sec:deep_ports_alu}). Nanhu's staged
+predictor\footnote{\url{https://docs.xiangshan.cc/projects/design/zh-cn/nanhu/frontend/bp/}}
+combines target blocks, history tables, indirect prediction and
+a return stack. A two-clock reservation for selected consumers on
+Spark64 does not make the two load pipelines equivalent.
+
+\paragraph{Choose an experiment.}
+Spark64 still spends 4,004,212 clocks recovering. Even the minimum
+8,819,128 active clocks leave room for only 2,786,429 idle clocks
+at 2.4 IPC. Test recovery before retirement with checkpointed
+rename state, then allow a retirement group to span ready rows.
+Keep exceptions and store visibility in order. Recheck the issue
+path before pooling selection. The implementation history is in
+KryptoNyte change 104\footnote{\url{https://github.com/Ypologist/KryptoNyte/pull/104}}. Section~\ref{sec:cumulative_stride} summarizes the
+measured comparisons.
+\clearpage
+\endgroup
