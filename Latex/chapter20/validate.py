@@ -327,3 +327,5 @@ if __name__=='__main__':
     from terrace.report import verify as verify_terrace
     verify_terrace()
     litmus(args.herd, confluence=True)
+    from confluence.report import verify as verify_confluence
+    verify_confluence()
