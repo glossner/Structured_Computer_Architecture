@@ -269,16 +269,21 @@ def scaling():
     print(f'6 scaling runs, total dot product {exact:,}')
 
 
-def litmus(herd, crest=False, terrace=False):
+def litmus(herd, crest=False, terrace=False, confluence=False):
     database = herd.read_text() if herd else None
     runs, seen, counts = set(),set(),{}
     expected = {('spike',0)} | {(n,w) for n in ('Protected','Spatial','Twin','GuardedTwin','ReadPairTwin') for w in (0,1,5,11)}
+    label, ledger, distinct = 'Earlier systems', 'litmus.csv', 70
     if crest:
+        label, ledger, distinct = 'Crest Twin', 'crest/litmus.csv', 54
         expected = {('spike',0)} | {('VSpatial',w) for w in (0,1,5,11)}
     if terrace:
+        label, ledger, distinct = 'Terrace pair', 'terrace/litmus.csv', 72
         expected = {('spike',0)} | {('VSummitHart',w) for w in (0,1,5,11)}
+    if confluence:
+        label, ledger, distinct = 'Confluence', 'confluence/litmus.csv', 63
+        expected = {('spike',0)} | {('VConfluence',w) for w in (0,1,5,11)}
     allowed = {}
-    ledger = 'terrace/litmus.csv' if terrace else 'crest/litmus.csv' if crest else 'litmus.csv'
     for r in read(ledger):
         n,impl = r['test'],r['implementation']
         key = impl,int(r['wait_bound'])
@@ -298,8 +303,7 @@ def litmus(herd, crest=False, terrace=False):
                 check(len(allowed[n])==counts[n],n)
             check(obs in allowed[n], (n,obs))
     check(len(counts)==36 and len(runs)==36*len(expected), 'schedule count')
-    check(len(seen)==(72 if terrace else 54 if crest else 70) and sum(counts.values())==130,'distinct outcomes')
-    label = 'Terrace pair' if terrace else 'Crest Twin' if crest else 'Earlier systems'
+    check(len(seen)==distinct and sum(counts.values())==130,'distinct outcomes')
     print(f'{label}: {len(runs)-36} RTL outcomes and 36 Spike outcomes, {len(seen)}/130 RTL pairs observed')
     print('Model membership checked' if database else 'Use --herd for an independent membership check')
 
@@ -322,3 +326,4 @@ if __name__=='__main__':
     litmus(args.herd, terrace=True)
     from terrace.report import verify as verify_terrace
     verify_terrace()
+    litmus(args.herd, confluence=True)
