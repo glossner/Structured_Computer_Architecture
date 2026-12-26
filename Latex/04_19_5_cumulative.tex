@@ -510,6 +510,44 @@ cannot be combined with the older RV32I suite as extra observations
 of the same program.
 
 \clearpage
+% A companion to the preceding GU comparison. Keep the numbered
+% one-pass RV32I summary and its existing contents entry.
+\subsection*{Four-wide instruction credits, GU and FIR}
+\addcontentsline{toc}{subsection}{\protect\numberline{}Four-wide instruction credits, GU and FIR}
+
+The rows in Section~\ref{sec:packed_gu} share the same two
+100-iteration GU inputs and fixed filter images. Each GU performance
+row retires 27,853,338 instructions. Reg.\ and All are MHz from the
+register and worst overall mapped ASAP7 RVT TT delays, respectively.
+Use the register period for elapsed time and divide Pivot64's time
+by each row's time for speedup. Every FIR number is a kernel time.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{MHz} & \multicolumn{3}{c}{GU performance} &
+\multicolumn{3}{c}{FIR, $\mu$s}\\
+Setting & Reg. & All & IPC & ms & Speedup & Taps & O1 & O3\\
+\midrule
+\PackedSummary
+\bottomrule
+\end{tabular}
+\end{center}
+
+For the independent validation image, sliding filter, full harnesses
+and the separate all-path time estimates, see
+\texttt{chapter19/packed64/times.csv}.
+Each duration uses the measured clocks of its own image. Neither
+the product lanes nor the shorter load schedule changes the
+architectural instruction count in these comparisons.
+
+\RVWorked{What period would let Dash64 equal Pivot64 on GU performance?}
+{Its 14,120,635 clocks must fit in Pivot64's
+$20{,}600{,}437\times1{,}059.2509$ ps. The break-even period is
+about 1,545.33 ps. The actual mapped estimate of 4,879.105 ps
+misses that budget by a wide margin.}
+
+\clearpage
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 
