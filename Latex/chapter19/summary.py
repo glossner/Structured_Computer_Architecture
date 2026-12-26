@@ -26,6 +26,7 @@ import carry64_tables
 import stride64_tables
 import rejoin64_tables
 import packed64_tables
+import retime64_tables
 import taxonomy_tables
 import smt_tables
 from statistics import geometric_mean
@@ -338,6 +339,7 @@ def main():
     outputs.update(stride64_tables.render(stride64_tables.read(), csv_text))
     outputs.update(rejoin64_tables.render(rejoin64_tables.read(), csv_text))
     outputs.update(packed64_tables.render(packed64_tables.read(), csv_text))
+    outputs.update(retime64_tables.render(retime64_tables.read(), csv_text))
     outputs.update(taxonomy_tables.render(records, taxonomy_tables.read()))
     for name, text in outputs.items():
         path = HERE / name

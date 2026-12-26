@@ -1,0 +1,486 @@
+% Chapter 19 experiment record v1.32.0
+\input{chapter19/retime64/panels}
+\begingroup\normalfont\raggedbottom
+\clearpage
+\section{How much time can a speculative wakeup cost?}
+\label{sec:timing_gu}
+\index{DeepNyte!wakeup and cancellation}
+\index{timing!issue selection}
+\index{instruction scheduling!speculative wakeup}
+
+Span64 retires nearly twice as many instructions per cycle as
+Pivot64 on the GU performance input. It also takes almost three
+times as long. The first number comes from simulation. The second
+uses simulation clocks multiplied by the period from a mapped
+circuit. Before moving a register, calculate how large a change
+would reverse the ranking.
+
+\RVWorked{What clock period lets Span64 tie Pivot64 on this input?
+Would reaching 2.4 IPC at that period be sufficient?}
+{Pivot64 takes $20{,}600{,}437\times1{,}059.2509$ ps, or
+21.821 ms. Divide that time by Span64's 10,618,680 clocks to
+get 2,054.97 ps. At exactly 2.4 IPC the same 27,853,338
+instructions would take about 11.606 million clocks. The period
+would then have to fall to about 1.880 ns. Every schedule has
+its own time budget.}
+
+\subsection*{Follow the signal through the netlist}
+
+For this exercise, use the launch and capture registers in the
+static timing report. At each reported cell output, find the net
+in the mapped Verilog and the input pin it drives on the next
+cell. Include the final connection to the capture flop's D input.
+This gives an audit trail even when mapping has replaced the
+source-level names with numbers.
+
+On Span64, bit zero of the second load's store ticket launches
+the longest register path. It reaches bit 11 of the physical
+readiness vector through 173 combinational arcs. At arc 164 a
+buffer drives \texttt{shiftAmount\_12[3]} at 5,785.9746 ps. In
+the generated RTL this shift amount is a bit of the destination
+name chosen for issue lane three. The shift decodes the name
+into a one-hot mask. It is easy to mistake this for a shift
+instruction when reading the timing report alone.
+
+The ticket identifies preceding stores. Their addresses and
+data determine whether a private read may supply an operand.
+That decision can revoke work already in execution, affect
+which consumers are ready, change the priority selection and
+finally change a destination's ready bit. This explanation
+uses the Chisel and generated logic. The intermediate gates
+in the optimized netlist need not correspond one for one to
+Scala expressions.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Setting & Clock-to-Q & Logic & Setup & Period (ps)\\
+\midrule
+\TimingPaths
+\bottomrule
+\end{tabular}
+\end{center}
+
+Read across one row to reconstruct its limiting register path.
+All entries are picoseconds. Logic includes the intervening
+buffers. The period is derived from slack before rounding.
+Almost all the time is spent between the flops. The two
+endpoints can change when we alter that logic.
+
+\clearpage
+\subsection*{Separate a promise from permission to write}
+
+Consider a load followed by an integer consumer. The numbers
+below are clock offsets from the load grant, assuming a free
+port, a useful private read and no competing grant. They
+describe the earliest schedule. A dependent load chain checks
+the interval directly in the simulator.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rll@{}}
+\toprule
+Offset & Span64 & Arc64 and its descendants\\
+\midrule
+0 & Grant load & Grant load\\
+1 & Address and consumer grant & Address, reserve read\\
+2 & Validate, bypass and execute & Validate, grant consumer on promise\\
+3 & & Bypass registered reply and execute\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Arc64 captures the slot, physical name, validity, success and
+extended data of each read together. The store queue still
+checks older addresses and byte coverage before permitting a
+private value. A binding access takes priority on the shared
+port. All eleven potential register writers now have a
+register before the physical file. Reads and retirement can
+bypass this register while the file is being written. This
+is a combined change to response and write timing.
+
+If a failed offer was consumed, suppress execution of that
+grant group and restore its issue entries. Revoke the
+provisional integer destinations and restore any partially
+collected store operands. The rejected load must obtain a
+binding result in order. An unconsumed failure needs no
+consumer replay. Redirect checks invalidate younger responses
+even if a corrected instruction will reuse the same slot.
+Only the oldest eligible binding access can make a store
+visible or report an access exception. Private probes are
+restricted to the designated, side-effect-free scratch region.
+
+\RVWorked{A refused probe presents 99 on its data wires.
+The ordered read supplies 41. A branch on equality with 41
+skips a store at offset 16. Which stores can become visible?}
+{In the directed test the older store at offset 12 succeeds.
+The branch uses 41 and the next visible store is at offset 20.
+If the ordered read faults, only the store at 12 survives.
+The test checks the exact retirement prefix, faulting PC,
+cause and address. A refused probe cannot create a trap.}
+
+Here is the retirement trace asserted by
+\texttt{branchBinding} in \texttt{PackedPrecisionSpec.scala}.
+Each number in the middle column is an instruction index,
+starting at zero. Store addresses in the last column are
+byte offsets from register \texttt{x0}.
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Binding result & Retired indices & Store offsets\\
+\midrule
+41 & 0, 1, 2, 3, 4, 5, 8 & 12, 20\\
+Access fault & 0, 1, 2, 3 & 12\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Instruction four is \texttt{lw x5,0(x4)}. Instruction five
+compares \texttt{x5} with 41 in \texttt{x7}. If the load
+faults, its PC is the start PC plus 16 bytes. The reported
+fault address is the value in \texttt{x4}, \texttt{0x80000000}.
+The trap interface stops the teaching core at that boundary.
+
+\clearpage
+\subsection*{How much selection belongs in one clock?}
+
+In Arc64 the ticket is no longer the launch point. The new
+path runs from a bit of the registered redirect position to
+\texttt{ready[72]}. Its 110 combinational arcs include 15
+buffers taking 1,107.8648 ps in total. By arc 95 the timing
+report names instruction bit 27 of the selected fourth lane.
+The path still includes selection and generation of a wakeup.
+Two scheduling policies help separate a shorter circuit from
+a change in which instructions are allowed to issue.
+
+\paragraph{One winner per stripe.}
+Bay64 partitions the 64 positions by the two low bits of
+their slot numbers. Each of four selectors chooses the oldest
+ready entry among sixteen. Compare the four winning ages,
+order the grants and leave any excess load in the window.
+Decode each possible fast destination at its resident slot.
+If two useful instructions occupy the same stripe, a free
+unit in another stripe cannot accept the second ordinary
+instruction. The separate adjacent Boolean or shift
+companion rule still applies.
+
+\paragraph{Compute age while choosing a winner.}
+Cove64 implements the same policy. For a candidate in position
+$k$, another stripe beats it exactly when that stripe has
+\emph{any} eligible entry older than $k$. Test the suffix
+from the head first, then the wrapped prefix. Count the
+stripes that beat $k$ to find its lane. Count just those
+whose winners are loads to check port availability. This
+avoids encoding the winning indices and subtracting the
+head before comparing them. Each source locally compares
+the two request and two response tags. Ordinary fast
+integer wakeups need not wait for load-port arbitration.
+
+\paragraph{Keep the full pool.}
+Quay64 instead preserves Arc64's oldest-four policy. Divide
+the two halves of the circular scan into eight-position
+segments. Each segment supplies up to four local candidates
+and four bits answering whether it has at least one, two,
+three or four candidates. A parallel prefix combines only
+these counts. The payload stays local until the lane offset
+is known. Tentative tag comparisons can start before the
+current redirect check. A redirect prevents every new grant.
+The independent kill checks on execution, completion and
+writeback still apply.
+
+\RVWorked{Suppose two preceding segments contain one and two
+ready instructions. How many can the next segment contribute?}
+{At most one. Three older candidates already occupy lanes
+zero through two. Once the prefix reaches four, later
+segments can contribute no ordinary winner. A load denied
+by the two-port quota keeps its place in the window.}
+
+\clearpage
+\subsection*{Keep the work and the clock boundary fixed}
+
+Each simulation runs the original GU performance or validation
+image for 100 iterations. Both use the same RV32I with Zmmul
+toolchain as Section~\ref{sec:packed_gu}, GCC 14.2.0 with
+\texttt{-O3 -funroll-loops}. Count the 27,853,338 performance
+or 27,880,413 validation instructions inside the respective
+timers. Compare the complete execution including startup and
+termination with Spike. Check the five checksums against native
+execution for each input. The short runs provide no official
+CoreMark score.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Performance} & \multicolumn{2}{c}{Validation} &
+\multicolumn{2}{c}{Estimated ms}\\
+Setting & Clocks & IPC & Clocks & IPC & Perf. & Valid.\\
+\midrule
+\TimingGU
+\bottomrule
+\end{tabular}
+\end{center}
+
+Use the same mapped ASAP7 RVT typical--typical library at
+0.70 V and 25~$^\circ$C. Apply the common 1,000 ps trial clock,
+50 ps input transition, zero input and output delays and
+2 fF output load. Reg. includes clock-to-Q, the slowest
+register-to-register logic and setup. All includes the
+interface paths as well. Both periods are in picoseconds.
+Area is the sum of mapped cell areas in thousands of
+$\mu\mathrm{m}^2$. Tie is the period required to equal
+Pivot64 on the performance input. The final column uses the
+all-path period instead of the register period.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Setting & Arcs & Reg. & All & Area & Tie (ps) & All (ms)\\
+\midrule
+\TimingBudget
+\bottomrule
+\end{tabular}
+\end{center}
+
+A shorter period can pay for extra cycles. The GU table uses
+each row's own clock count times its own register period.
+The external instruction source and scratch memory are outside
+the mapped core. There is no placed clock tree, extracted
+interconnect or demonstration of routed timing closure.
+
+\clearpage
+\subsection*{Find the next limiting path}
+
+Group paths by the register that captures the result. For
+each column report the longest delay in picoseconds, including
+setup. Wake includes the readiness and initialization bits.
+Select includes the issue-to-execute registers. Pending covers
+the issue mask and partial operands. Write covers the physical
+file and its staged inputs. Rename includes the return-stack
+checkpoints. Predict includes history and training state.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Setting & Wake & Select & Pending & Write & Rename & Predict\\
+\midrule
+\TimingEndpoints
+\bottomrule
+\end{tabular}
+\end{center}
+
+The columns represent competing paths. Adding them would
+count several paths that operate in parallel. The accompanying
+files include every capture group and the individual pin
+connections on the overall register path.
+
+\RVWorked{Would it suffice to reduce the entire wakeup
+logic to a single gate in Span64?}
+{Even its path from fetch bit four to a saved return-stack
+bit takes 2,968.6776 ps. If that path remained unchanged,
+it would exceed the 2,054.97 ps budget before considering
+any other endpoint. The 5,880.5630 ps selection path is
+another independent reason to measure several endpoints.}
+
+\paragraph{Ideas from other implementations.}
+The XiangShan design notes describe age groups, wakeups
+scheduled from execution latency and advance checks for
+writeback conflicts. They distinguish choosing a candidate
+from cancelling it late.\footnote{XiangShan, V2R2,
+\emph{Issue Queue}, \url{https://docs.xiangshan.cc/projects/design/en/kunminghu-v3/backend/Schedule_And_Issue/IssueQueue/},
+and \emph{Issue Queue Entries}, \url{https://docs.xiangshan.cc/projects/design/en/kunminghu-v2/backend/Schedule_And_Issue/IssueQueueEntries/}.}
+Its data path uses two operand-generation stages, a cache
+of recent results and registered file writes. Slicing the
+data width is different from assigning entries to banks
+by address. BOOM v2 gives issue and register read separate
+cycles.\footnote{XiangShan, V2R2, \emph{Data Path},
+\url{https://docs.xiangshan.cc/projects/design/en/kunminghu-v3/backend/DataPath/DataPath/}.
+Celio et al., \emph{BOOM v2}, Sec.~3.3,
+\url{https://www2.eecs.berkeley.edu/Pubs/TechRpts/2017/EECS-2017-157.pdf}.}
+The four trials here retain a common physical file and
+bypass network. Their clock estimates come only from the
+mapped DeepNyte variants.
+
+\clearpage
+\subsection*{What does a busy issue window tell us?}
+
+For each performance clock let $R$ be the smaller of four
+and the observed number of candidates. Let $G$ count grants
+and $I$ count architectural instructions inside the timer.
+For $N$ clocks the issue-slot deficit is
+\[
+  4N-I=(4N-\textstyle\sum R)+(\textstyle\sum R-G)+(G-I).
+\]
+The terms measure missing candidates, candidates left
+ungranted and net excess grants. The last term includes
+speculation, split stores, retries and the timer boundaries.
+The first term includes absent work as well as waiting
+operands. This identity assigns slots without assuming
+that fixing one cause would save that many cycles.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{Millions of slots} &
+\multicolumn{2}{c}{Millions of clocks} & Millions\\
+Setting & Missing & Ungranted & Excess & ROB full & No retire & Linked\\
+\midrule
+\TimingSlots
+\bottomrule
+\end{tabular}
+\end{center}
+
+The two clock columns overlap each other and the slot
+counts. Linked counts how often a companion borrowed
+lane three. On a redirect a tentative tag may still
+contribute to $R$ even though permission to issue is zero.
+
+\paragraph{A regression hidden by independent arithmetic.}
+Both assembly filters retire 7,168 instructions in 1,796
+clocks on every packed setting here. Yet a change in the
+issue policy can delay the address of an older store.
+The younger load may then have to wait for an ordered
+access. In the table, the first two counts are compiled
+kernel clocks. All remaining columns refer to O3. Unproven
+counts eligible read attempts with older stores for which
+neither disjointness nor coverage was established. Ordered
+counts acknowledged binding reads. Full and Idle count
+clocks with a full ROB or zero grants, respectively.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Setting & O1 & O3 & Unproven & Ordered & Full & Idle\\
+\midrule
+\TimingFIR
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Did the striped designs run a longer filter?}
+{No. Each O3 kernel retires 9,871 instructions, performs
+4,096 products and checks all 1,024 outputs. Going from
+Arc64 to Bay64 adds $5{,}440-2{,}934=2{,}506$ clocks.
+Ordered reads rise from 46 to 345. These counts are
+consistent with changed scheduling. Dividing the extra
+clocks by the extra reads would not isolate memory latency.}
+
+\clearpage
+\subsection*{Choose by time, then explain the choice}
+
+The first cut provides a useful check on the arithmetic.
+Arc64 spends 1,135,595 more clocks than Span64 on GU
+performance. The clocks retiring no instruction increase
+from 574,054 to 1,669,182. Thus 1,095,128 of the extra
+clocks appear in the empty-retirement count. That is a
+partition of measured time, not proof that every extra
+empty clock was caused by a load. Readiness, predictor
+training and store availability can all change together.
+
+\RVWorked{Arc64 dropped below 2.4 IPC. Did the response
+register save time?}
+{The mapped period fell from 6,026.6758 to 4,142.5840 ps.
+The estimated time fell from 63.995 to 48.693 ms, a
+23.91\% reduction. At the new clock count, matching
+Pivot64 still requires a period no greater than
+1,856.43 ps. Increasing IPC and reducing time are
+different tests.}
+
+The striped design illustrates a different trade.
+In Bay64 the deficit from missing candidates falls
+from Arc64's 15.219 million slots to 14.214 million.
+Yet ungranted slots rise from 1.249 to 4.673 million.
+Eligible entries can compete for the same stripe.
+A waiting instruction is counted again on the next
+clock, so a higher candidate count can be a symptom
+of a restriction.
+
+\RVWorked{What period must a striped selector achieve to
+beat Arc64's performance time?}
+{Bay64 takes 12,433,361 clocks. Its period must be less
+than $4{,}142.5840\times11{,}754{,}275/12{,}433{,}361$ ps,
+or 3,916.32 ps. Compare against this limit before
+concluding that fewer selector inputs paid for the
+lost flexibility.}
+
+\RVWorked{Which clock would you use if the bypass counter
+had to reach another block on every edge?}
+{For Bay64 the register path ends at an operand tag and
+takes 3,851.0120 ps. The path to the
+\texttt{events\_bypass} output takes 4,068.8701 ps under the
+same constraints. Use the latter if this interface must
+meet the clock. Bay64 then takes 50.590 ms instead of
+47.881 ms. Arc64 takes 48.693 ms either way. The ranking
+reverses. The timing analysis keeps the output visible.}
+
+Cove64 shortens Bay64's 100-arc path to 79 arcs and
+cuts the performance estimate from 47.881 to 38.041 ms.
+Quay64 keeps the full pool and wins among these four
+trials on both inputs and both timing boundaries. Its
+performance estimate falls to 34.866 ms. That saves
+45.52\% against Span64 at 2.44\% more mapped cell area.
+It still takes 1.60 times Pivot64's time. The highest
+IPC belongs to Span64. Pivot64 remains the fastest
+of these controls.
+
+\clearpage
+\subsection*{Check what each counter actually observes}
+
+Two implementations of a policy provide a useful experimental
+control. On both GU inputs, Bay64 and Cove64 agree on all
+76 recorded fields apart from the configuration name. Arc64
+and Quay64 agree on 69. The differences are total observed
+readiness, the five readiness histogram bins and the number
+of clocks reporting contention. They agree on every grant
+and retirement histogram bin. Both pairs give byte-identical
+cycle logs for each of the two compiled filters and six
+arithmetic schedules.
+
+\RVWorked{Quay64 records 40,860,692 ready candidates in
+the performance run. Arc64 records 40,714,213. How many
+extra instructions issue?}
+{Zero. Both grant 30,549,378 instructions. Quay64 compares
+tentative tags before checking the current redirect. The
+146,479 extra observations include candidates on clocks
+when permission to grant is zero. Even after capping the
+count at four, it rises by 83,206. The same number of
+slots moves from the missing column to the ungranted
+column. Neither the work nor the time in clocks changes.}
+
+\paragraph{Where to cut next.}
+Quay64's longest register path now starts at fetch bit
+four and ends at bit 233 of return-stack checkpoint 63.
+The latter belongs to the eighth saved word. The circuit
+can admit a fresh predicted packet, update an eight-word
+stack in program order and save a copy at each control.
+The stack checkpoints alone occupy $64\times248=15{,}872$
+flops. A new experiment could register a predicted packet
+before admission, then checkpoint a stack pointer and
+retain overwritten words until recovery is impossible.
+It would have to show correct rollback through nested calls,
+returns and wraparound, and measure any added refill bubble.
+Shortening only the issue path cannot remove this limit.
+Conversely, even a perfect stack checkpoint would leave
+2,854.14 ps to the issue registers and 2,660.24 ps to
+prediction state. Both exceed the 1,856.43 ps budget.
+
+\paragraph{Reproduce the comparison.}
+The generator and the precision tests use
+\texttt{PackedDeep.scala} and \texttt{PackedPrecisionSpec.scala}
+in the DeepNyte RV32I project. Run the normal window checks
+for each setting. The 40 integer and four multiply tests
+run against Spike with and without memory waits. Separate
+tests exercise refusal, rollback and the two private ports
+with 0, 6 and 19 added wait clocks. The independent streams
+sustain four integer additions or four product grants per
+clock. A dependent product chain needs five clocks between
+grants. These are different questions about the same pipelines.
+
+The exact source revisions, generated-file digests, cycle
+witnesses and pin-by-pin path reconstruction are in
+\texttt{chapter19/retime64}. Regenerating all five packed
+settings at KryptoNyte revision \texttt{e338f64} reproduces
+the measured SystemVerilog bytes. The textbook release
+snapshot remains unchanged.
+
+\clearpage
+\endgroup

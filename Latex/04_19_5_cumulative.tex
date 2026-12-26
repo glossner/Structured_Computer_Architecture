@@ -548,6 +548,52 @@ about 1,545.33 ps. The actual mapped estimate of 4,879.105 ps
 misses that budget by a wide margin.}
 
 \clearpage
+\subsection*{Four-wide timing trials on the same GU and FIR inputs}
+\addcontentsline{toc}{subsection}{\protect\numberline{}Four-wide timing trials on the same GU and FIR inputs}
+
+The control and all four trials from
+Section~\ref{sec:timing_gu} keep 64 instruction positions,
+112 physical names, the same predictor and two read paths.
+Arc64 and Quay64 consider the full issue pool. Bay64 and
+Cove64 accept one ordinary winner per stripe. Pivot64 is
+the earlier four-wide, row-based time reference. The two
+MHz columns are reciprocals of the mapped ASAP7 RVT TT
+register and overall periods. Use the register estimate for
+all times in this table. Speedup divides Pivot64's GU time
+by the row's GU time.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{MHz} & \multicolumn{3}{c}{GU performance} &
+\multicolumn{3}{c}{FIR, $\mu$s}\\
+Setting & Reg. & All & IPC & ms & Speedup & Taps & O1 & O3\\
+\midrule
+\TimingSummary
+\bottomrule
+\end{tabular}
+\end{center}
+
+IPC counts original timed instructions. Taps uses the
+register-resident schedule. The sliding schedule takes
+the same 1,796 clocks on all five packed versions. O1
+and O3 are complete compiled kernels with identical input
+and output data. The validation runs, sliding schedules,
+whole harnesses and interface-limited times appear in
+\texttt{chapter19/retime64/times.csv}. A higher grant
+rate on arithmetic alone does not determine the time
+required by a program that also loads and stores data.
+
+\RVWorked{How close is Quay64 to both design goals?}
+{For 2.4 IPC the performance run must take at most
+11,605,557 clocks. Quay64 needs 148,718 fewer clocks.
+At its measured count, a tie with Pivot64 requires
+1,856.43 ps. Starting from 2,966.26 ps requires a 37.42\%
+period reduction. Even recovering Span64's cycle count
+would leave the 2,054.97 ps budget below the current
+clock estimate.}
+
+\clearpage
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 
