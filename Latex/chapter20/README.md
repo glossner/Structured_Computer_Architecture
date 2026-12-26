@@ -1,13 +1,16 @@
 # SummitNyte laboratory
 
-These are proposed KryptoNyte commits. The experiment uses standard RV64GC
+See [the cumulative four- and eight-wide window](crest/README.md) for the
+v1.33.0 comparison, guard tests and reproducibility instructions.
+
+The following revisions identify the earlier stages of the study. The experiment uses standard RV64GC
 encodings, the LP64D ABI and a shared source corpus rebuilt for this target.
 Keep the RV32 study separate. NVIDIA's [Olympus optimization guide](https://docs.nvidia.com/olympus-cpu-core-software-optimization-guide-dp12531-001v0-7.pdf)
 and [Vera guide](https://docs.nvidia.com/dccpu/vera-perf-tuning-guide/vera-cpu-and-superchip.html)
 supply the public resource comparison. Our ROB size, widths, pipeline cuts,
 scheduler, predictors, cache model and latency choices are independent.
 
-## Inspect the proposed revisions
+## Inspect the earlier revisions
 
 Use separate clean checkouts. A test-only change on a lower branch
 need not be present in the checkout used for a later hardware experiment.

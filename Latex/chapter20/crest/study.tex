@@ -1,0 +1,565 @@
+% Chapters 19 and 20, experiment record v1.33.0
+\input{chapter20/crest/panels}
+\clearpage
+\section{What should a wider machine inherit?}
+\label{sec:crest}
+\index{SummitNyte!Crest}
+\index{issue queue!head-of-line blocking}
+\index{retirement!interrupt boundary}
+
+Take eight queues with one instruction visible at each head. Put an
+instruction waiting on a divide at the head of each queue, and a
+ready add immediately behind it. Sixteen instructions are present.
+How many adds can this scheduler issue? None. More decoders can
+lengthen the queues without exposing a single one of those adds.
+
+\subsection{Choose the work before counting the lanes}
+
+Paired is our existing RV64GC control. Its eight intake lanes and
+eight retirement positions are real. Selection sees the heads of
+eight queues, each sixteen entries deep. The forty rows of eight ROB
+positions carry the names of their results. A partially occupied row
+still reserves a row. Loads wait for the oldest row. The 416-name
+configuration bound is easy to misread as a free pool of 416
+arbitrarily selectable registers.
+
+Consider a second family, Crest. Start with the techniques from
+Section~\ref{sec:supply_gu}. Make a physical name for each new
+instruction, track its individual position, and search all pending
+instructions for eligible work. Implement the control, memory
+and exception rules for RV64GC before increasing the width.
+Crest4 tests this choice at four lanes. Crest8 doubles several
+resources together. Both run one architectural instruction stream.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Resource & Paired & Crest4 & Crest8\\
+\midrule
+Instruction bytes per read $\times$ addresses & $32\times1$ & $16\times2$ & $32\times2$\\
+Maximum predecoded positions & 8 & 8 & 16\\
+Rename, dispatch, issue and retirement, each & 8 & 4 & 8\\
+ROB positions & $40\times8$ & 64 & 128\\
+Issue positions visible to selection & 8 heads & 64 & 128\\
+Physical names including FP & row versions & 128 & 192\\
+Maximum control checkpoints & 16 & 64 & 128\\
+Load credits and store entries & 96 shared & 32 and 16 & 64 and 32\\
+Integer lanes and branch grants & 8 and 4 & 4 and 4 & 8 and 4\\
+Product paths, divide-capable subset & 2, 2 & 4, 2 & 4, 2\\
+Load and store limits & 4 and 2 & 2 and 2 & 4 and 2\\
+Fast scalar floating-point paths & 6 & 3 & 6\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The front-end count is the maximum number of candidate instructions
+the two regions can present. Dispatch takes a prefix that fits in
+the window.
+One grant consumes an issue position even if it uses a specialized
+unit. Multiply and divide share two inputs. A divide may keep its
+unit occupied for many clocks. Two more paths accept products.
+The other limits cannot be added to get a simultaneous issue rate.
+The direct-memory experiment supplies two independent instruction
+reads and eight data banks. A bank permits two read probes or a
+committed write. Backing storage and address translation have
+different costs in the shared system.
+
+\subsection{Trace an instruction through Crest}
+
+\begin{enumerate}
+\item Fetch two candidate regions. A tagged successor prediction
+supplies the second address. Determine each instruction's length,
+then follow the direction prediction, an indirect target or the
+eight-entry return stack. A 512-entry local history table supplies
+ten-bit histories to 2,048 two-bit counters. Separate 512-entry
+tables hold tagged indirect targets and region successors.
+Validate the first region's successor
+before admitting a second region. Even a correct address may
+start with an operation that needs the precise hart. In that case
+a checked address need not contribute a second packet.
+\item Consume queued instructions, then fill any remaining slots
+from arriving instructions. Rename in program order. An earlier
+destination in this group is the name seen by a later source.
+Each instruction consumes a position and a name. An instruction
+without a destination returns its temporary name at commit. A
+writer returns the superseded name. For Crest8, 64 architectural
+names and 128 simultaneous allocations explain the 192 entries.
+\item An integer result or a successful local read can make a
+consumer eligible on the following clock. Ordinary ready grants
+take priority. If a slot in the upper half remains free, its two
+sources may also select results from the lower half on this edge.
+The new operation still commits independently. A chain of 64 \texttt{addi} instructions produced 32 zero-clock intervals and 31 one-clock intervals
+between successive retirements. These 63 gaps include grouping at commit. The corresponding
+multiply chain had 63 intervals of five clocks and double-precision
+multiply-add had 63 of eight.
+\item A load gets a ticket identifying the older stores. Their
+addresses and data can arrive separately. Unknown addresses block
+the load. The youngest overlapping older store may supply it when
+it covers every requested byte. Partial coverage waits. The
+direct-memory path requires a successful response before waking a
+consumer. Untranslated private RAM makes this simpler than an
+interface that can revoke a response later.
+\item On a wrong prediction, retain the oldest correcting branch.
+Restore its post-rename map, allocation position, store tail and
+return stack. Discard tentative direction history. An unfinished
+older long operation may have to issue again. A late result cannot
+update a recycled name. At retirement, take only the oldest
+contiguous completed prefix. A store requires acceptance before
+the prefix can pass it.
+\end{enumerate}
+
+\summitquestion{A student sees two dependent adds granted in one
+clock. Has the machine executed one fused instruction?}
+{Each add still has a destination, a place in the retirement
+stream and a recovery point. A short path from one lane to another
+saves a grant interval. It also puts two operations and an operand
+selector into one combinational timing budget. A retirement trace
+alone cannot measure that path.}
+
+\subsection{Where speculation must stop}
+
+The architectural hart lends the window its PC and register values
+only at a precise boundary. The window requires a uniform permission
+grant for ordinary RAM, no live reservation or privilege override,
+and bare addressing. The precise hart keeps ownership of translation,
+atomics, device operations, CSRs and exceptional instructions.
+For example, the simulator maps an exit word inside the RAM range.
+An early prototype let a younger register write pass an exit store.
+The driver rejected it. Excluding that doubleword from speculative
+access and handling it in order repaired the boundary. Another
+early test tried to enter supervisor mode without first granting RAM
+access. The corrected setup installs the grant and still tests denials.
+
+The timer fixture alternates an increment with a store of its result,
+768 times. The handler inspects the saved PC, register and memory,
+then executes \texttt{mret}. With no inserted waits the interrupt
+arrived between an increment and its store, at PC
+\texttt{80000784}. With waits the direct versions had retired
+71 instructions of the sequence. The shared version had retired 79.
+The same invariant applies for any interruption point.
+
+\summitquestion{After 465 instructions of the sequence, what must
+the register and memory contain if both started at zero?}
+{There were 232 complete pairs and one more increment. The register
+must contain 233, memory must contain 232 and the saved PC must
+address the store of 233. The driver checks the cause, the return PC
+and every instruction in the sequence. A final value of 768 alone
+would miss an early store. See Section~\ref{sec:rob}.}
+
+The zero-wait trace below comes from Crest8. Clock numbers start
+at reset. Only selected events are shown. The interrupt row gives
+the saved PC. Every other PC names a retired instruction.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rlll@{}}
+\toprule
+Clock & PC (hex) & Event & Architectural effect\\
+\midrule
+281 & \texttt{80000780} & Increment & \texttt{x9} becomes 233\\
+283 & \texttt{80000784} & Timer interrupt & Store still pending\\
+288 & \texttt{80001864} & Read \texttt{mcause} & Interrupt bit and cause 7\\
+301 & \texttt{80001880} & Read \texttt{mepc} & \texttt{x6} gets \texttt{80000784}\\
+307 & \texttt{800018a4} & Read memory & \texttt{x28} gets 232\\
+311 & \texttt{800018bc} & \texttt{mret} & Resume at saved PC\\
+315 & \texttt{80000784} & Store & Write 233\\
+315 & \texttt{80000788} & Increment & \texttt{x9} becomes 234\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The last two rows show why retirement still needs an order
+\emph{within} one clock. The store must use the old physical
+name of \texttt{x9}. Reading the final register map for that clock
+would give 234. A checker that sampled only the final contents of
+\texttt{x9} would miss the error. The trace preserves the order. The rename map and source tags
+implement it.
+
+\clearpage
+\subsection{Run the same program on three machines}
+\label{sec:crest_gu}
+
+Use the unmodified EEMBC CoreMark v1.02 kernels, 2,000 bytes and
+100 iterations. Compile for RV64GC with GCC 14.2.0, the LP64D ABI,
+\texttt{-O3 -funroll-loops} and the medium-any code model. Link once
+per seed set. Keep the same two binaries for all three direct-memory
+tests. The older 405,020-instruction functional test used a different
+compiler, one iteration and a whole-program interval. Its 315,194
+clocks on Paired, 128,154 on Crest4 and 89,471 on Crest8 are useful
+smoke checks. They do not enter the table below.
+
+In the first short trial, the new four-wide scheduler with two
+product inputs took 135,130 clocks. A second trial supplied four
+products and let an arriving instruction use an empty fetch queue
+immediately. It took 128,152 clocks. A separate architectural test
+caught the exit-store error described above. The corrected machine
+takes two clocks more here. Keep the failed trial for diagnosis
+and exclude it from the long comparison. The trial changed two
+features together, so the 6,978 clocks cannot be assigned to either
+feature alone.
+
+Count from the first retirement after \texttt{start\_time} returns
+through the call to \texttt{stop\_time}, inclusive. Charge each
+boundary clock once. Performance retires 34,359,338 instructions in
+this interval. Validation retires 34,352,963. The driver compares
+the entire application through its successful host write with Spike,
+including setup and result checking. This covers 34,373,579 and
+34,367,274 retirements respectively. Native runs independently
+check the seed, list, matrix, state and final CRCs. The two final
+CRCs are \texttt{988c} and \texttt{844d}. This fixed-work test measures
+retired IPC. The native program warns that the run is shorter than
+the required ten seconds. Use its CRCs as a numerical check only.
+There is no official CoreMark score.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Performance} & \multicolumn{2}{c}{Validation} & Cycle\\
+Core & Width & Clocks & IPC & Clocks & IPC & ratio\\
+\midrule
+\CrestCycles
+\bottomrule
+\end{tabular}
+\end{center}
+The ratio divides Paired performance clocks by this row's performance
+clocks. It would equal the elapsed-time speedup if both machines
+ran at the same clock frequency. Their usable frequencies remain
+unmeasured. The earlier mapped periods belong to different circuits.
+
+Paired and Crest8 both admit eight instructions. Yet Crest4 more
+than halves Paired's cycle count with only four lanes. Making more
+work visible, filling unused positions and letting loads proceed
+out of order can matter more than nominal width. Doubling the
+Crest width \emph{and} window takes performance IPC from 3.2454
+to 4.5891, a factor of 1.414. To finish sooner, Crest8 must keep
+its period below 1.414 times Crest4's. The extra instruction read,
+wide age selection, bypasses and memory banks all have to fit
+within that allowance.
+
+\summitquestion{Does the four-wide design have to run at the
+Paired clock rate to tie its time?}
+{No. The time ratio equals the cycle ratio times the period ratio.
+For the performance image Crest4 can take
+$26{,}899{,}101 / 10{,}587{,}212 \simeq 2.54$ times as long per
+cycle and still tie. The number is a break-even condition. A
+physical implementation must determine whether the wiring,
+selection and forwarding fit that budget.}
+
+\subsection{Count the slots once at each boundary}
+
+Here the interval is the \emph{whole application}. Active counts clocks
+in the accelerator. Corrections, resource pressure and full retirement
+groups can overlap. The peak count of live controls shows the
+number in flight, including ones resolved but still awaiting retirement.
+Paired counts an in-packet continuation from position zero. Crest
+counts a second packet that supplied at least one valid instruction.
+The paired counts measure different hardware events.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Core & Active & Corrections & Controls & Paired & ROB & IQ & Full groups\\
+\midrule
+\CrestPressure
+\bottomrule
+\end{tabular}
+\end{center}
+
+For Crest, ROB pressure counts active admission clocks with fewer
+credits than a full group. IQ pressure requires the pending mask
+to fill the entire window. Paired can block on an individual FIFO
+while other queues are empty. This distinction helps explain the
+9,917,102 IQ-pressure clocks on Paired. Do not interpret that count
+as a guaranteed saving.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Core & Boundary & A & B & C & Used & Total slots\\
+\midrule
+\CrestBudgets
+\bottomrule
+\end{tabular}
+\end{center}
+
+At rename, A counts positions without supplied instructions, B
+counts supplied positions without ROB credits, and C counts the
+remaining losses, including memory quota and correction. Used counts
+admissions. At issue, A counts positions without a pending candidate,
+B counts unfilled positions after considering ready operands and
+actual links, and C is the residual from constraints on ready work.
+Used counts grants. Repeated, speculative and later squashed grants
+are real uses of a port. They are absent from the retired IPC numerator.
+Each row sums to active clocks times width. Never add rows at different
+boundaries.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+& & & & \multicolumn{4}{c}{Waiting to finish}\\
+Core & End & Long & Binding & Load & Store & Branch & Other\\
+\midrule
+\CrestLoss
+\bottomrule
+\end{tabular}
+\end{center}
+At retirement, charge every empty position to the first instruction
+that stopped the prefix. End means there was no next position.
+Long covers an outstanding execution pipeline. Binding includes a
+completed head awaiting retirement conditions. The last four
+categories distinguish the operation still to complete. Such a
+charge tells us where to look. It does not establish that removing
+one wait would recover every charged slot.
+
+The average number of occupied positions rises from 38.33 of 64
+to 85.26 of 128. On Crest8, 2,464,588 clocks see fewer than eight
+credits, yet the whole issue pool is never full. Loads retry
+1,520,588 times and the control logic corrects 372,688 predictions.
+On some clocks a long dependence chain holds the oldest positions,
+preventing both retirement and admission of later independent work.
+The counters describe this possibility without assigning the same
+clock to three separate causes.
+
+\summitquestion{The wider design has 59,925,800 active issue
+positions. Would another general execution lane be the obvious
+way to recover the unused ones?}
+{Subtract 39,595,041 grants. Of the 20,330,759 vacant positions,
+18,133,465 (89.2\%) lacked an eligible operand combination, even
+after allowing actual links. Only 122,201 had ready work but no
+grant. Another lane alone cannot supply a missing value. Examine
+load response and producer-to-consumer paths first. The count
+covers the whole active window, while IPC uses only the timer interval.}
+
+\subsection{Read a reference result as a measurement}
+\label{sec:crest_reference}
+
+XiangShan's 2021 Nanhu presentation reports 31,217,108 instructions
+and 12,979,299 clocks, or 2.405 IPC, on an RV64GCB build with GCC
+10.2, \texttt{-O2} and 100 iterations.\footnote{Y. Bao,
+\emph{XiangShan}, RISC-V Summit, 2021,
+slide 18.
+\url{https://talks-pubs.xiangshan.cc/slides/20211206-RISC-V-Summit-Yungang-Bao-XiangShan.pdf}.}
+The Kunminghu V3 continuous integration
+log\footnote{XiangShan EMU Basics Test,
+\url{https://github.com/OpenXiangShan/XiangShan/actions/runs/51778012251/job/160087719229}.
+The default configuration in \texttt{Parameters.scala} at revision
+\texttt{869d375}
+is a design reference. The log alone does not establish the full
+elaborated configuration and compiler recipe.}
+records 3,210,795 instructions and 1,069,721 clocks, or
+3.001526 IPC. Its CoreMark run specifies ten iterations. The
+seed, list, matrix and state CRCs match the performance values
+used here. Its final CRC is \texttt{fcaf}.
+
+The V3 source configuration illustrates an eight-wide decode,
+rename and commit organization, 160 compressed ROB entries,
+224 integer physical registers, a 120-entry load queue, 64 stores,
+three load paths and two store paths. A compressed entry can
+represent different work from one Crest instruction credit. The
+Crest8 file counts integer and floating-point names together.
+Olympus describes a ten-macro-operation front end and a different
+instruction set. Crest8 has eight ordinary RV64GC dispatch positions,
+four product inputs, two divider inputs and six scalar FP paths.
+There is no instruction-pair fusion in these totals. No Arm SIMD
+or SVE operation is implicitly counted as an RV64GC operation.
+
+\summitquestion{Does a larger IPC here establish that
+one processor completes CoreMark sooner than another?}
+{No. The retired counts, clock periods, programs and measurement
+boundaries all matter. For example, the V3 job runs one tenth as
+many iterations as our experiment. Even dividing clocks by iteration
+cannot remove different amounts of startup work. Use the two matched
+RV64GC images to compare our implementations.}
+
+\subsection{Two contexts and a stale load}
+\label{sec:crest_shared}
+
+Partition the eight-wide budget into two four-wide contexts.
+Each gets 64 positions, 128 register names, two load paths, one
+committing store, two product paths, one divider and three fast FP
+paths. Register maps, prediction state, recovery and retirement are
+private. The bank controllers, miss resources and backing memory
+are shared. The second predicted block can reuse returned instruction
+bytes but cannot demand a second independent refill. Both contexts
+may issue on the same clock. A lone context cannot borrow the
+other context's four slots.
+
+An early load can become stale when another hart writes its word.
+At retirement, this system rereads even a privately forwarded
+load. A mismatch stops the prefix before the load. The precise
+hart retries from its PC. The binding access consumes bandwidth.
+Only a store accepted in the retiring prefix enters a bank's
+write buffer. A tentative address request can compete for a
+bank without permission to update the array.
+
+\begin{center}\small
+\begin{tabular}{@{}rrl@{}}
+\toprule
+No waits & Wait bound 5 & Event in the replay test\\
+\midrule
+4106 & 4111 & Early read of zero behind two divides\\
+4144 & 4157 & Other hart retires a store of 136\\
+4236 & 4243 & Revalidation forces a return to the precise hart\\
+4239 & 4246 & Serial load reads and retires 136\\
+4245 & 4252 & Dependent store retires 137 exactly once\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent The two numeric columns are clock indices from reset.
+This is one controlled interleaving, not a requirement that an
+unsynchronized race always yield the later value.
+
+\summitquestion{Why would it be unsafe to wait until the dependent
+store reached memory to check the load?}
+{An intervening instruction could already have committed a register
+value or a control decision based on zero. Replay from the load must
+still be able to remove every such consumer. The store buffer must
+never receive a speculative write that recovery cannot undo.}
+
+The stale-read test exposes one required repair. The 36 earlier
+memory-ordering programs provide a different test. Crest Twin
+runs each program at four wait bounds. All 144 RTL observations
+and 36 separate Spike observations belong to the allowed sets.
+The RTL visits 54 distinct program--outcome pairs out of 130
+allowed by the model. An allowed outcome absent from these few
+schedules is no evidence that the machine forbids it.
+
+\subsection{Count equal useful work}
+\label{sec:crest_contexts}
+
+Run one copy on one active slice, then one copy on each slice.
+Both cases use the same shared implementation. The two applications
+have separate stacks and data. The loader relocates the second
+job and replaces the exit store with a jump to a rendezvous after
+CRC checking. The application comparison excludes the dispatcher
+and the rendezvous. Each retirement in each application body is
+checked against that hart's own relocated Spike reference. Both
+bodies include the same 34,359,338 timed performance instructions.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+Active & Hart & Clocks & Hart IPC & Makespan & Total IPC & Mixed clocks\\
+\midrule
+\CrestContexts
+\bottomrule
+\end{tabular}
+\end{center}
+
+Makespan runs from the first timed retirement on either hart through
+the last on either hart. Total IPC divides total timed work by that
+span. Mixed clocks count all clocks with grants from both harts,
+including setup and cleanup. The two rows for the concurrent case
+repeat the same system totals. Compare with two serial copies on
+the same one-active configuration. Using the direct-memory Crest8
+rate for that denominator would change both the memory contract
+and the number of lanes available to one thread.
+
+Both harts issue in 14,291,148 clocks, with all eight positions
+used on 4,955,272 clocks. The cache accepts up to four reads
+and up to two writes per clock in this run. The maxima need not
+coincide. The bank arbitration logic counts 5,516,051 instances
+of two or more candidates for a bank, versus 1,049,519 on a solo
+run. A bank may serve a second hit. Dividing this count by the
+clock count would not give the probability of a lost cycle.
+
+\summitquestion{If each job slows down, why run both at once?}
+{With one active context, two jobs take $2\times13{,}708{,}668$
+clocks. With both active they take 14,756,952 clocks. The throughput
+ratio is 1.858. Each job takes about 7.64\% more clocks. Choose the
+solo schedule to minimize the latency of the first job, or the
+concurrent one to finish the pair sooner. The two completion clocks
+differ by 1,191. These are identical jobs, so the small gap says
+little about fairness with unlike programs.}
+
+\subsection{An interrupt that would not go away}
+\label{sec:crest_seip}
+\index{interrupt!software and external pending bits}
+
+Success on a bare program leaves many system paths unused. Revisit
+the two-hart experiment in Section~\ref{sec:summit-linux}. Run
+\emph{both} initial filesystems on the protected control. The
+extended image reached the expected shell result in 165,183,442
+clocks. With the basic image both pinned calculations passed,
+but the shell echoed only part of the command. The controller
+had no source left to claim. The hart was still taking supervisor
+external interrupts. In a second trial, spacing the input bytes
+also failed to clear the condition.
+
+A pending external interrupt can have two origins. Let $B$ be the
+machine software's writable SEIP bit in \texttt{mip} and $E$ the
+line from the platform controller. A CSR read returns $B\lor E$.
+For a read-modify-write, the bit used to calculate the new state
+is $B$ alone.\footnote{RISC-V privileged architecture,
+machine interrupt registers, SEIP.
+\url{https://github.com/riscv/riscv-isa-manual/blob/main/src/priv/machine.adoc}.}
+Reusing the value sent to the destination register can turn a
+transient device request into a permanent software request.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Event & $E$ & Old $B$ & Read SEIP & Correct new $B$\\
+\midrule
+UART asserts, read \texttt{mip} & 1 & 0 & 1 & 0\\
+\texttt{csrrs} sets only the timer bit & 1 & 0 & 1 & 0\\
+UART drops, read \texttt{mip} & 0 & 0 & 0 & 0\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{Would masking SEIP out of every CSR write solve
+the problem?}
+{That would prevent machine software from requesting an interrupt
+itself. Keep the writable state separate, apply the set or clear
+mask to that state, and combine it with the external line for reads
+and interrupt delivery. A direct write can still set or clear $B$.}
+
+The directed test drives UART source 10 while interrupts are
+masked. An unrelated timer-bit update used to leave SEIP set when
+the UART dropped its line. The same ELF failed at both memory waits.
+The repaired protected hart executes 85 instructions without a
+trap in 182 clocks at zero wait and 404 clocks with a wait bound
+of five. The test also changes software SEIP explicitly. The exit
+code distinguishes a stuck request from an invisible one.
+
+The directed test also passes both waits on Crest4, Crest8 and
+Crest Twin. On the corrected protected control, the basic Linux
+image finishes the shell command after 151,387,400 clocks. The
+extended image again takes 165,183,442 clocks. Its UART output
+and hart logs match byte for byte. The first successful basic
+run in Section~\ref{sec:summit-linux} used an earlier control.
+These two additional boots check the shared privilege mechanism.
+Neither measures an eight-wide translated application.
+
+\subsection{What does the wider window buy?}
+\label{sec:summit_result}
+
+Start with the same RV64 image and one thread. Replacing the row
+queues with the four-wide cumulative design saves 16,311,889
+performance clocks. Scaling that design to eight saves another
+3,100,116. The following summary keeps the two experiments
+separate. Each group has its own reference
+implementation and measurement contract.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Configuration & Jobs & Retired IPC & Relative throughput\\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Direct RAM, one performance job, relative to Paired}}\\
+\CrestDirectRatio
+\midrule
+\multicolumn{4}{@{}l}{\emph{Shared cache, two performance jobs, relative to two serial runs}}\\
+\CrestSharedRatio
+\bottomrule
+\end{tabular}
+\end{center}
+
+Relative throughput here means useful work per simulator clock.
+The shared rows use aggregate IPC. The serial case concatenates
+two copies of the measured solo interval. A time estimate would
+require a matched physical study. In particular, the second fetch
+region, global age selection, two-level integer execution and
+simultaneous memory probes demand hardware that the earlier
+timing studies did not measure.
