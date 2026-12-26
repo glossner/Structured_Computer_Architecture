@@ -594,6 +594,43 @@ would leave the 2,054.97 ps budget below the current
 clock estimate.}
 
 \clearpage
+\subsection*{Four-wide supply and forwarding, cycles only}
+
+These are the final RV32I with Zmmul controls from
+Section~\ref{sec:supply_gu}. All use 64 instruction positions,
+112 names and four independent product pipelines. The two
+columns under each GU seed set give measured clocks and retired
+architectural IPC. The four FIR columns give kernel clocks for
+the same register-resident taps, sliding schedule and two compiled
+kernels as in the preceding comparison.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Performance} & \multicolumn{2}{c}{Validation}
+ & \multicolumn{4}{c}{FIR clocks}\\
+Setting & Clocks & IPC & Clocks & IPC & Taps & Sliding & O1 & O3\\
+\midrule
+\SupplySummary
+\bottomrule
+\end{tabular}
+\end{center}
+
+No matched frequency, area or execution-time estimate is available
+for the additional fetch port or two-input chaining. Retain the
+mapped Span64 result in the preceding table. These experiments
+use the 100-iteration GU inputs, distinct from the 22-image study
+that closes the chapter.
+
+\RVWorked{How much longer could a Knot64 clock be than a Span64
+clock before losing the GU performance advantage?}
+{Set the two cycle counts times their periods equal.
+$10{,}618{,}680/9{,}048{,}447 \simeq 1.174$.
+The allowance is about 17.4\%. The register-resident filter
+gets no such allowance, since both take 1,796 clocks.
+This is why a frequency must accompany a claim about time.}
+
+\clearpage
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 
