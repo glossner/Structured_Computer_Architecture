@@ -469,6 +469,47 @@ boundaries, clock counts and whole harness times. These
 experiments do not supply new 22-program batch times.
 
 \clearpage
+\subsection*{Checkpoint, retirement and service experiments}
+
+Use Spark64 as the common reference here. Each setting has
+four issue and retirement slots, ten stages through completion
+plus commit, 16 four-entry rows, 112 physical names, two reads,
+eight store entries and four four-stage multipliers. See
+Section~\ref{sec:rejoin_gu} for the switch combinations and the
+delay components.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{2.1pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{MHz} & \multicolumn{3}{c}{GU performance} &
+\multicolumn{3}{c}{FIR, $\mu$s}\\
+Setting & Reg. & All & IPC & ms & Speedup & Taps & O1 & O3\\
+\midrule
+\RejoinSummary
+\bottomrule
+\end{tabular}
+\end{center}
+
+Reg.\ and All use mapped TT register and maximum path delays.
+The GU timer counts 27,853,338 retirements on every row. Multiply
+measured clocks by the register period for estimated time. Speedup
+divides Spark64's GU time by each row's time. The filter columns
+use their own time intervals and units. The separate validation
+input, whole harnesses, other kernels and all-path estimates are
+in \texttt{chapter19/rejoin64/times.csv}.
+
+\RVWorked{Every row retires 7,168 register-resident filter
+instructions in 1,861 clocks. Are the times equal?}
+{At 1,009.5604 ps Spark64 needs about $1.879\,\mu$s. At
+1,379.7648 ps Chain64 needs about $2.568\,\mu$s. The same
+3.852 IPC costs 36.7\% more time on the latter mapping.}
+
+These experiments keep the GU compiler and input fixed. They
+cannot be combined with the older RV32I suite as extra observations
+of the same program.
+
+\clearpage
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 
