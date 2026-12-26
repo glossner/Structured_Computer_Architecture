@@ -432,6 +432,43 @@ Its benefit tells us nothing quantitative about the other 21
 programs. A batch time needs their measured cycles as well.}
 
 \clearpage
+\subsection{The same CoreMark timer and the same filters}
+\label{sec:cumulative_stride}
+
+All rows use one RV32I hart with Zmmul, four issue and retirement
+slots, ten stages through completion, separate in-order commit,
+64 ROB entries, 112 physical registers, two read paths and eight
+store entries. Each includes the four pipelined multipliers.
+Reg.\ and All report mapped ASAP7 RVT TT MHz as in
+Section~\ref{sec:stride_timer}. Use the register period for each
+elapsed-time estimate.
+
+GU IPC divides 27,853,338 by the measured performance clocks.
+Speedup divides Pulse64's GU time by that row's GU time.
+The final three columns use separate intervals in microseconds,
+the interleaved register FIR and the two 1,024-output C calls.
+Keep them separate from the preceding timer in milliseconds.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{2.1pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{MHz} & \multicolumn{3}{c}{GU performance} &
+\multicolumn{3}{c}{FIR, $\mu$s}\\
+Setting & Reg. & All & IPC & ms & Speedup & Taps & O1 & O3\\
+\midrule
+\StrideSummary
+\bottomrule
+\end{tabular}
+\end{center}
+
+The full validation, issue, recovery and filter results appear
+in Section~\ref{sec:stride_gu}. The supplementary file
+\texttt{chapter19/stride64/times.csv} retains both mapped
+boundaries, clock counts and whole harness times. These
+experiments do not supply new 22-program batch times.
+
+\clearpage
 \subsection{One pass through the 22 RV32I images}
 \label{sec:cumulative_rv32i}
 
