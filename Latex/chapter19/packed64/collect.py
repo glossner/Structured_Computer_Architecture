@@ -51,7 +51,7 @@ def path_depth(layout, clock):
                 sha256=digest(report))
 
 
-def collect(root, out, presets=FEATURES):
+def collect(root, out, presets=FEATURES, *, manifest=features, include_models=True):
     out.mkdir(exist_ok=True, parents=True)
     groups = defaultdict(list)
     for c in presets:
@@ -59,7 +59,7 @@ def collect(root, out, presets=FEATURES):
             name = stem + c + ("" if stem else "-gu") + ".rc"
             if (root / name).read_text().strip() != "0":
                 raise ValueError("unverified " + name)
-        groups["manifest"].append(dict(**features(c), revision=(root/(c+".sha")).read_text().strip(),
+        groups["manifest"].append(dict(**manifest(c), revision=(root/(c+".sha")).read_text().strip(),
                                        gate=(root/"checks"/(c+".sha")).read_text().strip()))
         for case in CASES:
             folder = root/"cm"/c/case
@@ -69,8 +69,7 @@ def collect(root, out, presets=FEATURES):
                     or any(r[k] != v for k, v in meter.items())
                     or any(whole[k] != v for k, v in r.items() if k.startswith("ram"))):
                 raise ValueError(str(folder))
-            # Only the last arm has a physical companion path.
-            if c != "span64":
+            if not manifest(c)["logic"]:
                 meter["linked"] = 0
             header = ("core", "key", "image", "trace", "retired", "cycles", "total")
             detail = ("retired", "loads", "stores", "ramHit", "ramCommitted", "simultaneous", "duringWait")
@@ -98,9 +97,10 @@ def collect(root, out, presets=FEATURES):
             raise ValueError("mismatched gate, RTL or map")
         groups["timing"].append(clock)
         groups["depth"].append(path_depth(layout,clock))
-    for case in CASES:
-        for key in ("path", "direction", "hashed", "links"):
-            groups[key] += [dict(key=case, **r) for r in read(root/(case+"-"+key+".csv"))]
+    if include_models:
+        for case in CASES:
+            for key in ("path", "direction", "hashed", "links"):
+                groups[key] += [dict(key=case, **r) for r in read(root/(case+"-"+key+".csv"))]
     for name, rows in groups.items():
         save(out/(name+".csv"), rows)
 

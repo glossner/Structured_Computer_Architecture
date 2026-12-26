@@ -8,7 +8,7 @@ include=${VERILATOR_INCLUDE:-/usr/share/verilator/include}
 mkdir -p "$W/bin"
 for core in "$@"; do
   opt=()
-  if [[ $core == span64 ]]; then opt=(-DD7_LOGIC_LINK); fi
+  case "$core" in span64|arc64|bay64|cove64|quay64) opt=(-DD7_LOGIC_LINK);; esac
   size=${core//[!0-9]/}
   obj="$SIM/build/${core}_obj"
   sed -e '/^int main/i#include "meter.hpp"' \

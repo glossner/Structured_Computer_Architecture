@@ -94,7 +94,7 @@ def verify_sources(d):
                 D(r["r2r"])>0 and int(r["total"])>=int(r["cycles"])>0, "rejected trial")
 
 
-def check(d, cores=PRESETS):
+def check(d, cores=PRESETS, *, manifest=features):
     if cores == PRESETS:
         check_prefix(d)
         verify_sources(d)
@@ -133,7 +133,7 @@ def check(d, cores=PRESETS):
                     and int(path["arcs"])*D(path["max_arc_ps"]) >= D(t["logic"])
                     and re.fullmatch("[0-9a-f]{64}",path["sha256"]), "register arc budget")
             m = manifests[c,]
-            require(all(m[k]==str(v) for k,v in features(c).items()), "manifest "+c)
+            require(all(m[k]==str(v) for k,v in manifest(c).items()), "manifest "+c)
             for field in ("revision","gate"):
                 require(bool(re.fullmatch("[0-9a-f]{40}",m[field])), "source revision")
         for key in CASES:
@@ -161,7 +161,7 @@ def check(d, cores=PRESETS):
             if c != BASE:
                 supplies = histogram(r,"ready",clocks)
                 dispatched = histogram(r,"dispatch",clocks,int(r["dispatch"]))
-                if c == "span64":
+                if m["logic"] == "1":
                     require(0 < int(r["linked"]) <= grants//2, "companion grants")
                 else:
                     require(int(r["linked"]) == 0, "absent companion")
@@ -211,7 +211,9 @@ def check(d, cores=PRESETS):
                 if delay=="0" and region=="dependent_loads":
                     # One crossing into this region can still encounter the
                     # preceding store sequence. Verify it rather than omitting it.
-                    expected = {"1":"1x126 7x1","2":"2x126 6x1"}[m["loadGap"]] if m["pooled"]=="1" else m["loadGap"]+"x127"
+                    expected = m["loadGap"]+"x127"
+                    if m["pooled"]=="1" and m.get("registeredRead")!="1":
+                        expected = {"1":"1x126 7x1","2":"2x126 6x1"}[m["loadGap"]]
                     require(r["gaps"]==expected, "load recurrence")
                 if delay=="0" and region=="load_use":
                     require(r["gaps"]==m["loadGap"]+"x128", "load to consumer")
@@ -250,14 +252,13 @@ def check(d, cores=PRESETS):
                     0<int(v["miss"])<int(v["branches"]) for v in dirs+compact), "direction cohort")
 
 
-def render(d, csv_text):
-    check(d)
+def execution_times(d, cores):
     obs = index(d["observed"],"core","key")
     clock = index(d["timing"],"name")
     product = index(d["products"],"core","name")
     fir = index(d["fir"],"core","opt")
     times, rows_by_case = [], {}
-    for c in PRESETS:
+    for c in cores:
         t = clock[c,]
         for key in CASES + ("mul","fir-taps","fir-sliding","o1","o3"):
             if key in CASES:
@@ -279,6 +280,15 @@ def render(d, csv_text):
                        speedup=f'{D(rows_by_case[BASE,key]["estimated_ms"])/delay:.8f}' if c!=BASE else "1.00000000")
             times.append(row)
             rows_by_case[c,key]=row
+
+    return times, rows_by_case
+
+
+def render(d, csv_text):
+    check(d)
+    obs = index(d["observed"],"core","key")
+    clock = index(d["timing"],"name")
+    times, rows_by_case = execution_times(d, PRESETS)
 
     def label(c):
         return c[0].upper()+c[1:]
