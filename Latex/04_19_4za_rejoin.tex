@@ -1,0 +1,604 @@
+% Chapter 19 experiment record v1.30.0
+\input{chapter19/rejoin64/panels}
+\begingroup\normalfont\raggedbottom
+\clearpage
+\section{Recover earlier or retire more instructions together?}
+\label{sec:rejoin_gu}
+\index{DeepNyte!checkpoint recovery}
+\index{retirement!adjacent packets}
+\index{CoreMark!comparison boundaries}
+
+Consider a row of four instructions whose first lane is a correctly
+predicted jump. The other three lanes are empty. Three ready instructions
+at the target could fill those positions at retirement. How much time
+would we save? Before building a wider selector, distinguish a free
+retirement slot from a clock that could disappear.
+
+\subsection*{Set a budget on one instruction stream}
+
+Keep both 100-iteration GU images from Section~\ref{sec:stride_gu}.
+All the cores below use four issue banks, 16 four-slot rows, 112
+physical names, four pipelined four-stage multipliers, a one-clock
+integer dependence, two read pipelines and an eight-entry store
+queue. They retain the local direction predictor, eight-deep return
+stack and early branch correction. The changes are switches on Spark64.
+Their parent settings matter.
+
+\RVWorked{How many clocks could GU performance take at 2.4 IPC?
+Would eliminating every one of Spark64's 4,004,212 recovery clocks suffice?}
+{The integer budget is
+$\lfloor27{,}853{,}338/2.4\rfloor=11{,}605{,}557$ clocks.
+Removing those clocks in isolation leaves 20,572,579 clocks, or
+1.354 IPC. A real early correction can overlap older work and change
+which instructions are ready later, so this subtraction is a sensitivity
+calculation.}
+
+\paragraph{What did the other processor run?}
+XiangShan's 2021 Nanhu presentation reports 31,217,108 instructions in
+12,979,299 clocks on RV64GCB, 100 iterations and GCC 10.2 at
+\texttt{-O2}.\footnote{Y. Bao, RISC-V Summit 2021,
+slide 18. See \url{https://talks-pubs.xiangshan.cc/slides/20211206-RISC-V-Summit-Yungang-Bao-XiangShan.pdf}.}
+The ratio is 2.405 IPC. Compare it with GU's RV32I plus Zmmul, GCC 14.2
+and \texttt{-O3 -funroll-loops}. The machines retire different programs.
+Even equal iteration counts do not establish equal timer boundaries.
+
+The public December 2021 port sets a default of ten iterations.
+Its matrix and state kernels match our reference after removing
+comments and whitespace and comparing tokens. The list, utilities and
+harness differ. The public binary archive labels a two-iteration
+image.\footnote{See the
+\texttt{apps/coremark} directory of
+\url{https://github.com/OpenXiangShan/nexus-am} at 1774fda and
+\url{https://github.com/OpenXiangShan/ready-to-run} at 6b4bcff.
+The Chapter 19 companion gives the complete commit identifiers.}
+Neither identifies the exact build behind the slide. Those artifacts
+give no basis for attributing the IPC difference to hand optimization.
+
+\clearpage
+\subsection*{Separate recovery from commitment}
+\label{sec:rejoin_restore}
+
+Spark64 can fetch a corrected packet early and hold it while older
+instructions drain. Rejoin64 can also restore the speculative machine.
+A single unambiguous conditional correction at writeback selects a
+checkpoint. Simultaneous corrections, indirect misses and conflicts
+during restoration retain the ordered fallback. An older trap takes
+priority over a younger correction.
+
+\begin{center}\small
+\begin{tabular}{@{}lp{.68\linewidth}@{}}
+\toprule
+Boundary & Work on the correction path \\
+\midrule
+Rename & Save the map after the row, each overwritten name and the
+return history entering the packet. \\
+Execute & Form age masks before the correction decision. Carry each
+product's original row and lane through all four cuts. \\
+Writeback & Reject departed rows, keep the branch and older slots,
+cancel younger writes and provisional grants, and rewind the store
+ticket tail. \\
+Restore & Undo same-row writes younger than the branch in reverse
+order. Rebuild free names and restore return history. \\
+Retirement & Commit older results and stores in order. Train and count
+a surviving repaired branch once, without redirecting again. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{At one register, an older instruction maps \texttt{x7} to
+physical 41. After the branch, two writers in its row allocate 55 and
+68. The saved row map contains 68. Which name survives?}
+{Undo the last overwrite, restoring 55, then the first, restoring 41.
+The branch is still in flight. Copying only the committed map could
+lose that older value. A killed multiply must also lose its scheduled
+wakeup before another instruction can reuse its destination.}
+
+\paragraph{Spend a spare retirement slot.}
+Splice64 keeps Spark64's recovery. Weave64 combines the two changes.
+The snapshot may sample three entries of the following row only when
+the head can leave without a late decision. A pending access, trap or
+second control instruction ends the extra prefix. A completed private
+load can cross. Two complete rows can leave, but the total is still
+at most four instructions. Each old physical name is returned once.
+
+In the directed test an ordered load is held for 45 requests. The jump
+at word 4 targets word 12. The test requires both on one retirement
+edge, checks all retired PCs through word 78, then expects an environment
+call at word 79. The store at word 80 cannot issue an external write.
+The test wraps the row ring and checks both versions of repeated
+destinations.
+\clearpage
+\subsection*{What does an earlier correction save?}
+\label{sec:rejoin_timing}
+
+Keep the timing interval from the return out of the start routine
+through the call to the stop routine. Count only the timed slots
+when a packet straddles either boundary. The performance image
+retires 27,853,338 instructions and validation retires 27,880,413.
+Both complete streams include setup and final checks. The two
+final CRCs remain \texttt{988c} and \texttt{844d}.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{Performance} & \multicolumn{3}{c}{Validation}\\
+Setting & Clocks & IPC & ms & Clocks & IPC & ms\\
+\midrule
+\RejoinGU
+\bottomrule
+\end{tabular}
+\end{center}
+
+Rejoin64 saves 2,413,736 performance clocks. The empty interval
+after a retiring misprediction shrinks by 2,132,993 clocks.
+Charge an empty run to the next retiring PC, as in
+Section~\ref{sec:stride_loss}. The largest two reductions in total charged clocks are
+1,149,086 in \texttt{core\_state\_transition} and 744,473 in
+\texttt{matrix\_test}. The function and recovery classifications
+overlap. Never add one to the other.
+
+\RVWorked{The full Rejoin64 performance harness makes 367,479
+checkpoint corrections. Only 343,221 repaired branches retire.
+Did the monitor lose 24,258 branches?}
+{No. A younger correction can be on an older branch's wrong path.
+That work consumes clocks, but the younger branch never trains as a
+retired miss. Add 8,641 late corrections to the 343,221 surviving
+repairs to get 351,862 retired misses for the full harness.
+Within the timer alone the count is 351,587.}
+
+\paragraph{Locate the remaining bubbles.}
+The table gives selected exclusive reasons for empty retirement.
+Repair counts empty clocks after a surviving miss, flight counts
+a head past issue that has not completed, and done counts a
+completed head waiting for service or a usable snapshot. The total
+empty column also includes discarded snapshots, empty rows and
+pending heads. Cross and four-wide count active clocks and can
+overlap each other.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Setting & Cross & Repair & Flight & Done & All empty & Four-wide \\
+\midrule
+\RejoinIdle
+\bottomrule
+\end{tabular}
+\end{center}
+\clearpage
+\subsection*{Why a fuller group can save no clocks}
+\label{sec:rejoin_groups}
+
+Compare the following retirements for a ready target whose last
+instruction is another control transfer. Letters denote ordinary
+instructions. The second jump must start a new decision. A dot
+denotes a vacant retirement slot.
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Retirement rule & Edge $t$ & Edge $t+1$\\
+\midrule
+One row & \texttt{J . . .} & \texttt{A B J .}\\
+Allow an ordinary prefix & \texttt{J A B .} & \texttt{J . . .}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A four-entry target row never fits behind a nonempty head.
+A shorter target row ending in a predicted jump retains that
+jump. Neither can release a second row. In the performance interval
+Splice64 borrows 2,709,055 slots on 2,005,094 edges. It never frees
+two rows at once. With checkpoint recovery, Weave64 borrows
+2,884,456 slots on 2,068,394 edges and again never frees two rows.
+The feature works, but there is no recurring gain in row credits.
+
+\RVWorked{Why is Splice64 one clock longer in the table when
+both whole programs take 24,590,851 clocks?}
+{The first timed instruction shares the return edge and moves
+from clock 12,705 to 12,704. The last stays at 24,589,495.
+Including both endpoints gives 24,576,792 instead of 24,576,791.
+Dropping the shared edge would change the experiment.}
+
+\paragraph{Account for four issue positions on every clock.}
+First count each grant, including speculative attempts, reissues
+and split stores. Charge every remaining position to the first
+applicable reason in this order. A redirect is in progress, the
+bank has no pending instruction, a pending bank has no eligible
+candidate, or a candidate loses arbitration. Readiness includes
+operand and memory permissions. The last column alone cannot
+measure the value of pooling banks.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Setting & Grants & Redirect & Vacant & Ineligible & Denied\\
+\midrule
+\RejoinSlots
+\bottomrule
+\end{tabular}
+\end{center}
+
+Rejoin64 has $4\times22{,}163{,}055=88{,}652{,}220$ positions.
+Of those, 45,580,768 (51.4\%) are in pending banks with no grantable
+operation. This observation motivates the load-use trial. It does
+not imply that every such slot is waiting for a load.
+\clearpage
+\subsection*{Keep the filter as a regression test}
+\label{sec:rejoin_fir}
+\index{store queue!ordered handoff}
+
+Chain64 extends Weave64's tentative load-use reservation to integer
+writers. A tentative writer cannot announce itself to dependents
+until the access succeeds and the writer survives any older cut.
+The early reservation adds logic to the issue loop.
+
+Reach64 tests a separate idea on Weave64. If the last operation in
+a row is a store, the old snapshot must normally wait to see the
+row leave. Instead, select the successor when the ordered port
+acknowledges success. If the store lies inside the row, prepare
+its younger suffix. A blocked or faulting transfer cannot authorize
+either shortcut. Dispatch still requires its own credit.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+& \multicolumn{5}{c}{Kernel clocks} & \multicolumn{2}{c}{Whole C harness}\\
+Setting & MUL & Taps & Slide & O1 & O3 & O1 & O3\\
+\midrule
+\RejoinArith
+\bottomrule
+\end{tabular}
+\end{center}
+
+The first three columns time 4,096 independent multiplies and
+7,168 instructions in each assembly filter. All preserve four
+consecutive product grants per clock in the steady region and a
+five-clock dependent product recurrence. The C calls use 9,999
+and 9,871 instructions. Both check all 1,024 stored results.
+
+\paragraph{When two instructions share the boundary.}
+In Weave64's O1 harness, the call at \texttt{800001f8} and the
+first three kernel instructions retire on clock 4,065. Count
+instructions by slot, including those three. Charge elapsed
+clocks from the caller's edge, exclusive, through the kernel
+return, inclusive. A shared edge requires no invented fraction
+of a clock.
+
+\RVWorked{The O1 harness has 2,052 stores followed by another
+instruction. Weave64 retires each successor two clocks later.
+Reach64 needs one. Does the whole program save 2,052 clocks?}
+{It saves $16{,}610-15{,}476=1{,}134$ clocks. The rest of the
+intervals collectively grow by 918 clocks. The kernel alone saves
+$6{,}369-5{,}312=1{,}057$. A local latency reduction can expose
+a new wait. Count the whole schedule.}
+
+\paragraph{A precise handoff.}
+Hold the first of three stores to address 16 for 20 clocks.
+The next row may issue. Once ready, the port accepts the values
+11, 22 and 33 on consecutive edges. Inject an error on the
+second beat instead. Only 11 takes effect. Retirement stops
+before word 4 with store access fault 7 and bad address 16.
+No third request escapes. This educational trap interface tests
+synchronous precision without a privileged handler.
+\clearpage
+\subsection*{Follow an improvement across a pipeline boundary}
+\label{sec:rejoin_phys}
+
+Bridge64 starts with Reach64. A predicted target in decode can
+drive the asynchronous instruction address immediately. It still
+reads one packet per clock. It follows a predicted transfer
+without the empty fetch between packets. A second taken block
+cannot arrive in the same read.
+
+\paragraph{How can faster fetch make the filter slower?}
+The O3 kernel still makes 1,290 eligible private read attempts.
+Changing their alignment with ordered writes and reads changes
+who wins. The following partition counts attempts, including
+ones that have to retry or wait for retirement.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Setting & Unproven & Read busy & Write busy & Accepted & Clocks \\
+\midrule
+Reach64   &129 &31 &67 &1,063 &6,159 \\
+Bridge64  &7 &123 &128 &1,032 &6,801 \\
+Shelter64 &134 &42 &3 &1,111 &5,346 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Shelter64 moves a lone even-bank read to the independent port at
+register read. Two concurrent loads keep their original ports.
+Carry the port identity to permission checking and bypass. A denied
+attempt must never wake a consumer with the other port's value.
+The two ports already exist.
+
+\RVWorked{Did steering improve both C programs over Bridge64?}
+{O3 saves 1,455 clocks. O1 grows from 5,311 to 5,840 as unproven
+attempts rise from 6 to 66. The port allocation and timing of
+later requests interact. Compare both to the original control.}
+
+\paragraph{Move the decision, keep its authority.}
+Reach64 adds a path from the saved cause to the decision to
+release two rows. Pivot64 starts from Shelter64 and classifies the
+demand before the snapshot register. Only a successful response or
+forwarded value can finish the transfer. A hardware assertion compares
+the new decision to the original late expression every clock.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Setting & Clk--Q & Logic & Setup & Reg. & All & Cells & $\mu$m$^2$\\
+\midrule
+\RejoinPhysical
+\bottomrule
+\end{tabular}
+\end{center}
+
+All delays are ps. Round only after adding clock-to-Q, logic
+and setup. The all-path maximum includes interfaces. The common
+ASAP7 RVT TT mapping uses 0.70 V, $25^{\circ}$C, 2 fF and the
+1,000 ps test constraint. There is no instruction memory delay,
+clock tree or extracted routing in these estimates.
+\clearpage
+\subsection*{Measure the dependent pair and the entire run}
+\label{sec:rejoin_chain}
+
+Match every retired GU consumer to its last grant and each
+architectural load operand to the grant of its producer. The
+performance run contains 9,297,046 such source edges. A source
+can be used far from its definition. Distances include any
+intervening work. Count both uses when the same register occurs
+twice.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Setting & Gap 2 & Gap 5 & Gap $\geq8$\\
+\midrule
+Weave64 & 3,852,961 & 3,208,631 & 1,527,690\\
+Chain64 & 4,490,224 & 2,526,403 & 1,703,840\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The distribution moves in both directions. A reservation can
+anticipate a private read. A denial cancels it. A grant does
+not imply useful completion. The longer tail includes independent
+work as well as waits. In Chain64, empty recovery grows by
+173,605 clocks and a completed head waits an additional 215,155
+clocks. These are exclusive classifications. They explain part
+of a 484,644-clock increase. The state-transition routine alone
+is charged 525,266 additional clocks, partly offset in other
+routines. Function attribution is a separate partition.
+
+\RVWorked{Chain64 gains 637,263 two-clock edges. Would you
+select it for the performance run?}
+{No. A writeback correction now lies on a path back to the
+read-stage instruction register. The register period grows from
+1,024.28 to 1,379.76 ps. Time rises from 22.701 to 31.248 ms.
+An earlier operand can be useful, but the cost of checking a
+tentative producer affects the entire clock.}
+
+\paragraph{A different way to pay for latency.}
+Compare Shelter64 with Pivot64. Moving demand classification
+earlier shifts the longest path from the saved cause through the
+row-release decision to dispatch enable through an issue-queue
+write. The delay changes from 1,130.0434 to 1,059.2509 ps.
+The cell area grows from 59,391.05 to 59,393.71 $\mu$m$^2$.
+Neither path meets the 1,000 ps trial period.
+
+\paragraph{Which read should retry?}
+Two adjacent loads in the original test occupy the independent
+port on clocks 13 and 14. Refusing that port forces two ordered
+retries, on clocks 28 and 29. The original expectation of one
+retry failed. Delay both addresses behind a common producer and
+observe two different ports on clock 21. Now refusing the second
+port forces just its own retry on clock 30. An ordered fault there
+must leave the first value visible and suppress the consumer and
+younger store. Adjacent instructions need not use adjacent ports.
+\clearpage
+\subsection*{Count clocks that could actually disappear}
+\label{sec:rejoin_residual}
+
+Reach64 versus Weave64 illustrates why one should recompute the
+whole schedule. A completed head waits 1,298,961 fewer clocks,
+but an issued, incomplete head now waits 1,137,275 more. Recovery
+and other changes more than consume the difference. Performance
+takes 484,167 more clocks. The filter's ordered handoff has a
+different value on this workload.
+
+Bridge64 saves 906,103 clocks over Reach64 with nearly the same
+period. Shelter64 saves another 1,140,683. Of the latter difference,
+889,005 clocks are charged to the state-transition routine. The
+list routine saves only 37,673. The gain includes changes in overlap
+and in the sequence of speculative attempts.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Setting & Active clocks & Per active & ROB stall & Gap 2 & Gap $\geq8$\\
+\midrule
+\RejoinResidual
+\bottomrule
+\end{tabular}
+\end{center}
+
+Active clocks have at least one retirement. Per active divides
+retirements by that count. ROB stall counts clocks when the reorder
+buffer prevents advance. The last two columns count load-use
+edges, as in Section~\ref{sec:rejoin_chain}. A single clock may
+contribute to several columns. The two latency columns are
+examples from a distribution.
+
+\RVWorked{Suppose we erase all 6,235,888 empty retirement
+clocks in Shelter64 and leave the active groups unchanged.
+How close is that to 2.4 IPC?}
+{The 14,364,549 remaining clocks give 1.939 instructions per
+active clock. Reaching 2.4 would still require eliminating
+2,758,992 of those clocks. Changing recovery alone cannot
+do that while keeping these groups. This calculation tests
+a fixed grouping, not the inherent parallelism of the program.}
+\clearpage
+\subsection*{Which changes would have to work together?}
+\label{sec:rejoin_replay}
+
+First relax the constraints of Section~\ref{sec:stride_floor}.
+With 16 packet rows, allow any retirement group to cross predicted
+transfers. Still separate stores and keep the post-store gap.
+The optimistic minimum falls from 14,286,132 to 13,658,162 clocks.
+Removing that gap gives 12,890,152. Even individual credits for 64
+slots give 12,530,560. All three miss the 11,605,557-clock budget.
+These are lower bounds on clocks under the specified latency rules,
+including two clocks from load to load or branch and five to other users.
+
+\paragraph{Schedule the recorded path.}
+Now run a different experiment. The scheduler knows the right path
+and the actual byte addresses. It grants the oldest ready operations,
+up to four per clock, with two reads and one store calculation.
+It preserves true register dependences and waits for the last older
+writer of each loaded byte. A store can supply data two clocks after
+issue, but only retirement updates memory. Products take five clocks
+to feed a consumer and other arithmetic takes one. Retirement waits
+at least six clocks after issue, eight for a product. This greedy
+schedule includes no wrong-path work, cache misses, wakeup vetoes or
+clock cost for its selectors. It is neither an RTL result nor an
+optimal schedule.
+
+\begin{center}\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Known-path schedule & Clocks & IPC \\
+\midrule
+\RejoinSchedule
+\bottomrule
+\end{tabular}
+\end{center}
+
+The first rows vary one constraint at a time from limited crossing.
+The combined rows give every load consumer a two-clock path, remove
+the store gap and supply the next predicted block without a bubble.
+Continuous supply also fills across transfers, frees individual slots
+and allows unrestricted crossing except past stores. Restarting each
+partial allocation at bank zero can concentrate work there. Rotating
+the starting bank by instruction position spreads it across the four
+banks. Pooling also removes the read-port parity constraint.
+
+\RVWorked{Does 2.415 IPC in the rotated schedule predict that a
+physical four-bank core will achieve 2.4?}
+{There are $11{,}605{,}557-11{,}532{,}275=73{,}282$ spare clocks.
+One exposed clock on even a quarter of Spark64's 332,943 redirects
+would exceed that margin. The rotation needs a packed allocator
+and matching bypass, checkpoint and retirement paths. None of their
+delays appears in this calculation.}
+\clearpage
+\subsection*{A window is useful only if work can leave it}
+\label{sec:rejoin_sensitivity}
+
+Hold the known-path, continuous-supply schedule fixed and vary
+the latency from a load to an ordinary consumer. Loads feeding
+other loads or conditional branches keep their two-clock path.
+Rows in this comparison are hypothetical. In both schedules an
+individual slot becomes available at retirement. Rotate retains
+bank and port affinity. Pool can choose any four ready operations
+within the modeled port counts. Every cell reports IPC.
+
+\begin{center}\small
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+& &\multicolumn{2}{c}{Performance} &\multicolumn{2}{c}{Validation}\\
+Slots & Load gap & Rotate & Pool & Rotate & Pool \\
+\midrule
+\RejoinSensitivity
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Would 128 slots and pooled issue alone justify a
+2.4 IPC prediction?}
+{Even with perfect continuous supply the five-clock case takes
+12,271,811 clocks on performance, or 2.270 IPC. At three clocks
+it takes 11,111,968. That leaves only 493,589 clocks for all the
+unmodeled costs before missing the target. Validation shows the
+same sensitivity on a different input.}
+
+\paragraph{Test a different organization.}
+A practical experiment would decouple prediction from allocation.
+First queue predicted blocks, keeping the instruction PC and
+branch lineage with every slot. Then allocate a rotating, contiguous
+sequence of slots across transfers and return individual credits.
+A store must still wait for its own in-order permission. A repair
+must kill every younger instruction, including one in the same
+allocation. Try a short, locally validated load path before
+broadcasting wakeups to all banks. Compare rotation with pooling
+at equal window size and include selector delay in the result.
+Scale the physical names with the window and measure stalls from
+both resources separately.
+
+No measured setting here implements this combination. Wrong-path
+work, store disambiguation, prediction bandwidth, bypass reach and
+the cost of restoring a partial allocation can each consume the
+model's remaining margin.
+\clearpage
+\subsection*{Which hardware would you carry forward?}
+\label{sec:rejoin_choice}
+\index{DeepNyte!Pivot64}
+
+Choose Pivot64 for this pair of workloads. Shelter64 and Pivot64
+have identical timer, per-PC, issue and crossing records on both
+inputs. We also checked their identical filter outputs and product
+schedules. Moving the demand test is the step that converts a
+cycle gain into the best measured cycle and mapped-period
+combination here.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Quantity & Spark64 & Rejoin64 & Pivot64 \\
+\midrule
+Performance IPC & 1.133 & 1.257 & 1.352\\
+Performance time (ms) & 24.812 & 22.374 & 21.821\\
+Validation time (ms) & 24.928 & 22.534 & 21.916\\
+Compiled O1 filter ($\mu$s) & 6.448 & 6.430 & 6.186\\
+Compiled O3 filter ($\mu$s) & 6.247 & 6.251 & 5.663\\
+Mapped cell area ($\mu$m$^2$) & 48,706 & 57,698 & 59,394\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Is all of Pivot64's cycle reduction available as
+elapsed-time savings?}
+{The performance case saves 3,976,354 clocks, or 16.18\%.
+The period increases from 1,009.5604 to 1,059.2509 ps. Multiplying
+the two ratios gives $21.821/24.812$ after rounding, or a
+12.05\% time reduction. Cell area increases 21.94\%. An unchanged
+assembly filter at 3.852 IPC takes longer on this mapping.}
+
+\paragraph{Keep the exceptions to the recommendation.}
+Rejoin64 adds four clocks to the compiled O3 filter, so it misses
+the original cycle gate. Pivot64 retains 1,861 and 2,138 clocks
+on the register and sliding filters, and reduces both compiled
+counts. The long independent ADDI region still retires 32,768
+instructions in 8,192 clocks. Independent products retire in
+1,025 clocks for 4,096 instructions. These checks describe different
+dependence patterns.
+
+The 2.4 target still needs 8,994,880 fewer clocks on performance.
+It would be misleading to add savings from the known-path schedules
+to this measured core. The next experiment must demonstrate how
+those groups form, recover and retire in hardware.
+
+\paragraph{Trace the evidence.}
+The \texttt{chapter19/rejoin64} companion records the specific
+source revisions, tests, regenerated hardware comparisons, path
+endpoints and counters. Changes 105 through 112 in KryptoNyte
+are independent review checkpoints.\footnote{See
+\url{https://github.com/Ypologist/KryptoNyte/pull/112}
+and the companion file \texttt{revisions.csv}.}
+\clearpage\endgroup
