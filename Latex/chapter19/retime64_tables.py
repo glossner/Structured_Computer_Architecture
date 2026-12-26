@@ -139,7 +139,10 @@ def render(d, csv_text):
                 f'{D(g["ipc"]):.3f}',f'{D(g["estimated_ms"]):.3f}',f'{D(g["speedup"]):.3f}'] + [
                 f'{1000*D(costs[c,k]["estimated_ms"]):.3f}' for k in ("fir-taps","o1","o3")]
 
-    panels = macro("TimingGU",[run(c) for c in CORES])
+    panels = macro("TimingPaths", [
+        [c.capitalize()] + [f'{D(timing[c,][k]):.2f}' for k in ("clk_q","logic","setup","r2r")]
+        for c in BUDGETS])
+    panels += macro("TimingGU",[run(c) for c in CORES])
     panels += macro("TimingBudget",[budget(c) for c in BUDGETS])
     panels += macro("TimingEndpoints",[endpoints(c) for c in BUDGETS])
     panels += macro("TimingFIR",[fir(c) for c in BUDGETS])
