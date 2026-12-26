@@ -51,11 +51,12 @@ def path_depth(layout, clock):
                 sha256=digest(report))
 
 
-def collect(root, out, presets=FEATURES, *, manifest=features, include_models=True):
+def collect(root, out, presets=FEATURES, *, manifest=features, include_models=True, include_timing=True):
     out.mkdir(exist_ok=True, parents=True)
     groups = defaultdict(list)
     for c in presets:
-        for stem in ("checks/gate-", "checks/alu-", "pilot-", "fixtures-", "probes-", "map-", ""):
+        gates = ("checks/gate-", "checks/alu-", "pilot-", "fixtures-", "probes-", "")
+        for stem in gates + (("map-",) if include_timing else ()):
             name = stem + c + ("" if stem else "-gu") + ".rc"
             if (root / name).read_text().strip() != "0":
                 raise ValueError("unverified " + name)
@@ -89,6 +90,8 @@ def collect(root, out, presets=FEATURES, *, manifest=features, include_models=Tr
         groups["memory"] += read(root/"micro"/c/"micro.csv")
         for trial in ("isolated", "cumulative"):
             groups["probes"] += [dict(test=trial, **r) for r in read(root/"probes"/c/(trial+".csv"))]
+        if not include_timing:
+            continue
         clock, = read(root/(c+"-clock.csv"))
         layout = root/"mapped"/c
         if (digest(layout/"rtl.sha256") != clock["rtl_manifest_sha256"]

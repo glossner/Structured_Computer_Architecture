@@ -19,8 +19,8 @@ def digest(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def collect(machine, logs, image, firmware, kernel):
-    source, workload = MACHINES[machine]
+def collect(machine, logs, image, firmware, kernel, revision=None):
+    source, workload = MACHINES[machine] if revision is None else revision
     text = (logs/'uart').read_text(errors='replace')
     messages = ['OpenSBI v1.6','Linux version 6.12.60','Online CPUs 0-1',
                 'Pinned CPU0 status 0 CPU1 status 0','Both integer and FP checks passed']
@@ -65,7 +65,16 @@ if __name__=='__main__':
     p.add_argument('basic',type=Path)
     p.add_argument('extended',type=Path)
     p.add_argument('logs', type=Path, help='Parent of the four boot.sh output directories')
+    p.add_argument('--seip', action='store_true',
+                   help='read linux and extra logs on the corrected protected hart instead')
     a = p.parse_args()
+    if a.seip:
+        source = '5fd3a9fe78d34df928ba21171391d3d8d44d5488'
+        rows = [collect('Protected', a.logs/subfolder, getattr(a,kind),
+                        a.firmware, a.kernel, (source,kind))
+                for kind,subfolder in (('basic','linux'),('extended','extra'))]
+        save('crest/boots.csv',rows)
+        raise SystemExit(0)
     rows = [collect(key, a.logs/key, getattr(a,kind),a.firmware,a.kernel)
             for key,(_,kind) in MACHINES.items()]
     save('systems.csv',rows)

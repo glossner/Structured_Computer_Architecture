@@ -1,0 +1,165 @@
+% Chapters 19 and 20, experiment record v1.33.0
+\input{chapter19/supply64/panels}
+\begingroup\normalfont\raggedbottom
+\clearpage
+\section{How much work can four lanes find?}
+\label{sec:supply_gu}
+\index{DeepNyte!cross-block delivery}
+\index{operand forwarding!two sources}
+\index{issue width!available work}
+
+Start from the fastest cycle count in the packed experiment,
+Span64. The timing experiment just showed why a circuit with a
+lower IPC can finish first. Here we isolate a different question.
+Of the unused positions, how many could another predicted block
+or a sooner operand fill?
+
+\subsection{Account for a slot at one boundary}
+
+In Span64, the GU performance interval contains 10,618,680 clocks,
+hence 42,474,720 opportunities at each four-wide boundary. At issue,
+count pending entries up to four. Empty positions have no pending
+entry to consider. Of the remainder, count how many have eligible
+operands, including a permitted companion. Charge any ready but
+ungranted positions first to a correction, then to a replay, then to
+remaining selection and port constraints. Each position enters one
+column. The table uses millions of slots. Correction and replay count
+only ready slots lost at issue.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Setting & Granted & Empty & Operands & Ports & Replay & Correction\\
+\midrule
+\SupplyIssues
+\bottomrule
+\end{tabular}
+\end{center}
+
+Span64 granted 30,278,381 operations to retire 27,853,338 timed
+instructions. Some grants execute work that will be discarded or
+retried. The same clock can lose an input slot, issue older work
+and stop at retirement on a load. Adding losses at all three
+boundaries would count the consequences of one delay several times.
+
+\RVWorked{Could a perfect selector that recovered every one of
+Span64's 191,793 residual port slots supply the missing work for
+three IPC?}
+{At the current clock count three IPC would require 31,856,040
+retirements, a gap of 4,002,702. Even if each recovered slot added
+one useful retirement, that would cover less than 5\% of the gap.
+Operand waits alone account for 10,581,495 slots. This is a
+sensitivity calculation with the clock count held fixed.}
+
+\subsection{Use the trace to select an experiment}
+
+For the same timed instructions, a scheduler that knows the
+correct path, every address and each byte's last older writer
+admits up to four instructions per clock. It models a 64-entry
+window, eight store tickets, two reads, one retiring store and
+four-wide retirement. An ordinary integer result and a local load
+can supply an operand after one interval, a product after five.
+A load overlapping a pending store must wait for the modeled
+store data. The replay has no wrong-path requests or cache misses.
+
+With the adjacent logic companion, ending intake on the first
+taken transition costs 9,766,530 modeled clocks. Ending it on the
+second costs 9,037,803. Removing this boundary entirely costs
+9,034,733. A six-wide intake with the same four grants and four
+retirements costs 9,032,463. The last two alternatives each save
+less than 0.1\% relative to the two-transition case.
+Doubling only the window costs 8,958,912 clocks. A more permissive
+one-level link policy at four-wide issue costs 7,747,870. It may
+choose a consumer while scanning in age order. The actual scheduler
+below preserves ordinary grants first. A policy in a trace model
+does not establish a clock rate or a measured IPC.
+
+\subsection{Two independent instruction reads}
+
+Braid64 supplies a second four-word instruction port. A 512-entry
+table indexed by the first fetch address remembers a tagged
+successor. A miss guesses the next sequential packet. The second
+read runs in parallel with the first. Accept it only if the predicted
+successor at the end of the first packet agrees with the guess and
+the queue reserved space. The second scanner uses the first packet's
+updated speculative return stack. Either packet may end at a predicted
+taken transfer. Admission into the 16-word queue still feeds four
+decoders. Execution still checks each predicted transfer.
+
+\RVWorked{The first packet jumps over a page. The second read,
+guessed sequentially, reports a fault. Should the processor trap?}
+{Discard the mismatched packet, including its error. If the two
+addresses agree, the error belongs to an admitted instruction and
+must follow it to its precise boundary. The paired tests at
+\texttt{a12cee3} exercise both cases.}
+
+\subsection{Two sources on a spare lane}
+
+Knot64 keeps the two reads. An older integer instruction on lane
+zero or one may supply either source of a younger operation on an
+otherwise idle lane two or three. The normal ready grants keep
+priority. Each source must already be ready or match the physical
+destination of a legal producer. A load must also fit the remaining
+read budget. The consumer cannot in turn supply a third operation
+on that edge. This is forwarding, with one more level of combinational
+work. It preserves the full architectural stream.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Second packet} & Stale & Both & Extra & All\\
+Setting & Accepts & Words & guesses & taken & links & corrections\\
+\midrule
+\SupplyPackets
+\bottomrule
+\end{tabular}
+\end{center}
+
+Stale counts a rejected address guess with room to accept a packet.
+Both taken counts clocks on which both accepted regions predict a
+taken transition. Extra links counts uses of the added paths beyond
+the earlier companion. Corrections count resolved wrong predictions.
+A rejected fetch guess and a branch misprediction are different events.
+
+\RVWorked{In the dependent integer probe, 128 successive operations
+take 128 grant clocks on Braid64 and 64 on Knot64. Is every chain now
+twice as fast?}
+{No. This probe provides the right pairs and spare lanes. A load
+result cannot take the integer producer's place. All 128 load-to-use
+pairs in the zero-wait probe still show one grant interval. A program
+with unrelated ready work can also fill both spare lanes first.}
+
+\subsection{Keep the gains together}
+
+Run all 100 iterations on the same RV32I with Zmmul images. The
+performance interval retires 27,853,338 instructions. The validation
+interval retires 27,880,413. The complete retirement checks and
+results agree with the reference for each image. Here are the
+individual steps from the 2.6231 IPC performance baseline.
+
+\begin{itemize}
+\item Braid64 accepts 5,064,417 words through the second path.
+It saves 380,458 clocks and reaches 2.7205 IPC. Corrections
+\emph{increase} by 27,046. A wider supply can admit more work
+on either side of a prediction error.
+\item Knot64 keeps both reads and uses 2,133,545 additional operand
+links. The number of slots lost to operands falls from 8.780 to
+4.272 million. The timed run saves a further 1,189,775 clocks,
+finishing in 9,048,447 at 3.0782 IPC. Validation moves from
+2.6093 through 2.7074 to 3.0651 IPC.
+\end{itemize}
+
+\RVWorked{Why does the same change barely move the hand-scheduled
+filter?}
+{Its 7,168 instructions already retire in 1,796 clocks, or 3.991 IPC.
+Even a perfect four-wide schedule requires 1,792 clocks. Only four
+clocks remain to recover. The compiled O3 filter has more room.
+Knot64 takes 2,875 clocks instead of 2,949 for all 1,024 outputs.}
+
+The clock counts and the time budget appear together at the end
+of this chapter. Chapter~\ref{ch:summit} carries the working
+mechanisms into a new RV64GC window before increasing its width.
+The register size, instruction stream and memory contract change
+there. Use a new control for that comparison.
+
+\endgroup

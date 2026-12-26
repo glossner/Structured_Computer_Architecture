@@ -85,6 +85,23 @@ def platform():
     check(len(fw)==1 and set(images)=={'basic','extended'} and
           images['basic'][1]!=images['extended'][1], 'boot images')
     print('Four two-hart boots, two paired images')
+    corrected = read('crest/boots.csv')
+    check([r['workload'] for r in corrected]==['basic','extended'],'both initrds')
+    for r in corrected:
+        kind = r['workload']
+        check(r['hardware']=='5fd3a9fe78d34df928ba21171391d3d8d44d5488' and
+              r['tick']=='4' and r['machine']=='Protected',kind)
+        check((r['firmware_sha256'],r['kernel_sha256']) in fw and
+              (r['dtb_sha256'],r['initrd_sha256'])==images[kind], 'identical system inputs')
+        check(all(int(r[k])>0 for k in ('cycles','retired0','retired1','traps0','traps1')) and
+              not r['mixed_issue'] and not r['eight_issue'], 'protected endpoints')
+        check(int(r['cycles'])=={'basic':151387400,'extended':165183442}[kind],
+              'protected SEIP clocks')
+        if kind=='extended':
+            previous = next(v for v in data if v['machine']=='Protected')
+            check(all(r[k]==v for k,v in previous.items() if k!='hardware'),
+                  'identical extended system counters')
+        print('Protected SEIP',kind,r['cycles'],'clocks')
 
 
 def workloads():
@@ -252,12 +269,14 @@ def scaling():
     print(f'6 scaling runs, total dot product {exact:,}')
 
 
-def litmus(herd):
+def litmus(herd, crest=False):
     database = herd.read_text() if herd else None
     runs, seen, counts = set(),set(),{}
     expected = {('spike',0)} | {(n,w) for n in ('Protected','Spatial','Twin','GuardedTwin','ReadPairTwin') for w in (0,1,5,11)}
+    if crest:
+        expected = {('spike',0)} | {('VSpatial',w) for w in (0,1,5,11)}
     allowed = {}
-    for r in read('litmus.csv'):
+    for r in read('crest/litmus.csv' if crest else 'litmus.csv'):
         n,impl = r['test'],r['implementation']
         key = impl,int(r['wait_bound'])
         check(key in expected and (n,key) not in runs, (n,key))
@@ -276,8 +295,9 @@ def litmus(herd):
                 check(len(allowed[n])==counts[n],n)
             check(obs in allowed[n], (n,obs))
     check(len(counts)==36 and len(runs)==36*len(expected), 'schedule count')
-    check(len(seen)==70 and sum(counts.values())==130,'distinct outcomes')
-    print('720 RTL outcomes and 36 Spike outcomes, 70/130 RTL pairs observed')
+    check(len(seen)==(54 if crest else 70) and sum(counts.values())==130,'distinct outcomes')
+    label = 'Crest Twin' if crest else 'Earlier systems'
+    print(f'{label}: {len(runs)-36} RTL outcomes and 36 Spike outcomes, {len(seen)}/130 RTL pairs observed')
     print('Model membership checked' if database else 'Use --herd for an independent membership check')
 
 
@@ -293,3 +313,6 @@ if __name__=='__main__':
     ports()
     scaling()
     litmus(args.herd)
+    litmus(args.herd, crest=True)
+    from crest.report import verify as verify_crest
+    verify_crest()
