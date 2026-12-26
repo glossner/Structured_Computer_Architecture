@@ -49,27 +49,7 @@ represent more than one instruction. Some pipelines have dedicated
 per-thread capacity. A list of pipes alone cannot tell us the size
 of a reorder buffer (ROB), the clock period or the IPC of a program.
 
-\begin{center}\small
-\begin{tabularx}{\linewidth}{@{}lX@{}}
-\toprule
-Published resources & Experimental RISC-V interpretation\\
-\midrule
-I0--I5, M0--M1 & Eight integer lanes. Two arbitrate multiply and divide.
-Simple operations can use the integer logic on all eight.\\
-B0--B3 & Four branch grants share integer lanes. A conditional branch
-compares its own operands. Carrying Arm condition codes over would
-change the architecture.\\
-L0--L3 & Up to four independent load transfers. A base-plus-register
-address usually needs an RV64 integer add before the load.\\
-Two store pairs & Up to two stores. Address and data are gathered
-together. Separate store-address and store-data schedulers would be
-another implementation.\\
-V0--V5 & Six scalar arithmetic pipelines in the FP experiment.
-An RV64GC FMA has three FP sources. An SVE operation has no direct
-counterpart here. RVV would require a separate architectural study.\\
-\bottomrule
-\end{tabularx}
-\end{center}
+\input{chapter20/relay/budget}
 
 A low-half integer multiply translates directly to \texttt{mul}.
 Use \texttt{mulh}, \texttt{mulhu} or \texttt{mulhsu} for different
@@ -82,6 +62,8 @@ change the answer. Another difference appears in word arithmetic.
 W register clears the high half. These decisions follow the
 RISC-V manuals.\footnote{\url{https://docs.riscv.org/reference/isa/unpriv/}
 and \url{https://docs.riscv.org/reference/isa/priv/}.}
+
+\input{lineage/road64}
 
 \section{Build an architectural control first}\label{sec:summit-precise}
 
@@ -433,4 +415,5 @@ cache invalidation on a cached implementation.}
 \input{chapter20/crest/study}
 \input{chapter20/terrace/study}
 \input{chapter20/confluence/study}
+\input{chapter20/relay/study}
 \endgroup

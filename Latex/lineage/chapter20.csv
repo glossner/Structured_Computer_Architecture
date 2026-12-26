@@ -1,0 +1,40 @@
+key,name,control,combines,change,family,section,source
+hart,Control,,,"Execute one instruction at a time in RV64GC. Check register effects, Sv39 translation, interrupts and traps.",Establish the retirement boundary,summit-precise,README.md
+protected,Protected,hart,,Enforce first-match physical protection. A first version failed the Bare address-translation register checks.,Establish the retirement boundary,summit-precise,README.md
+piped,Cut,hart,,Pipeline floating arithmetic. The serial controller still waits for the result.,Establish the retirement boundary,summit-precise,README.md
+flight-hart,Capture,piped,,Register FP operands on the assist path. Measure the extra wait before applying the change to a window.,Establish the retirement boundary,summit-precise,README.md
+small,W160,hart,,Add a speculative window of twenty eight-slot rows. Work waits behind the heads of the issue queues.,"Separate storage, service and prediction",summit-window,summary.csv
+wide,W320,small,,Double the rows. Keep 128 issue requests and 96 memory credits. The 22 images take the same cycles.,"Separate storage, service and prediction",summit-window,summary.csv
+large,W640,wide,,Double the rows again. Capacity alone still saves no cycles in that cohort.,"Separate storage, service and prediction",summit-window,summary.csv
+six,Six,wide,,Send tagged FP arithmetic to six pipelines to overlap independent operations.,"Separate storage, service and prediction",summit-window,summary.csv
+flight,Flight,six,flight-hart,"Stage assist operands, parallelize prefix selection and delay predictor training. Check latency as well as timing.","Separate storage, service and prediction",summit-window,summary.csv
+paired,Paired,flight,,Follow another predicted target inside the same fetch response. A distant target still needs another access.,"Separate storage, service and prediction",summit-window,summary.csv
+split,Split,paired,,Predict the successor before scanning and check it later. Wrong starts outweigh the benefit on the suite.,"Separate storage, service and prediction",summit-window,summary.csv
+guarded,Guarded,flight,protected,Certify a whole speculative interval under physical protection. Return difficult cases to precise execution.,"Separate storage, service and prediction",summit-window,summary.csv
+hierarchy,Cache,wide,,Interpose banked caches. Count line service and replay separately from issue stalls.,Fork the original memory and thread organization,summit-window,README.md
+read-pair,ReadPair,hierarchy,,Try a second lookup in a bank without doubling the refill or update bandwidth.,Fork the original memory and thread organization,summit-window,README.md
+four-banks,Four banks,hierarchy,,Keep capacity while reducing bank parallelism. More sets also change initialization.,Fork the original memory and thread organization,summit-window,README.md
+one-record,One record,hierarchy,,Restrict each bank to one miss record to test pressure from outstanding misses.,Fork the original memory and thread organization,summit-window,README.md
+spatial,Spatial,wide,,Split a fixed budget across two harts. Each receives four slots even when its peer sleeps.,Fork the original memory and thread organization,summit-window,README.md
+twin,Twin,spatial,flight,Bring the staged FP and control changes to both fixed slices.,Fork the original memory and thread organization,summit-window,README.md
+guarded-twin,Guarded Twin,twin,guarded,Enforce protection in both contexts. Check peer stores and independent architectural state.,Fork the original memory and thread organization,summit-window,README.md
+read-pair-twin,ReadPair Twin,guarded-twin,read-pair,Test extra lookup capacity on the protected two-context organization.,Fork the original memory and thread organization,summit-window,README.md
+crest4,Crest4,paired,guarded,"Replace head issue with ready selection. Pack 64 entries, speculate past branches and validate early loads.",Carry over the packed design,crest,crest/direct.csv
+crest8,Crest8,crest4,,"Widen to eight and expand to 128 entries, 192 names and four load opportunities. Several resources grow together.",Carry over the packed design,crest,crest/direct.csv
+crest-twin,Crest Twin,crest8,spatial,Give each hart 64 entries and four slots. Use write-through banks and revalidate after peer writes.,Carry over the packed design,crest,crest/direct.csv
+crest-twin-meter,Twin meters,crest-twin,,Count revalidation and backing traffic on the static design. Instrumentation adds no execution slots.,Carry over the packed design,crest,crest/direct.csv
+terrace,Terrace,,,Serve banked instruction and write-back data caches from a private L2 and shared last level.,Cache and translation experiments,terrace,terrace/README.md
+terrace4,Terrace4,crest4,terrace,"Attach the hierarchy to the four-wide machine. Compare direct RAM, cold, primed and longer hit latency.",Cache and translation experiments,terrace,terrace/README.md
+terrace8,Terrace8,crest8,terrace,Repeat at eight slots with the same binaries. Separate a hit-time change from a capacity change.,Cache and translation experiments,terrace,terrace/README.md
+terrace-small,Small,terrace,,Shrink several levels to force capacity misses. This fork changes several geometries at once.,Cache and translation experiments,terrace,terrace/README.md
+terrace-narrow,Narrow,terrace,,Reduce the data cache to 64 KiB and four ways to expose different conflicts.,Cache and translation experiments,terrace,terrace/README.md
+terrace-three,Three ways,terrace,,Keep data capacity and halve associativity. The number of sets changes too.,Cache and translation experiments,terrace,terrace/README.md
+terrace-half,Half line,terrace,,"Combine 32-byte lines, four banks and one read port. Interpret these effects jointly.",Cache and translation experiments,terrace,terrace/README.md
+terrace-walk,Walk,terrace,,Drive four page walks in a translation test. The precise hart presents one request at a time.,Cache and translation experiments,terrace,terrace/README.md
+terrace-hart,Terrace Hart,protected,terrace,Run protected software through the hierarchy and split translation buffers on the precise hart.,Cache and translation experiments,terrace,terrace/README.md
+terrace-pair,Terrace Pair,terrace-hart,,Share the last level between two physical cores. Check coherence and Linux separately from SMT.,Cache and translation experiments,terrace,terrace/README.md
+confluence,Confluence,terrace8,crest-twin,Pool the eight grants across two full windows. One active hart can use all eight. Compare direct and cached service.,Share slots across threads,summit-confluence,confluence/groups.csv
+relay0,Relay8 off,confluence,,Hold the new hardware inactive to verify the original cycle count before enabling speculation.,Predicting a load before its address is known,summit-relay,relay/study.tex
+relay1,Relay8 value,relay0,,Predict a previously stable integer load value. Retain the real load and compare before retirement.,Predicting a load before its address is known,summit-relay,relay/study.tex
+relay2,Relay8 name,relay0,,Predict the producing store and read its source register. Verify the binding even when data agree.,Predicting a load before its address is known,summit-relay,relay/study.tex
+relay3,Relay8 both,relay1,relay2,Prefer an eligible name over a stable value. Count extra grants and repairs as well as correct guesses.,Predicting a load before its address is known,summit-relay,relay/study.tex

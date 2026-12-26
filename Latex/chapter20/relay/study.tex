@@ -1,0 +1,143 @@
+% Relay8 v1.36.0
+\section{Can the consumer start before the load knows its address?}
+\label{sec:summit-relay}
+\index{memory renaming}\index{value prediction}
+Consider a loop that stores a register into a structure and reads
+the field again. The register is ready. A long division is still
+computing the structure address. Conventional store-to-load
+forwarding cannot yet prove that the bytes overlap. What could
+the processor try in the meantime?
+
+The Vera white paper, p.~10, describes memory renaming and value
+prediction as ways to break dependencies. We will test two specific
+implementations on the same RV64GC machine. Neither requires an
+instruction to ask for speculation. In both cases the processor
+must still execute the original load and validate its result.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXX@{}}
+\toprule
+Step & Predict the value & Predict the producer\\
+\midrule
+Learn & Remember the last value returned at this load PC. &
+Remember the PC of the immediately preceding store if its address
+and width match this load.\\
+Rename & Copy a stable value to the new physical destination. &
+Find the corresponding older store and copy its ready data
+register, applying the load's extension.\\
+Execute & Wake dependent instructions. Perform the real access. &
+Wait for address checks on the real access. Other work can use the copy.\\
+Retire & Check the actual value and normal access conditions. &
+Also check the store identity, address and width.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Why keep the load's own physical register?}
+A copy costs a write but leaves the free-list rule unchanged.
+The older store's source cannot be freed by a younger writer
+before that store retires. A new physical name allocated earlier
+in the same group can still contain an old ready bit. The copy
+path rejects it. This form of memory renaming predicts a source
+register. It does not wait for an address match and then read bytes
+from a store buffer.
+
+Each hart has a 256-entry table indexed by a hash of the load PC.
+A full PC tag guards two three-bit counters. A value starts at
+zero agreements. An exact store association starts at one. With
+a threshold of three, four identical observations suffice for a
+value and three consecutive matches suffice for a store name.
+Only the oldest qualifying retired load on an edge trains.
+An older store accepted on the same edge counts. When both
+mechanisms qualify, try the store name first.
+
+\paragraph{A bad prediction can change a store address.}
+In the \texttt{broken\_value} test, iteration $i$ loads
+$A[\lfloor i/32\rfloor]$ and writes $i$ at the resulting index.
+The two elements of $A$ contain 7 and 13. If iteration 32 still
+uses 7, the wrong store can compute its address and data early.
+At retirement the true load disagrees. Stop the prefix there,
+preserve everything older, discard the suffix and re-execute
+precisely. An access fault or an invalidation by the other hart
+still takes precedence over speculation. Serial handoff clears
+the predictor. The normal ordered path owns devices and atomics.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Direct RAM, zero waits & Offers & Valid & Wrong & Discarded & Uses\\
+\midrule
+Changed value, value only & 28 & 14 & 1 & 13 & 28\\
+Wrong address, name only & 30 & 14 & 1 & 15 & 30\\
+\bottomrule
+\end{tabular}
+\end{center}
+Uses count grants that read a tentative operand, including retries
+or work that may be discarded. The first test ends with 31 at
+index 7 and 47 at index 13. Both complete register streams match
+Spike, with 456 and 406 retirements respectively.
+
+\summitquestion{The second test stores 7 at a new address. The
+old location still contains 7. Why reject an apparently correct load?}
+{The claim was that a particular store supplied this load. The
+address changed, so the claim is false even though the bits agree.
+Of 30 offers, 14 validated, one failed this check and 15 were
+discarded. Treating all 30 as successes would hide the alias error.}
+
+\paragraph{Can predicting the right bits hide a fault?}
+After 32 legal visits the \texttt{trained\_fault} loop computes a
+denied address at the same load PC. Immediately before that load
+it places \texttt{0x721} in the destination register. Earlier
+accesses there returned zero. On direct RAM with the value predictor
+and zero added waits, the load at \texttt{0x8000003c} replays at
+clock 1,184. The precise controller reports load access fault
+(cause 5) at clock 1,188 with \texttt{mtval = 0x80010000}.
+The handler checks the saved PC, cause, address, old destination
+and the previous store's value, 31. The complete 329 retirements
+match Spike. This is why the check must cover permission as well
+as data, even when no incorrect value was observed.
+
+\subsection{What throughput do the shared units sustain?}
+Run 64 independent groups and a 64-instruction dependence chain
+for each operation on one active Relay8 hart with direct RAM.
+Count only the named operations in the independent part. Where
+a parallel group needs fewer than eight instructions, other integer
+instructions fill the remaining positions. Assisted FP operations run
+singly with no padding. We compare the ordered retirement stream with
+Spike and measure the 63 intervals between successive events.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Xrl@{}}
+\toprule
+RV64GC operation & Independent ops/clock & Dependent retire gaps\\
+\midrule
+Integer add & 8 & 32 zero, 31 one\\
+Low, high or word multiply & 4 & 63 of five\\
+64-bit divide or remainder & $2/65$ & 63 of 65\\
+32-bit divide or remainder & $2/33$ & 63 of 33\\
+FP add, subtract, multiply or fused multiply-add, S and D & 6 & 63 of eight\\
+FP divide or square root, S & $1/33$ & 63 of 33\\
+FP divide or square root, D & $1/62$ & 63 of 62\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+A zero gap means that two instructions retired together. A lower
+integer lane can forward directly into an upper lane. In contrast,
+a tagged seven-stage arithmetic pipe and its scheduler give an
+eight-clock dependent FP retirement gap. The guide's Section~3.9
+lists two clocks for add, three for multiply and four for fused
+accumulation, with selected accumulator bypasses in two.
+It lists two shared scalar divide or square-root starts per clock
+and a double-precision latency of 13. These are operation latencies
+on another architecture. Our observations include scheduling,
+assist and retirement and refer to these operands. Neither set
+of counts establishes a clock frequency.
+
+\summitquestion{How can six independent FP adds retire every clock
+when a single dependence chain takes eight clocks per result?}
+{Independent groups fill different stages of the same pipes. At
+six starts per clock and an eight-clock recurrence, keeping every
+slot busy with simple recurrence chains would require at least
+$6\times 8=48$ independent chains or other ready work. Six lanes
+alone cannot shorten a true RAW dependence.}

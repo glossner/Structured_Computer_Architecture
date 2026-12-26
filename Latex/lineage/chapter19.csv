@@ -1,0 +1,140 @@
+key,name,control,combines,change,family,section,source
+fe,Fetch/execute,,,Finish one instruction in a single long cycle. This sets the scalar work per instruction.,"One thread, forwarding and width",cpu_cumulative,summary.csv
+nofwd,No forwarding,fe,,Overlap four stages. Hold the reader until an older writer has updated the file.,"One thread, forwarding and width",cpu_cumulative,summary.csv
+pipe,Forwarding,nofwd,,Bypass results to dependent instructions. A late load can still force a wait.,"One thread, forwarding and width",cpu_cumulative,summary.csv
+btfn,BTFN,pipe,,Predict backward transfers taken and forward ones untaken to reduce control bubbles.,"One thread, forwarding and width",cpu_cumulative,summary.csv
+gshare,Gshare,pipe,,Use branch history with the PC to learn direction instead of testing displacement alone.,"One thread, forwarding and width",cpu_cumulative,summary.csv
+cached,Cached pipeline,pipe,,Separate instruction and data caches change the memory boundary. No matched timing row.,"One thread, forwarding and width",cpu_cumulative,summary.csv
+barrel,Barrel 4T,,,Rotate four thread contexts through one lane to cover waits. No matched timing row.,"One thread, forwarding and width",cpu_cumulative,summary.csv
+issue1,In-order 1,,,"Four stages, fall-through fetch and one grant. Hold memory resources fixed as width grows.",Changing the issue width of one stream,rv32i_issue_experiment,summary.csv
+issue2,DuoIssueNyte,issue1,,Issue two consecutive instructions when sources and ports permit. Keep their retirement order.,Changing the issue width of one stream,rv32i_issue_experiment,summary.csv
+issue3,In-order 3,issue2,,Extend the legal prefix to three. The first blocked instruction stops the group.,Changing the issue width of one stream,rv32i_issue_experiment,summary.csv
+issue4,In-order 4,issue3,,Offer a fourth position. A second memory operation still waits.,Changing the issue width of one stream,rv32i_issue_experiment,summary.csv
+reorder,ReorderNyte,issue1,,Choose ready work from four entries. Memory waits for the head and dispatch stops at a branch.,Changing where work can pass a stall,speculative_windows,processors.csv
+specu,SpecuNyte,reorder,,Rename into 48 physical registers. Predict past branches and issue from two banks over 16 entries.,Changing where work can pass a stall,speculative_windows,processors.csv
+unified,Unified,specu,,Let either lane take a ready entry from either bank to reduce stranded capacity.,Changing where work can pass a stall,speculative_windows,processors.csv
+early,Early,specu,,Correct a branch at execution and recover younger state while older instructions can still retire.,Changing where work can pass a stall,speculative_windows,processors.csv
+combined,Combined,unified,early,Combine global choice with early recovery. Test whether the two savings overlap.,Changing where work can pass a stall,speculative_windows,processors.csv
+balanced,Balanced,combined,,Prepare the squash mask earlier to shorten the correction path without an extra branch stage.,Changing where work can pass a stall,speculative_windows,processors.csv
+pair32,Pair 32,specu,,Give the banked two-wide design 32 entries and 64 names as a width control.,Changing where work can pass a stall,speculative_windows,processors.csv
+quad32,Quad 32,pair32,,Widen to four banks at the same capacity. This is the first QuadReorderNyte control.,Changing where work can pass a stall,speculative_windows,processors.csv
+quad64,Quad 64,quad32,,Give the four banks 64 entries and 96 names to search farther ahead.,Changing where work can pass a stall,speculative_windows,processors.csv
+deep,DeepNyte,quad32,,Register allocation choices and completion lookahead. Ten stages trade latency for a shorter clock.,Changing where work can pass a stall,speculative_windows,processors.csv
+staged,Staged 1 (S0),issue1,,Stage bypass and carry fault information with each instruction. The return to fetch is still long.,Scalar timing path and precise exceptions,cycle_budget,summary.csv
+cycle1,S1,staged,,Select forwarded operands earlier and redirect from memory. Consumers can wait longer.,Scalar timing path and precise exceptions,cycle_budget,summary.csv
+cycle2,S2,cycle1,,Split arithmetic and shifts across EX1 and EX2. Register intermediate carry alternatives.,Scalar timing path and precise exceptions,cycle_budget,summary.csv
+cycle,S3,cycle2,,Forward from EX2 and redirect there. Preserve shift bits and suppress faulting effects at retirement.,Scalar timing path and precise exceptions,cycle_budget,summary.csv
+retimed,Retimed (64),deep,,Register physical writes and move completion work to reduce long feedback paths.,DeepNyte timing and name supply,cycle_budget,summary.csv
+credit,Credit,retimed,,"Add four names, 68 total. A reserved group can stall rename even with space in the ROB.",DeepNyte timing and name supply,cycle_budget,summary.csv
+names72,Names 72,retimed,,Allow two extra groups of four names so the next group can be reserved.,DeepNyte timing and name supply,cycle_budget,summary.csv
+names76,Names 76,retimed,,Test a third extra group after verifying the change in free-list stalls.,DeepNyte timing and name supply,cycle_budget,summary.csv
+drain1,D1,retimed,,Separate retirement from cleanup. Carry tags across the two execute halves.,DeepNyte timing and name supply,cycle_budget,summary.csv
+drain2,D2,drain1,,Prepare the head prefix in advance and save a blocked store. Separate the wake scan.,DeepNyte timing and name supply,cycle_budget,summary.csv
+drain3,D3,drain2,,Select banks in parallel and wake the ALU early. An unsized mask first failed elaboration.,DeepNyte timing and name supply,cycle_budget,summary.csv
+drain4,D4,drain3,,Segment PC arithmetic and separate payload routing from the retirement credits.,DeepNyte timing and name supply,cycle_budget,summary.csv
+drain5,D5,drain4,,Select direction counters in banks to remove a serial priority path.,DeepNyte timing and name supply,cycle_budget,summary.csv
+drain6,D6,drain5,,Register capacity decisions and qualify completion data locally to reduce fanout.,DeepNyte timing and name supply,cycle_budget,summary.csv
+drain,D7,drain6,,Classify branches at head read. Train the predictor only on the retiring prefix.,DeepNyte timing and name supply,cycle_budget,summary.csv
+simul1,SimulNyte 1,drain,,Separate the context state from the four shared lanes. Start with a single runnable hart.,Sharing four lanes between contexts,simulnyte,processors.csv
+simul2,SimulNyte 2,simul1,,Offer ready work from two private windows to the same execution resources.,Sharing four lanes between contexts,simulnyte,processors.csv
+simul4,SimulNyte 4,simul1,,"Add two more contexts to test utilization, interference and fairness at fixed width.",Sharing four lanes between contexts,simulnyte,processors.csv
+solo1,Solo 1,simul1,,Reserve a successor for the final active hart. This exposes the one-thread drain limit.,Sharing four lanes between contexts,simulnyte,processors.csv
+solo2,Solo 2,simul2,solo1,Keep the reservation rule when one of two active harts finishes first.,Sharing four lanes between contexts,simulnyte,processors.csv
+solo4,Solo 4,simul4,solo1,Repeat with four harts. The aggregate rate and the last finisher answer different questions.,Sharing four lanes between contexts,simulnyte,processors.csv
+fusion,D7 F1,drain,,Fold a same-register call pair using a full target sum. Preserve the intermediate link state.,Folding work and sustaining retirement,d7_retirement,summary.csv
+fusion2,D7 F2,fusion,,Split the call target sum across reservation and rename to shorten the feedback path.,Folding work and sustaining retirement,d7_retirement,summary.csv
+indexed,D7 Index,drain,,Recognize ADD and its zero-offset load in a packet. Keep fault and result boundaries distinct.,Folding work and sustaining retirement,d7_retirement,summary.csv
+stream,Stream (A),drain,,Read the next snapshot during a pop to close the alternate-cycle gap. The longer clock costs more.,Folding work and sustaining retirement,d7_retirement,summary.csv
+sustained,Sustained (B),stream,,Register a guaranteed row exchange and use 80 names. Continuous retirement survives the timing test.,Folding work and sustaining retirement,d7_retirement,summary.csv
+btb,BTB-D,sustained,,Train tagged indirect targets at commit. Decode identifies which instruction can use a target.,Predicting and recovering a target,d7_targets,summary.csv
+btbif,BTB-F,btb,,Recognize indirect jumps in fetch so the next packet can follow the prediction earlier.,Predicting and recovering a target,d7_targets,summary.csv
+stack,RAS,sustained,,Try just the eight-entry return stack to isolate return behavior.,Predicting and recovering a target,d7_targets,summary.csv
+ras,Both,btbif,stack,Use the stack and the indirect target table together. This is a fork from the stack-only path.,Predicting and recovering a target,d7_targets,summary.csv
+ahead,Ahead,stack,,Park a correction at writeback so fetch can resume at ordered cleanup.,Predicting and recovering a target,d7_targets,summary.csv
+checkpoint,Checkpoint,ahead,,Save conditional prefixes to repair speculative state after a redirect.,Predicting and recovering a target,d7_targets,summary.csv
+prefix,Prefix,checkpoint,,Register the prefix mask to move work off recovery.,Predicting and recovering a target,d7_targets,summary.csv
+relay,D7 Relay,ahead,,Schedule wakeup at fixed-latency grant and bypass values from two producer ages.,Waking operands and taking work from another block,packet_speculation,summary.csv
+tag,Tag,relay,,Match registered producer names during selection. Forward only a confirmed writeback.,Waking operands and taking work from another block,packet_speculation,summary.csv
+tandem,Tandem,tag,,Predict the next packet and validate its start in decode. A wrong start needs repair.,Waking operands and taking work from another block,packet_speculation,summary.csv
+scout,Scout,tag,,Preview private scratch data to wake a dependent load consumer. Check the value before retirement.,Waking operands and taking work from another block,packet_speculation,summary.csv
+coupled,Coupled,tandem,scout,Combine speculative packet supply with scratch previews to test their interaction.,Waking operands and taking work from another block,packet_speculation,summary.csv
+zfe,Zmmul single,fe,,Add low and high integer products to the one-cycle path.,Hardware multiplication in the early scalar cores,one_step_check,summary.csv
+znofwd,Split stalled,nofwd,,Pipeline the product but wait for register writeback before using it.,Hardware multiplication in the early scalar cores,one_step_check,summary.csv
+zmul,One-step old,pipe,,The bypass selected an absent split result. Keep the failed dependent-product test.,Hardware multiplication in the early scalar cores,one_step_check,summary.csv
+zmulfix,One-step fixed,zmul,,Select the combinational product for both immediate and later consumers.,Hardware multiplication in the early scalar cores,one_step_check,summary.csv
+zpipe,Split bypass,pipe,,Select the registered product for the pipelined configuration and bypass it.,Hardware multiplication in the early scalar cores,one_step_check,summary.csv
+zbtfn,"Split, BTFN",zpipe,,Use static direction with split products.,Hardware multiplication in the early scalar cores,one_step_check,summary.csv
+zgshare,"Split, Gshare",zpipe,,Use learned direction with the same product pipeline.,Hardware multiplication in the early scalar cores,one_step_check,summary.csv
+d7mul,D7 shared,drain,,Replace software products with one arbitrated pipeline. The binary and instruction count change.,Four multiply paths and the instruction window,d7_product,processors.csv
+mul4a,Local A,d7mul,,Supply a product pipe to each bank. The full-width final addition remains costly.,Four multiply paths and the instruction window,d7_product,processors.csv
+mul4b,Local B,mul4a,,Select carries in bytes to shorten that addition.,Four multiply paths and the instruction window,d7_product,processors.csv
+mul4,Local C,mul4b,,Move sums into earlier stages of four bypassed product pipelines.,Four multiply paths and the instruction window,d7_product,processors.csv
+mulflow,Flow32,mul4,sustained,Combine local products and guaranteed row exchange to use consecutive grants.,Four multiply paths and the instruction window,d7_product,processors.csv
+muladd,Pair (MUL),mulflow,,Issue eligible multiply and add work together. Both instructions still retire.,Four multiply paths and the instruction window,d7_product,processors.csv
+flow64,Flow64,mulflow,,Double the window to sixteen rows and provide 112 names to expose more independent products.,Four multiply paths and the instruction window,d7_product,processors.csv
+pair64,Pair64,flow64,muladd,Repeat the pairing test at 64 entries. A second arithmetic operation does not create another retire port.,Four multiply paths and the instruction window,d7_product,processors.csv
+scalarz,Scalar Zmmul,issue1,reorder specu,"The in-order widths, Staged, Reorder and unsplit speculative variants use the ordinary execute output.",Product support in the other teaching cores,scalar_product,scalar_zmmul/simulators.csv
+splitz,Sliced Zmmul,cycle,tag scout,S3 and sliced D7 variants register four partial products between EX1 and EX2. Keep the original tag.,Product support in the other teaching cores,scalar_product,scalar_zmmul/simulators.csv
+smtz,Shared Zmmul,simul1,solo1,Give SimulNyte and Solo four product lanes across all contexts. More harts share that same limit.,Product support in the other teaching cores,scalar_product,scalar_zmmul/simulators.csv
+zero,ZeroNyte,scalarz,,Check the product on the legacy scalar path with its own port and test boundary.,Product support in the other teaching cores,scalar_product,scalar_zmmul/simulators.csv
+cache,CacheNyte,scalarz,,Keep cached operation and its wait conditions separate from scratchpad timings.,Product support in the other teaching cores,scalar_product,scalar_zmmul/simulators.csv
+tetra,TetraNyte,scalarz,,Select product operands with the correct thread context in the four-thread design.,Product support in the other teaching cores,scalar_product,scalar_zmmul/simulators.csv
+octo,OctoNyte,scalarz,,Delay products to the matching result boundary in the eight-thread design.,Product support in the other teaching cores,scalar_product,scalar_zmmul/simulators.csv
+fp1,DeepNyteFp,mulflow,,"Add floating registers, pipelined arithmetic and a serial assist. Compare soft and hard FP on equal work.",A separate floating-point branch,deepfp,deepfp/hardware.csv
+rapid,Rapid A,mulflow,,Read private memory early if all older stores have left. Keep the ordered fallback.,Moving load data ahead of the ROB head,deep_lsu,lsu/timer.csv
+swift,Swift A,rapid,,Pass a resolved older store only with a safe address and byte check.,Moving load data ahead of the ROB head,deep_lsu,lsu/timer.csv
+paced,Paced A,swift,,Rotate the one load grant at issue. Keep a denied load pending so it can try again.,Moving load data ahead of the ROB head,deep_lsu,lsu/timer.csv
+rapidb,Rapid B,rapid,,Separate byte selection and sign extension from the ordered mask and address path.,Moving load data ahead of the ROB head,deep_lsu,lsu/timer.csv
+swiftb,Swift B,swift,,Factor the same return formatting with the older-store check enabled.,Moving load data ahead of the ROB head,deep_lsu,lsu/timer.csv
+swiftc,Swift C,swiftb,,Compute the adjacent page in parallel with low address bits. A timing fork.,Moving load data ahead of the ROB head,deep_lsu,lsu/timer.csv
+pacedb,Paced B,paced,,Qualify grants by row and separate the decision from multiplier reservations.,Moving load data ahead of the ROB head,deep_lsu,lsu/timer.csv
+rapids,Rapid S,rapidb,,Disable an unsafe held-store bypass on the fallback path. Preserve verified private forwarding.,Moving load data ahead of the ROB head,deep_lsu,lsu/timer.csv
+swifts,Swift S,swiftb,,Apply the same ordered fallback correction when stores can be bypassed.,Moving load data ahead of the ROB head,deep_lsu,lsu/timer.csv
+paceds,Paced S,pacedb,,Correct the arbitrated path too. Subsequent designs use this corrected Paced control.,Moving load data ahead of the ROB head,deep_lsu,lsu/timer.csv
+pstack,Paced Stack,paceds,stack,Restore speculative and committed return stacks on the product and load path.,"Combining branch, operand and memory changes",deep_ports,ports/timer.csv
+pahead,Paced Ahead,pstack,ahead,"Steer fetch from a parked correction, then confirm in order.","Combining branch, operand and memory changes",deep_ports,ports/timer.csv
+ptag,Ptag,pahead,tag,Match producer tags in parallel and bypass confirmed results.,"Combining branch, operand and memory changes",deep_ports,ports/timer.csv
+plink,Plink,ptag,,Let a dependent integer instruction use the next grant through a short bypass.,"Combining branch, operand and memory changes",deep_ports,ports/timer.csv
+pqueue,Pqueue,ptag,,Collect store addresses and data independently in eight slots. Check the youngest older bytes.,"Combining branch, operand and memory changes",deep_ports,ports/timer.csv
+ptwin,Ptwin,pqueue,,Add a second independent private read and a writeback lane. This is a memory change on one hart.,"Combining branch, operand and memory changes",deep_ports,ports/timer.csv
+pslice,Pslice,ptwin,,Move store age comparisons into EX1 and format the result in parallel in EX2.,"Combining branch, operand and memory changes",deep_ports,ports/timer.csv
+pburst,Pburst,pslice,plink,Combine next-grant integer bypass with both reads to shorten mixed dependency chains.,"Combining branch, operand and memory changes",deep_ports,ports/timer.csv
+pfinish,Pfinish,pburst,,Resolve permission in EX2 and select saved store data at writeback.,"Combining branch, operand and memory changes",deep_ports,ports/timer.csv
+carry64,Carry64,pfinish,flow64,Restore 64 ROB entries and 112 names. The wider search exposes a missed wakeup on insertion.,Restoring a large window and prompt wakeup,carry_filter,carry64/times.csv
+launch64,Launch64,carry64,,Sample incoming availability when inserting an issue row. The first declaration failed initialization.,Restoring a large window and prompt wakeup,carry_filter,carry64/times.csv
+pulse64,Pulse64,carry64,,Capture a qualified destination pulse on insertion so a simultaneous grant is visible. Rename a colliding preset.,Restoring a large window and prompt wakeup,carry_filter,carry64/times.csv
+surge64,Surge64,pulse64,,Also sample scoreboard readiness on product insertion. Test the extra fanout separately.,Restoring a large window and prompt wakeup,carry_filter,carry64/times.csv
+stride64,Stride64,pulse64,,Wake on a confirmed response. A dependent load can follow a variable-latency return.,Shortening pointer chains and correcting direction,stride_gu,stride64/manifest.csv
+jet64,Jet64,pulse64,,Predict private-load permission and check the response. Recover on a failed prediction.,Shortening pointer chains and correcting direction,stride_gu,stride64/manifest.csv
+prism64,Prism64,pulse64,,Test local branch histories independently of the load experiment.,Shortening pointer chains and correcting direction,stride_gu,stride64/manifest.csv
+sprint64,Sprint64,jet64,,Select integer producers one edge earlier to expose more ready successors.,Shortening pointer chains and correcting direction,stride_gu,stride64/manifest.csv
+trim64,Trim64,jet64,,Separate permission from address generation to shorten the load path.,Shortening pointer chains and correcting direction,stride_gu,stride64/manifest.csv
+glide64,Glide64,trim64,,Resume the surviving row suffix without fetching the prefix again.,Shortening pointer chains and correcting direction,stride_gu,stride64/manifest.csv
+crest64,Crest64,trim64,prism64,Combine the split permission path with local direction history.,Shortening pointer chains and correcting direction,stride_gu,stride64/manifest.csv
+spark64,Spark64,crest64,,Keep direction state warm and register the preview. Separate branch accuracy from delivery latency.,Shortening pointer chains and correcting direction,stride_gu,stride64/manifest.csv
+rejoin64,Rejoin64,spark64,,Restore a checkpoint and stage the correction to cut younger work without draining the machine.,Recovering names and spending unused retirement slots,rejoin_gu,rejoin64/manifest.csv
+splice64,Splice64,spark64,,Use a safe prefix of the next row to fill spare retirement slots. Keep the old recovery.,Recovering names and spending unused retirement slots,rejoin_gu,rejoin64/manifest.csv
+weave64,Weave64,rejoin64,splice64,Restore checkpoints and splice across rows on the same machine.,Recovering names and spending unused retirement slots,rejoin_gu,rejoin64/manifest.csv
+chain64,Chain64,weave64,,Revisit early integer selection on this combined path.,Recovering names and spending unused retirement slots,rejoin_gu,rejoin64/manifest.csv
+reach64,Reach64,weave64,,Resume a partial row and bound its service turn to reduce wasted slots.,Recovering names and spending unused retirement slots,rejoin_gu,rejoin64/manifest.csv
+bridge64,Bridge64,reach64,,Read the target packet directly to shorten the first useful fetch after correction.,Recovering names and spending unused retirement slots,rejoin_gu,rejoin64/manifest.csv
+shelter64,Shelter64,bridge64,,Use a spare read opportunity to serve the next waiting access.,Recovering names and spending unused retirement slots,rejoin_gu,rejoin64/manifest.csv
+pivot64,Pivot64,shelter64,,Prepare the following service turn in advance. Retain this elapsed-time control for the packed designs.,Recovering names and spending unused retirement slots,rejoin_gu,rejoin64/manifest.csv
+ribbon64,Ribbon64,pivot64,,Replace row reservations with individual instruction credits and a predicted fetch queue.,Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+weft64,Weft64,ribbon64,,Retry excess loads in the scheduler so port pressure need not stop an entire group.,Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+dash64,Dash64,weft64,,Wake on validated load return to shorten the dependence interval.,Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+step64,Step64,dash64,,Continue after an acknowledged store. Never publish an uncommitted write.,Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+pool64,Pool64,step64,,Select the oldest four ready instructions across all positions to avoid fixed-bank conflicts.,Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+pool128,Pool128,pool64,,"Double the window and issue capacity. This is a capacity fork, not the ancestor of Span64.",Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+line64,Line64,step64,,Register recovery and writes on the unpooled path. Measure the added load latency.,Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+silk64,Silk64,line64,,Wake locally and validate a tentative selection to avoid a global decision.,Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+flight64,Flight64,pool64,,Register the pooled path and bypass into execution.,Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+harp64,Harp64,flight64,,Fold speculative local history into direction prediction to reduce corrections.,Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+turn64,Turn64,harp64,,Let the fetch queue fall through and admit work on correction.,Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+span64,Span64,turn64,,Allow one adjacent Boolean or shift companion to consume a result early. Keep four retire slots.,Allocating instructions instead of rows,packed_gu,packed64/manifest.csv
+arc64,Arc64,span64,,Register response and write routing to interrupt the long ticket-to-ready path.,Timing alternatives from Span64,timing_gu,retime64/manifest.csv
+bay64,Bay64,arc64,,Stripe the oldest choice and decode wakes for resident entries.,Timing alternatives from Span64,timing_gu,retime64/manifest.csv
+cove64,Cove64,bay64,,Compute circular ranks in parallel and compare local tags.,Timing alternatives from Span64,timing_gu,retime64/manifest.csv
+quay64,Quay64,arc64,,Try segmented ranks and qualify tentative offers at grant. The limiting path moves to fetch.,Timing alternatives from Span64,timing_gu,retime64/manifest.csv
+braid64,Braid64,span64,,Read a second packet. Accept it only after confirming the successor.,Supplying the spare lanes,supply_gu,supply64/manifest.csv
+knot64,Knot64,braid64,,Let lower lanes feed either or both inputs of an eligible upper lane. The width stays four.,Supplying the spare lanes,supply_gu,supply64/manifest.csv

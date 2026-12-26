@@ -1,0 +1,43 @@
+# Following a design change across chapters
+
+The editable sources are chapter19.csv and chapter20.csv. A key is stable within its
+chapter. The control column names the first comparison or design predecessor.
+Additional inputs in combines identify mechanisms brought in from other paths,
+including sibling experiments. They are not version-control merge parents.
+A blank control starts a new comparison. The section is the part after sec:
+in the LaTeX label. The source points into the chapter's data directory.
+
+* [Chapter 19 evidence and regeneration](../CHAPTER19.md). The first RV32I and
+  Zmmul entries use the names in [processors.csv](../chapter19/processors.csv).
+  The summary calls S3 cycle and D7 drain. Retimed uses 64 names. Credit adds
+  four. The individual [product timing trials](../chapter19/products/timing.csv)
+  one and lane1, lane2, lane3 are the shared unit and local A, B, C respectively.
+  They do not specify pipeline depths. The separate multiply rollout includes
+  [all matched configurations and aliases](../chapter19/scalar_zmmul/simulators.csv)
+  and the [legacy port checks](../chapter19/scalar_zmmul/legacy.csv).
+  For the later RV32 performance and validation intervals check the
+  [load](../chapter19/lsu/timer.csv), [port](../chapter19/ports/timer.csv),
+  [row](../chapter19/carry64/times.csv), [direction](../chapter19/stride64/times.csv),
+  [repair](../chapter19/rejoin64/times.csv), [packed](../chapter19/packed64/times.csv),
+  [timing](../chapter19/retime64/times.csv) and
+  [supply](../chapter19/supply64/times.csv) comparisons. Each study keeps
+  its own probe, ISA, input and timing boundary.
+* [Chapter 20 controls and their generator names](../chapter20/README.md).
+  Use [Crest](../chapter20/crest/README.md), [Terrace](../chapter20/terrace/README.md)
+  and [Confluence](../chapter20/confluence/README.md) for the RV64 timer intervals.
+  Relay8 is the generator relay with policies 0 (off), 1 (value), 2 (name) and
+  3 (both). RV32 D7 Relay is a separate operand-wakeup experiment.
+
+From Latex, run python3 -B lineage/generate.py then add --check to verify.
+The generator checks ordering, comparisons and measured parents against the port
+and packed-study manifests. It emits the two TeX tables and whole-images.csv.
+That file uses the **ratio of sums**, never the geometric mean of program IPC.
+It pairs a control with a variant only for 22 distinct full programs with the
+same name, ELF digest and retired instruction count in both. A difference
+measures the entire change, which can include more than one mechanism.
+The percentage is 100 times the ratio of IPC values minus 100. The period is
+the mapped register-to-register estimate in ps. Estimated milliseconds equal
+cycles times ps divided by one billion. Missing stage or timing cells are
+unreported. See execution.csv in Chapter 19 and runs.csv in Chapter 20 for
+program detail. Keep single-iteration and GU100 intervals separate, as well
+as results using a different ABI, OS, ISA, number of harts or measurement scope.
