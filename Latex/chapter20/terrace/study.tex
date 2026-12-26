@@ -1,0 +1,467 @@
+% Chapter 20 experiment v1.34.0
+\input{chapter20/terrace/panels}
+\clearpage
+\section{Where does a load get its data?}
+\label{sec:terrace}
+\index{SummitNyte!Terrace}\index{cache!ownership}
+\index{translation lookaside buffer!concurrent walks}
+
+The eight-wide result opens a question. Could a real array supply four
+loads and accept two stores together? Two loads of the same word might
+share a read. Two loads of different lines might compete for one bank.
+A core might have to fetch a line that another core has modified.
+We will test each case, then run the same two CoreMark images again.
+Call the new memory system \emph{Terrace}.
+
+\subsection{From a socket specification to an experiment}
+
+The Vera guide gives us a useful budget.\footnote{NVIDIA, \emph{Vera
+Performance Tuning Guide}, CPU and Superchip, and hardware performance
+counters.
+\url{https://docs.nvidia.com/dccpu/vera-perf-tuning-guide/vera-cpu-and-superchip.html}
+and
+\url{https://docs.nvidia.com/dccpu/vera-perf-tuning-guide/measure-workload-perf-hw-perf-counters.html}.}
+We interpret the published cache sizes in binary units. Rows on the
+right describe our RISC-V experiment.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXX@{}}
+\toprule
+Resource & Vera with Olympus cores & Terrace choice\\
+\midrule
+Cores & 88, two threads per core & One or two physical cores\\
+Decode and rename & Ten with fusion & Crest4 or Crest8 on bare RAM\\
+Private L1 & 64 KiB I, four ways. 96 KiB D, six ways & Same sizes and ways, eight line banks\\
+Private unified L2 & 2 MiB, eight ways & Same, with victim transfers\\
+Socket cache & 164 MiB shared & 2 or 4 MiB shared, eight ways\\
+L1 TLBs & 64 I and 112 D, fully associative & Same, one address space per pool\\
+L2 TLB & 3,072 entries, six ways & 512 sets of six translations\\
+Walks & Up to four in progress & Four in a standalone test. Each Linux hart issues one at a time.\\
+Addresses & 48-bit virtual and physical & Sv39 and a 256 MiB RAM aperture\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The published socket latencies are 34 ns to the system-level cache
+and 120 ns to DRAM. The fabric figure is 3.4 TB/s. Peak LPDDR5X
+bandwidth reaches 1.2 TB/s on some memory configurations. A latency
+in seconds cannot determine a delay in clocks without a clock rate.
+We use independent cycle settings and a shared bus that transfers
+at most one line per clock.
+
+\summitquestion{Should enabling a second thread double the shared cache?}
+{The socket average is $164/88 \simeq 1.864$ MiB per physical core.
+We round to 2 MiB per core to simplify indexing. Adding a thread
+leaves that share unchanged. A second core takes the experiment
+to 4 MiB. This accounting rule gives no thread a guaranteed quota.}
+
+\subsection{Who owns a modified line?}
+
+NVIDIA counts dirty victims at L1 and L2, full-line allocations at
+L3, and streaming stores that avoid allocation. Those observations
+leave several choices open. Even the existence of L0 instruction
+events gives us no L0 capacity or associativity. We assume no
+micro-operation cache. Our bank mapping, replacement, allocation
+and coherence rules below belong to Terrace.
+
+Number each 64-byte line starting at the base of RAM. The low three
+bits of the line number select one of eight banks. Each L1D bank has
+$96\times1024/(64\times8\times6)=32$ sets. A set compares six full
+line keys. One D lookup can become a write. A second lookup can
+serve a read hit. A conflicting request retries. All private
+arrays have separate tags per physical core.
+
+\summithead{Follow a store to byte three.}
+Suppose core 0 owns the current line. The older stores in Crest
+can supply bytes to younger loads. A retiring store merges the new
+byte into the line and marks it dirty. Two accepted writes to the
+same line combine in program order. A store miss first allocates the
+line. A rejected operation cannot change its bytes.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Event & Location of the most recent writable copy\\
+\midrule
+Core 0 stores & Core 0 L1D. DRAM can still contain the old byte.\\
+Core 1 reads & Core 1 L1D, after transfer from core 0. Remove the old owner.\\
+Core 1 evicts & Move the victim to its private L2. A displaced L2 line moves to the shared cache.\\
+Shared eviction & A dirty last-level victim writes the entire line back to DRAM.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Only one writable copy exists. Even readers can move ownership
+back and forth. Clean I copies may coexist. A local \texttt{fence.i}
+clears the issuing core's I validity after the older stores.
+Two code patches made the same function return 1, then 7, then
+17. Both widths and the protected hart matched all 36 Spike
+retirements at both memory waits. The wide decoder hands fences
+and atomics to the precise path. Devices bypass allocation.
+
+The Chisel slices hold tags, payloads, dirty state, replacement and
+miss records. The simulator connects their pins, rotates priority,
+merges store bytes and moves backing lines. An independent memory
+image checks data responses. The backing image changes only on dirty
+last-level writeback. This split lets us test actual array contents
+and cycle counts while leaving the physical interconnect and SRAM
+timing open.
+
+\subsection{Can the ports deliver six transfers?}
+
+A miss-status holding register (MSHR) remembers an outstanding
+miss. There are three slots in each bank, including the active
+refill. A matching request can join a pending miss. Banks work
+concurrently, but only one lower-level request per bank advances
+at once. Resident hits may continue during the wait. Installation
+takes the array for one edge. The two physical cores alternate
+first choice of banks.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Test & Observation\\
+\midrule
+Six hot banks & 8,192 loads and 4,096 stores across 2,048 consecutive clocks. All six transfers succeeded every clock.\\
+Three reads, one bank & Two different hot lines can be read. The third request must retry and deliver the expected data.\\
+Twelve cold lines, one bank & Three slots filled and nine probes met a full queue. Limiting the queue to one slot raised that count to eleven.\\
+Dirty conflicts & Forty colliding lines forced writeback. The two-core test included two peer transfers and 36 dirty transfers to backing RAM.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Now drive the ports from real instructions. The test loop groups
+four independent doubleword loads and two stores, using offsets
+$0,72,144,216,288,360$ bytes. The extra eight bytes between
+successive line starts vary both the aligned word bank visible to
+Crest and the line bank visible to Terrace. There are 16 groups
+per loop and 128 repetitions. Including setup and exit, the
+12,566-instruction program took 2,789 clocks on Terrace8,
+4,830 on Terrace4 and 38,703 on the precise hart at zero
+injected wait. The eight-wide core reached four loads and two
+stores together on 2,035 clocks. The counters include speculative
+reads. A local bypass can also satisfy a load without a bank read.
+
+\summitquestion{Does 2,035 mean six transfers on almost every clock
+of the program?}
+{There are $16\times128=2{,}048$ groups executed.
+The denominator for a fraction of \emph{clocks} is 2,789.
+The fraction is $2{,}035/2{,}789=73.0\%$. The port-only test supplies
+no loop branches, cold fetches or exit code.}
+
+\subsection{Why can a tiny working set miss on every access?}
+
+Hold L1D capacity at 96 KiB and use a circular list with 32 KiB
+spacing. Three ways give 512 sets. Six ways give 256 sets.
+The stride is 512 lines, so every node competes for the same
+set under either arrangement. Initialize the list, drain outstanding
+requests and read the next address from each node for 16 laps.
+
+\begin{center}\small
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+Nodes & Dependent reads & Three ways, clocks & Six ways, clocks\\
+\midrule
+\TerraceStride
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{Four eight-byte pointers fit in 32 bytes. Why did
+the three-way version take 640 clocks?}
+{The four pointers occupy four lines in one set. Rotating eviction
+removes exactly the line needed next. Each of the 64 reads requires
+an L2 refill. With one allocation edge, eight lower-level clocks and
+one retry, $64(1+8+1)=640$. Six ways keep all four lines.}
+
+Now pack the nodes one per consecutive line and traverse twice.
+The table gives \emph{clocks per node on the second pass} from
+the bank driver. A cold first pass costs 92 clocks per node under
+the default delays. The three lower delays are 8, 24 and 90
+clocks. Allocation and retry give the visible 10, 26 and 92.
+
+\begin{center}\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+KiB & Small & 64 KiB D & 96 KiB D & 96 KiB D, pair\\
+\midrule
+\TerraceWalk
+\bottomrule
+\end{tabular}
+\end{center}
+
+Small uses 16, 32, 256 and 512 KiB at I, D, L2 and L3 with
+two, four, four and four ways. The 64 KiB D control has four
+ways. Pair keeps the default private capacity while doubling the
+shared capacity. One client generates the chain in all four columns.
+An additional 32-byte-line, four-bank, one-read configuration is
+recorded separately because it changes three variables at once.
+
+The 128 KiB chain also exposes replacement sensitivity. Its 2,048
+second-pass reads took 20,480 clocks with rotating eviction,
+10,760 with a seeded pseudo-random victim and 18,433 with an
+idle-bank next-line prefetcher instead. Adding two clocks of
+hit delay at the pins raised the default to 24,576. A single
+regular stride can strongly favor a replacement rule.
+
+\subsection{Does the same footprint behave like an application?}
+
+The next test runs RV64GC instructions on one protected hart with
+the two-core cache geometry. It initializes the circular list with
+stores and traverses it once. Code and data now compete below L1.
+Each row includes setup, traversal and exit. Reads and writebacks
+are full-line transfers to backing RAM. All retirements through
+the host store matched Spike.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+KiB & Retired & Clocks & L2 fills & L3 fills & Reads & Writebacks\\
+\midrule
+\TerraceChase
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{At 6 MiB the bank driver served every second-pass
+node from L3. Why are there 98,289 L3 fills for 98,304 nodes here?}
+{The program also fetches code and writes the list. There are
+$98{,}321-98{,}304-2=15$ additional backing reads after allowing for
+the initial data and two I fills. The missing 15 L3 hits and 15
+dirty writebacks illustrate why an array-only footprint is an
+incomplete capacity test.}
+
+\subsection{When can four page walks overlap?}
+\index{RISC-V!SFENCE.VMA}
+A translation hit still checks access type, privilege, SUM and MXR.
+A store that needs a dirty bit must revisit the page table. The
+first-level TLBs cache 4 KiB translations even for superpages.
+An address-space change or \texttt{sfence.vma} invalidates this
+pool after outstanding requests drain.
+
+Four clients sharing one address space produced four simultaneous
+page-table requests in both the direct and banked tests. Accessing
+a 65th instruction page or a 113th data page
+forces a first-level replacement. Six virtual pages spaced 2 MiB
+apart map to the same second-level set. A seventh displaced the
+first and made its next lookup read three PTEs. At most one
+completed translation per clock refills the tables. Other completed
+requests can still return their translations.
+
+The banked test serialized conflicting PTE operations. It counted
+821 deferrals and completed 202 walks, including a load and store
+to one leaf. The final PTE retained both accessed and dirty bits.
+Fault tests covered permission, noncanonical address, denied PTE
+access and software management of accessed and dirty bits. The
+operating-system hart exercises one client at a time.
+
+\summithead{Test the system boundary.}
+Boot the same basic OpenSBI and Linux images as the protected
+control, with one precise hart per physical core. After both pinned
+integer and floating-point tests, a BusyBox shell computed
+$6\times7$ and printed the required marker. The run took
+170,002,074 clocks from reset through the marker. Translation
+accounting provides a useful cross-check.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Requester & I-TLB misses & D-TLB misses & Sum\\
+\midrule
+Hart 0 & 76,539 & 48,872 & 125,411\\
+Hart 1 & 70,223 & 29,746 & 99,969\\
+\midrule
+Total & 146,762 & 78,618 & 225,380\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{Did all 225,380 misses require a page walk?}
+{The second TLB satisfied 121,961. The remaining
+$225{,}380-121{,}961=103{,}419$ required walks. The number of PTE
+reads can exceed the walk count. A PTE read can itself hit
+in a cache. Counting one DRAM access per first-level TLB miss
+would confuse three different events.}
+
+Two-core load and store ordering requires a separate check. In 36
+RVWMO litmus tests we observed 144 RTL outcomes at four wait
+settings, along with 36 Spike outcomes. Each belonged to the
+allowed set for its test. The RTL exercised 72 distinct test and
+outcome pairs among 130 allowed. Coverage of one permitted
+interleaving says little about the others.
+
+\subsection{How sensitive is CoreMark to the hierarchy?}
+\label{sec:terrace-gu}
+Preserve the exact GU100 binaries, seeds and timer interval of
+Section~\ref{sec:crest}. Performance retires 34,359,338 instructions
+inside the timer. Validation retires 34,352,963. The full comparison
+with Spike includes the rest of each program through its successful
+host store. We use the original \texttt{0x988c} and \texttt{0x844d}
+final CRCs along with the seed, list, matrix and state checks.
+
+Cold starts with invalid cache tags. Warm takes the line addresses
+allocated during the cold run and requests them through the same
+banks before starting a fresh processor. Each line comes from the
+initial program image. We transfer no changed bytes, registers or
+branch history. This address-informed experiment asks how much
+time compulsory traffic can explain. The answer can depend on the
+schedule, since even a wrong prediction can fetch a new line.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}rlrrrrrrr@{}}
+\toprule
+Width & Start & I alloc. & D alloc. & RAM & Conflict & Retry & Peak & $4+2$\\
+\midrule
+\TerraceTraffic
+\bottomrule
+\end{tabular}
+\end{center}
+
+These are \emph{whole performance runs} including setup and exit.
+I and D count new miss records. RAM counts completed backing reads.
+A request can find a dirty owner, join a pending transaction or
+still be pending at exit. Conflict counts blocked bank requests,
+including instruction requests. Retry counts unsuccessful data
+probes. Peak is simultaneous occupied miss slots across the banks.
+The last column counts clocks accepting four reads and two writes
+together. Exactly 50 of the 51 such clocks on the cold eight-wide
+run fell inside the timer.
+
+\summitquestion{Does priming the eight-wide machine pay for itself
+on one performance invocation?}
+{Inside the timer, $7{,}573{,}823-7{,}566{,}184=7{,}639$ clocks are saved.
+Across the entire program the saving is
+$7{,}585{,}740-7{,}569{,}881=15{,}859$ clocks. Replaying 298 addresses
+cost 27,334 clocks. Even ignoring the cost of learning those
+addresses, one invocation would take 11,475 \emph{more} clocks
+if charged for this preparation.}
+
+Nearly all the whole-run backing reads disappear, from 296 to
+three. Yet blocked bank requests change only from 249,759 to
+249,170. A cache can supply the right bytes and still lack a
+free port. A blocked probe and a port conflict can describe the
+same attempt. Some probes also overlap useful work.
+
+\summithead{Change hit delay while keeping capacity fixed.}
+In the \texttt{hit3} control, instruction and data hits both require
+three clocks. The simulator delays acceptance at the pins and checks
+the tag again on retry. This changes when the processor can make a new
+request. It does not implement a pipelined SRAM that accepts a new
+independent request on every edge.
+
+\summitquestion{The four-wide performance program made 287 backing
+reads in the cold control and 284 with longer hit delay. Which run
+finished in fewer clocks?}
+{The one-clock control took 10,612,165 timed clocks. The delayed
+control took 18,579,541, an increase of 75.1\%. The common case
+dominates. Instructions, load consumers and the retirement of stores
+can all wait for hits. The experiment changes both instruction and
+data service together, so it cannot assign that difference to loads
+alone.}
+
+\subsection{What changes when the program runs under Linux?}
+The basic shell check tells us that Linux can run. For a performance
+comparison we need a smaller boundary. Link the same five source
+files into a static RV64GC Linux executable. Keep GCC 14.2.0,
+\texttt{-O3 -funroll-loops}, the LP64D ABI, 2,000 bytes and
+100 iterations. Pin the process to logical CPU 0. Use the return
+address after \texttt{start\_time} and the call to
+\texttt{stop\_time} from this link, \texttt{0x2801712} and
+\texttt{0x2801718} inclusive.
+
+Initially the meter assumed that physical hart 0 ran the process.
+The boot logs show why this fails. OpenSBI selected hart 0 for
+the direct runs and hart 1 for the cached runs. The meter binds
+to the hart retiring the first marker in U mode. The same
+application ran successfully on QEMU. A small Spike wrapper ran
+the identical loadable bytes in U mode with successful affinity,
+write and exit calls. It checked the instruction count and the
+program checked all five CRCs. This narrower reference leaves
+the kernel and interrupt interleavings to the booted hardware.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Set & RAM path & U retired & Clocks & U IPC & TLB2 & Walks & To shell\\
+\midrule
+\TerraceLinux
+\bottomrule
+\end{tabular}
+\end{center}
+
+P and V mean performance and validation. U IPC divides user
+retirements by all clocks between the markers, including kernel
+service. TLB2 and Walks count second-level hits and walks on that
+hart during the interval. To shell counts clocks from reset.
+The direct comparison retains the same Sv39 hardware.
+These are single-retirement harts running concurrently.
+
+\summitquestion{What is the measured overhead of the caches on
+the Linux performance interval?}
+{The two intervals differ by $86{,}746{,}115-84{,}931{,}642=1{,}814{,}473$
+clocks, or 2.14\% of direct time in clocks. Comparing the
+reset-to-shell counts would instead include 26,846,149 additional
+clocks, most of them outside the program. These are individual runs
+with different interrupt schedules.}
+
+During the cached performance interval the shared hierarchy recorded
+85,796 peer fills and just 16 backing reads. These counts cover both
+physical cores, including kernel accesses. Read sharing can repeatedly
+transfer the sole data owner. A shared clean state is worth testing
+before interpreting those transfers as a property of the application.
+
+\paragraph{What does a matching checksum miss?}
+CoreMark can finish with the right answer even if an instruction it
+never executes is faulty. Each of the three cache-backed processors
+also ran 159 architectural test images at zero and five added wait
+clocks, for 318 signature comparisons per processor. The protected
+hart passed a further $1{,}272\times2=2{,}544$ comparisons using the
+archived ACT3 test set. These checks cover the selected images and
+memory schedules. They do not establish ISA certification.
+
+\clearpage
+\subsection{Cumulative comparison at the same program boundary}
+\label{sec:terrace-result}
+The last table holds the bare-metal images and timer fixed. It
+separates width from the memory experiment. The last column divides
+direct performance clocks at the same width by the row's performance
+clocks. The earlier shared-thread and Linux intervals have their own
+tables because they count different work.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rlrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Performance} & \multicolumn{2}{c}{Validation} & Relative\\
+Width & Start & Clocks & IPC & Clocks & IPC & throughput\\
+\midrule
+\TerraceBare
+\bottomrule
+\end{tabular}
+\end{center}
+
+The eight-wide cache-backed design kept performance above four
+retired instructions per clock with a one-clock hit. The cold run
+took 1.16\% more clocks than direct RAM. The small working set
+explains why the footprint and port tests matter. The same design
+can encounter a full miss queue, dirty cascades and limited bank
+access even when the benchmark rarely reaches its last-level cache.
+To compare elapsed seconds we would also need matched timing
+for the arrays, access paths and processor.
+
+\summitquestion{How much clock frequency could the wider processor
+give up before losing its cold-start advantage?}
+{For fixed work, $T=C/f$. At equal clocks the performance run
+speeds up by $10{,}612{,}165/7{,}573{,}823=1.401$ and the validation run
+by $10{,}631{,}492/7{,}609{,}039=1.397$. For performance, setting the
+two times equal gives $f_8/f_4=7{,}573{,}823/10{,}612{,}165=0.714$.
+The wider design can give up about 28.6\% of the narrower design's
+frequency before the advantage disappears. This is a break-even
+calculation. Neither clock frequency was measured.}
+
+\smallskip\noindent\small
+\emph{Laboratory record.} This comparison uses KryptoNyte revision
+\texttt{580fdf7} and the earlier Crest control \texttt{0bce042}.
+The data, checks and worked calculations accompany the chapter
+in \texttt{chapter20/terrace}.\footnote{Builds and measurement
+procedure at
+\url{https://github.com/Ypologist/KryptoNyte/blob/580fdf7446f491fddb43e4117d42081ca532bf67/tests/sim/summit/TERRACE.md}.}
