@@ -150,3 +150,15 @@ diagnostic source line numbers may differ. A separate clean build
 reproduced the directed retirement files byte for byte. Source line breaks
 in logs have no bearing on counter values. No waveform or generated HDL
 is part of this evidence directory.
+
+## Tested integration
+
+KryptoNyte merged this lab at
+[8cd1b6c](https://github.com/Ypologist/KryptoNyte/commit/8cd1b6ca3fc9b0bf66937dca36acb775cbffa82c).
+Its tree matches the reviewed b52642f head. The direct control
+matched 1,272 architectural reference signatures at each of two
+wait bounds, 0 and 5. The cached control matched a separate 159
+at both bounds. These are 2,544 and 318 comparisons respectively.
+The two sets differ in coverage. The 12 GU100 runs compared 18
+per-hart payloads, including their CRC checks. The standalone Crest
+and protected Linux results retain their original source revisions.
