@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Brook10](brook/README.md) in v1.43.0 compares stride and producer--consumer
+prefetching on directed probes and two verified GAPBS traversals.
+
 [Tide10](tide/README.md) in v1.42.0 tests selective load validation across
 unknown store addresses, late faults and intervening writes.
 
