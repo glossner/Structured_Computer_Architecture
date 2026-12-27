@@ -1,5 +1,7 @@
 # SummitNyte laboratory
 
+[Reach8 and Reach10](reach/README.md) in v1.39.0 separate instruction
+supply from downstream width and count repeated decode attempts.
 [Grove8](grove/README.md) in v1.38.0 compares local prediction, tagged
 histories and statistical correction. It separates the immediate-update
 model from fetch, training and recovery in clocked RTL.
