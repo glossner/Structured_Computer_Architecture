@@ -1,0 +1,73 @@
+% Rapids10, v1.47.0
+\section{How fast can a chain of products run?}
+\label{sec:summit-rapids}
+\index{SummitNyte!Rapids}\index{multiplier!latency and throughput}
+A filter can start several products before it needs their sum. A
+recurrence such as \(x_{i+1}=a_i x_i\) must wait for each result.
+Change the interval between starts and the wait for a result
+separately. Keep the 160-entry Basin10 window and its ten-wide
+front end for the two new designs.
+
+\paragraph{Follow the bits.}
+Split the operands into 32-bit halves. For an unsigned product,
+\[
+ AB=A_0B_0+2^{32}(A_0B_1+A_1B_0)+2^{64}A_1B_1 .
+\]
+Rapids10 registers the four partial products. The sum in parentheses
+needs 65 bits. If \(A\) is signed and negative, subtract \(B\)
+from the high word. Apply the corresponding correction for \(B\)
+when it too is signed and negative. These corrections leave the low
+word unchanged. The second edge registers the selected result.
+A dependent instruction can use the forwarded low half, including
+the sign-extended result of \texttt{mulw}. A high-half consumer waits
+for writeback. Both paths carry the hart and destination tag so that
+a squash can suppress one thread's result while the other continues.
+
+\paragraph{Count starts and dependencies.}
+The two product starts in Rapids10 follow the class budget in
+\S\ref{sec:summit-budget} and \S3.4 of the Olympus optimization
+guide. Rapids10x4 restores four starts with the same two-edge unit.
+Both retain two iterative dividers. A new divide occupies a shared
+start position. The guide lists a late accumulator case for an
+AArch64 integer multiply-add. Here a scalar integer multiply and add
+still retire separately. Estuary10's fused floating-point path
+solves a different dependency.
+
+The probes report the gap between the first retirements of
+successive independent groups and the gap between dependent
+retirements. Each column summarizes 63 intervals with identical
+operands and code across configurations.
+\begin{center}\small
+\begin{tabular}{lrrr}\hline
+Gap in clocks & Shoal10 & Rapids10 & Rapids10x4\\ \hline
+Groups of four products & 1 & 2 & 1\\
+Low product chain & 5 & 2 & 2\\
+High product chain & 5 & 3 & 3\\
+64-bit divide chain, small values & 65 & 5 & 5\\
+32-bit divide chain, small values & 33 & 5 & 5\\
+\hline\end{tabular}
+\end{center}
+Shoal10 is a historical comparison. Only the two Rapids columns
+isolate product bandwidth. The new divider skips leading zero
+groups, then processes four dividend bits per step. Across 34,331
+completed unit tests, one lane could accept the next divide after
+5 to 12 clocks for word inputs and 5 to 20 clocks for full-width
+inputs. Two idle lanes can start together. They cannot keep starting
+two divisions every clock.
+
+\paragraph{Hold the rest of the machine fixed.}
+G/F/W identifies the Grove predictor, Fold optimizations and Weave
+fusion setting. Compare across each row. The last three columns
+count whole-guest clocks with two or four starts and the difference.
+These are cold functional runs with one CoreMark iteration or 1,024
+FIR outputs. Startup and exit are inside this interval.
+\input{chapter20/rapids/panels}
+
+\summitquestion{With settings 1/3/1, does doubling the product
+bandwidth halve FIR time? Would you choose four starts for CoreMark
+on this evidence?}
+{FIR saves \(750/17{,}216=4.36\%\) of its clocks. A period increase
+above \(17{,}216/16{,}466-1\approx4.55\%\) would erase that gain.
+CoreMark costs six extra clocks in this row. The first row saves
+73. Neither short run establishes a choice for the timed
+100-iteration workload.}
