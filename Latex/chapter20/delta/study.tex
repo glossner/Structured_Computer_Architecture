@@ -1,0 +1,63 @@
+% Delta10, v1.49.0
+\section{Changing the number of elements per instruction}
+\label{sec:summit-delta}
+\index{SummitNyte!Delta}\index{binary16}\index{NaN boxing}
+Suppose the issue queue sends six instructions to six arithmetic
+positions in one clock. How many numbers does it add? Delta10 fits
+eight 16-bit elements in each 128-bit group. Six scalar additions
+produce six numbers. Six full groups produce 48 numbers. Both cases
+use six instruction positions.
+
+A scalar half occupies the low end of a floating-point register.
+Arithmetic first checks that the upper 48 bits are all ones.
+If the check fails, it uses a canonical quiet NaN. In a group,
+the next 16 bits hold another operand. Applying the scalar check
+to a group would corrupt valid data. Delta10 selects the rule
+when it reads an operand, including a late addend.
+
+\paragraph{Where the extra work goes.}
+For addition, multiplication and fused multiply-add, Delta10 has
+parallel element arithmetic. For division and square root, it
+reserves a pair of paths for four successive launches. The pair
+accepts eight elements in four clocks. It cannot start a second
+such group on the very next clock. The scheduler records which
+operation owns a future write. A packed half result and a scalar
+double result can have the same 13-clock latency.
+
+The table gives measured retirement spans in clocks on direct RAM.
+The first two columns rotate among 24 destinations. The last two
+feed one result into the next operation. Arrows show the effect of
+allowing the addend to arrive late, as in
+Section~\ref{sec:summit-estuary}. Each interval includes the clocks
+of both the first and the last retirement.
+\begin{center}\small
+\input{chapter20/delta/panels}
+\end{center}
+
+\summitquestion{Why do 96 packed divides take 381 clocks in this
+interval? How many scalar divides do the same amount of arithmetic?}
+{There are 95 gaps of four clocks, so the span is \(1+95(4)=381\).
+The first result is already present at the start of the interval.
+The groups perform \(96(8)=768\) element divisions. The scalar
+column measures only 96 divisions. Both forms sustain two elements
+per clock between groups of results.}
+
+\summitquestion{Can the shorter FMA recurrence account for the
+entire saving on direct RAM?}
+{Each chain has 31 gaps. Two chains save \(2(31)(4-2)=124\) clocks.
+The complete probe retires 1,467 instructions and falls from 3,133 to
+3,009 clocks, exactly 124. With the cache and added waits, it falls
+from 6,532 to 6,367. The two chains alone cannot explain all 165
+clocks of that difference.}
+
+\paragraph{Check the numerical state.}
+A second program uses five rounding modes, 16 input sets and 15
+operations. It reads and clears the floating-point flags 1,200 times.
+All four combinations of memory and addend timing produce the same
+register values, vector results and flags as the reference.
+A third program faults after four elements of a load and of a store.
+The handler checks the failing element index before each restart.
+These probes cover selected half-precision operations and unmasked
+groups with one register per operand. They do not establish complete
+vector support. The \texttt{chapter20/delta} laboratory records the
+specific RISC-V encodings, reference and replay commands.
