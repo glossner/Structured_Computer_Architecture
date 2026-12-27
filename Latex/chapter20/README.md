@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Horizon10](bypass/README.md) in v1.48.0 compares mandatory ahead lookup
+with live fetch and an empty-queue fallback.
+
 [Rapids10](rapids/README.md) in v1.47.0 separates product recurrence from
 independent start bandwidth and checks variable divider intervals.
 
