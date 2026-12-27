@@ -1,0 +1,152 @@
+% Reach8 / Reach10, v1.39.0
+\section{How many instructions reach the scheduler?}
+\label{sec:summit-reach}
+\index{instruction queue}\index{SummitNyte!Reach}
+A machine can read 128 bytes, recognize sixteen instructions,
+decode ten, and issue eight ordinary integer operations in one
+clock. All four statements can be true at once. Follow one
+compressed branch through the front end to see what each count
+measures.
+
+\subsection{Where can a second block begin?}
+The scanner reads two bytes to distinguish a compressed instruction
+from a 32-bit instruction. A taken branch ends a block. Even if
+the memory returns the whole line, the bytes after that branch
+need not belong to the predicted stream. We can use a second read
+at the predicted target. We may accept instructions there only
+if the first prediction agrees with its starting address. A second
+taken branch can end this second block. Four branch execution paths
+farther downstream can resolve branches from different fetch groups.
+
+\begin{center}\small
+\begin{tabular}{@{}rll@{}}
+\toprule
+Stage & Reach8 & Reach10\\
+\midrule
+Read transactions & $2\times64$ bytes & Same\\
+Scan and admit & Up to 16 instructions & Same\\
+Wait for full decode & 48 shared entries & Same\\
+Decode and rename & 8 instructions & 10 instructions\\
+Select for issue & Up to 8 grants & Up to 10 grants\\
+Start basic integer operations & Up to 8 & Up to 8\\
+Retire across both harts & Up to 8 & Up to 10\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+These are the RISC-V design choices suggested by the public
+dimensions in Section~\ref{sec:summit-budget}. Reach spends one
+decoder and one retirement position per instruction. It does
+not reproduce the rules for counting Arm macro-operations.
+Ordinary ALU instructions cannot use the two extra issue
+positions. A mix containing branches, memory operations or other
+eligible classes can. Those classes retain their own port limits.
+
+\subsection{One queue, two instruction streams}
+The decoders share 48 storage cells. Each hart keeps a circular
+list of the cells that belong to it. One takes free indices from
+the low end of the bitmap, the other from the high end. They
+divide the admission credits and rotate priority for the odd
+credit. Either hart can borrow unused capacity. The same principle
+applies to the decoders, which the two heads approach from
+opposite ends. A redirect releases the offending hart's entries.
+No stale prediction may erase the other hart's prefix.
+
+An arriving instruction can go straight to an available decoder.
+A stalled head can also appear at the decoder inputs on several
+consecutive clocks. Count a fresh allocation only when the
+instruction actually acquires its place in the window. Cells
+released on this clock become available for new reservations
+on the following clock.
+
+\summitquestion{The queue holds 46 instructions. Ten will leave on
+this clock, and the scanner offers sixteen. How many admission
+credits are available? What would a more aggressive allocator need?}
+{There are $48-46=2$ free cells at the start of the clock.
+Counting the ten departures would give twelve, but the allocation
+decision would then depend on the current acceptance decision.
+One would have to check that path and its behavior on a stall
+or a redirect.}
+
+\subsection{A full decoder does not guarantee a full issue group}
+Run the same 3,257-instruction mixed stream through each width.
+Its main block repeats eight independent adds and two multiplies
+320 times.
+The direct port has zero injected wait. The second pair of
+runs uses the cached service with a wait bound of five. Each
+count in the last two columns is a number of clocks at that
+machine's own width.
+\input{chapter20/reach/probes}
+
+\summitquestion{How can the cached ten-wide run retire ten
+instructions 166 times without issuing ten even once?}
+{An older instruction can block retirement while younger
+instructions finish. When that obstacle clears, a full prefix
+can be ready together. The two histograms need not peak on the
+same clock. The cached run took one clock longer at width ten.}
+
+On direct RAM, Reach10 completed 676 reads of 64 bytes in 363 clocks.
+At most 363 reads could have been first reads. Thus at least 313
+clocks used both ports. This proves delivery capability on that
+stream. It does not tell us how many returned bytes were useful.
+On a separate single-hart stream of compressed jumps each width
+accepted two predicted taken transfers on 245 direct clocks
+and 70 cached clocks. Those predictions include speculation.
+
+\subsection{Hold the predictor fixed, then widen}
+Take the plain TAGE line in the preceding experiment as the control.
+Leave both rename shortcuts and both data prediction policies off
+on all three machines. Keep the same one active hart, write-back
+hierarchy and 100 iterations. P retires 34,359,338 timed instructions
+and V retires 34,352,963. Each row compares against its named
+predecessor. A negative saving means that the change cost clocks.
+\input{chapter20/reach/panels}
+
+Changing the supply mechanism alone made both jobs slightly
+slower. Increasing the width from full decode through retirement
+then helped both. This experiment cannot assign separate gains
+to decode, issue and retirement. Even the wrong-direction count
+changes with the grouping of retiring branches. It rose from
+159,960 to 177,724 on P and fell from 136,149 to 132,494 on V.
+
+\summitquestion{Does a 25\% increase in width buy 25\% more throughput
+on P? At what period would the two wider-front-end designs tie?}
+{For the same timed work, the ratio of clocks is
+$7{,}005{,}788/6{,}811{,}430 \simeq 1.0285$. With identical
+periods the improvement would be about 2.85\%. Reach10 can afford
+a period only about 2.85\% longer than Reach8's before the saving
+disappears. Neither period has been measured here.}
+
+\subsection{Why count an instruction more than once?}
+Now include initialization and termination. For P, Reach10 ran
+6,821,104 clocks. Its decoders saw 66,922,685 presentations.
+Only 41,065,938 instructions acquired positions in the window.
+The scheduler granted work 39,990,816 times. Eventually 34,373,590
+instructions retired. A repeated offer, a discarded wrong-path
+instruction and a store with two independently ready operands
+affect different counters. Subtracting successive totals would
+not partition the lost cycles.
+
+Reach10 admitted sixteen instructions on 618,546 clocks and
+made two taken predictions on 1,000,556 clocks. The queue held
+32.47 entries on average. Ten decoder inputs were occupied on
+6,553,048 clocks, but ten allocations occurred on only 2,760,335.
+On 3,297,990 clocks the active window had fewer than ten free
+positions. It can raise that signal even with nine free entries.
+The number of clocks with ten issue grants was 834,132. These
+overlapping observations motivate a capacity experiment that
+holds the instruction supply fixed.
+
+\summitquestion{The decoder presents almost ten instructions per
+clock. Can we report this as nearly ten IPC?}
+{No. Even over the whole run, the numerator is 34,373,590
+retirements, not 66,922,685 presentations. That gives about
+5.04 IPC. Use the shorter timed interval and its own retirement
+count for the benchmark table.}
+
+The cold FIR image supplies a second check. With local prediction
+and the shortcuts off, the 36,696-instruction program took 17,395
+and 16,817 clocks at widths eight and ten. With TAGE-SC, both data
+policies and both rename shortcuts enabled it took 17,106 and
+16,484 clocks. Compare widths within each pair. The change
+between pairs combines several mechanisms.

@@ -269,7 +269,7 @@ def scaling():
     print(f'6 scaling runs, total dot product {exact:,}')
 
 
-def litmus(herd, crest=False, terrace=False, confluence=False, fold=False, grove=False):
+def litmus(herd, crest=False, terrace=False, confluence=False, fold=False, grove=False, reach=None):
     database = herd.read_text() if herd else None
     runs, seen, counts = set(),set(),{}
     expected = {('spike',0)} | {(n,w) for n in ('Protected','Spatial','Twin','GuardedTwin','ReadPairTwin') for w in (0,1,5,11)}
@@ -282,6 +282,11 @@ def litmus(herd, crest=False, terrace=False, confluence=False, fold=False, grove
         expected = {('spike',0)} | {('VSummitHart',w) for w in (0,1,5,11)}
     if confluence:
         label, ledger, distinct = 'Confluence', 'confluence/litmus.csv', 63
+        expected = {('spike',0)} | {('VConfluence',w) for w in (0,1,5,11)}
+    if reach is not None:
+        check(reach in (8,10),'Reach width')
+        label, ledger = f'Reach{reach}', f'reach/litmus{reach}.csv'
+        distinct = {8:69,10:66}[reach]
         expected = {('spike',0)} | {('VConfluence',w) for w in (0,1,5,11)}
     if grove:
         label, ledger, distinct = 'Grove8', 'grove/litmus.csv', 62
@@ -343,3 +348,7 @@ if __name__=='__main__':
     litmus(args.herd, grove=True)
     from grove.report import verify as verify_grove
     verify_grove()
+    for width in (8,10):
+        litmus(args.herd, reach=width)
+    from reach.report import verify as verify_reach
+    verify_reach()
