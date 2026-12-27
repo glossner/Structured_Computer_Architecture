@@ -1,0 +1,172 @@
+% Cumulative measurements through Horizon10, v1.52.0
+\section{What did the wider machine gain?}
+\label{sec:summit-suite}
+\index{SummitNyte!workload mix}\index{instructions per cycle!weighting}
+A particular instruction can have a striking rate on the test bench
+and seldom appear in a program. Return to the 22 RV64 images from
+the beginning of the study. Run each once on one hart with cold
+caches. Include initialization, checking and publication. The short
+CoreMark image here executes one functional iteration. The timed
+100-iteration study answers a different question.
+
+Compare Relay8 with both tentative operand policies disabled to the
+ten-wide Horizon10 configuration with live fetch and four product
+starts. The latter also uses the larger window, the history predictor,
+folding, paired execution and revised arithmetic units. Keep the cache
+policy and simulated delays fixed. The checks compare both runs with
+the same Spike reference for each ELF. The table summarizes the
+\emph{cumulative} change. Isolating width would require holding the
+other differences fixed.
+
+\begin{center}\small
+\input{chapter20/suite/panels}
+\end{center}
+Every image uses fewer clocks. Weighting by time in simulated clocks
+gives the first row's ratio of total retirements to total clocks. Taking
+the geometric mean of the 22 program IPCs instead gives 2.433 and 3.228.
+The ten-wide results range from 0.345 on \texttt{nbody} to 7.987 on
+\texttt{nettle-aes}. A single mean conceals both.
+
+\summitquestion{The wider machine saves 4,801,324 clocks. How much
+does one program contribute? The Embench program \texttt{ud} takes
+1,852,554 clocks on the first machine and 374,919 on the second.}
+{It saves \(1{,}477{,}635\) clocks, or 30.78\% of the total saving.
+The clocks with no retirement and a multiply, divide or floating-point result
+pending at the head fall from 1,443,934 to 59,440. This identifies
+where to inspect the execution trace. Other changes can also change
+which operation reaches the head first.}
+
+\subsection{Where did the empty positions go?}
+Let \(h_k\) count clocks retiring \(k\) instructions with retirement
+width \(w\). Every clock belongs to one bin. The number of unused
+positions is
+\[
+ w h_0 + \sum_{k=1}^{w-1}(w-k)h_k .
+\]
+The two terms tell different stories.
+\begin{center}\small
+\begin{tabular}{@{}lrr@{}}\hline
+Whole suite & Relay8 & Horizon10\\ \hline
+Clocks with no retirement & 6,247,171 & 2,658,629\\
+Unused positions on those clocks & 49,977,368 & 26,586,290\\
+Unused positions on partial clocks & 33,891,594 & 43,945,772\\
+Clocks at full retirement width & 3,758,978 & 2,524,882\\ \hline
+\end{tabular}
+\end{center}
+
+\summitquestion{How can there be more empty positions on partial
+clocks while the program finishes in fewer clocks?}
+{The larger group has more positions to fill. A clock retiring eight
+counts as full at width eight and leaves two positions unused at
+width ten. On the wider machine, subtracting both loss terms from
+\(10(12{,}536{,}846)\) recovers exactly 54,836,398 instructions.
+For equal execution time the ratio of the two clock periods,
+wide over narrow, would be \(17{,}338{,}170/12{,}536{,}846
+\simeq 1.383\). The simulation does not establish either period.}
+
+The ten-wide machine presents ten decoded instructions on 10,141,655
+clocks but allocates ten on only 4,350,348. The full 160-entry window
+is occupied on 294,656 clocks. The store quota is reached on 11,797
+clocks. These observations overlap. A decoded instruction can be
+presented again while the window is blocked. Treating each presentation
+as new work would overstate the front-end rate. The accompanying
+laboratory retains the complete histograms for all 44 runs.
+
+\subsection{Will twice as many multipliers finish the job sooner?}
+A long stream of independent products can fill four launch positions.
+Now change \emph{only} the integer product budget in Rapids10. Use the
+two-start control and the four-start Rapids10x4 with one active hart
+in both. The suffix counts product starts. Both runs keep two dividers,
+the same ten-wide core and the same cold cache hierarchy.
+
+Use the full 100-iteration CoreMark experiment here. Each row counts
+only the timed interval. P and V use the performance and validation
+seeds respectively. Compare vertically within a seed. The linked
+program and the reference retirement stream agree within each pair.
+Both versions return the expected checksums.
+\begin{center}\small
+\input{chapter20/suite/products}
+\end{center}
+
+\summitquestion{Four product positions give a larger peak rate. Did
+the extra positions save even one clock in either run?}
+{No. For P, subtract \(6{,}429{,}299\) from \(6{,}430{,}140\).
+The four-start run took 841 extra clocks, about \(0.013\%\).
+For V it took \(6{,}362{,}945-6{,}354{,}590=8{,}355\) extra
+clocks, about \(0.131\%\). More positions let ready products start earlier. To save clocks,
+that head start must also advance the end of the computation.}
+
+The performance runs retire the same 5,233,995 conditional branches.
+Yet the four-start run makes 5,843 more direction errors.
+A different execution schedule can change which branches retire
+together and share a training port. This is a reason to inspect the
+predictor. The counts alone cannot assign any particular part of
+the 841 clocks to prediction. This experiment supplies no clock
+period for either design.
+
+\subsection{Which part of a graph program are we timing?}
+Do the same ten positions always buy the same performance?
+Compare two different ten-wide configurations, Reach10 and Harbor10,
+using one hart with prefetch off. This comparison includes changes
+to execution resources, window size and optimizations. It cannot
+assign a gain to any one change. The first two rows revisit the
+GAPBS breadth-first searches. The third runs the first shortest-path
+query in the LLVM test suite's MiBench network example, from node
+0 to node 50. The reference cost is 1 along the path
+\(0,41,45,51,50\). The guest verifies the answer before stopping.
+The retired count covers the labeled region. The last two columns
+also include preparation and checking.
+\input{chapter20/suite/paths}
+
+\summitquestion{Did accelerating the search save all 112 clocks
+on the 256-vertex graph?}
+{The region saved \(7{,}944-7{,}918=26\) clocks. The full programs
+differed by \(25{,}808-25{,}696=112\). The remaining 86 clocks
+were outside the measured search. The before and after comparisons
+use identical retirement streams, but changing the boundary changes
+the question.}
+
+\paragraph{A predictor that changes its own training examples.}
+The first query took many more clocks on Harbor10. Start with
+a whole-guest count. The two machines retire the same 494,719
+conditional branches. The direction errors rise from 5,217 to
+76,471. To test whether the choice of predictor matters, run
+that guest again on the \emph{same} Harbor10 with only the
+direction selector changed. Keep the target predictor, machine
+width, queue limits, cache, binary and input fixed.
+\input{chapter20/suite/direction}
+
+Wrong counts retired conditional branches whose chosen direction
+was incorrect. Alternate counts weak, unproven tagged providers
+that defer to a shorter match or the local table. Trained counts
+clocks with a committed conditional branch. Only the oldest such
+branch on an edge can write the tagged tables. All conditional
+outcomes still advance the committed history. The probe also
+records the alternatives for later comparison even when another
+direction is used.
+
+\summitquestion{With the local policy the shadow TAGE lookup
+made 2,924 errors. Can we predict the result of selecting it by
+substituting 2,924 for 2,931?}
+{No. With TAGE selected, the same binary records
+76,471 direction errors. Changing a prediction can change which branches
+retire together. That changes which outcomes train the tables
+and when a later fetch observes an update. The local run records
+294,801 training clocks. The TAGE run records 298,567. The
+retirement stream alone does not specify those training events.}
+
+The local choice saved \(643{,}297-353{,}466=289{,}831\) clocks
+in this query. The comparison isolates the effect of the choice
+on this guest. The counts do not identify a particular table
+entry or prove that the oldest-only update rule caused every
+lost clock. A predictor decision for the machine requires other
+workloads as well.
+
+\summitquestion{TAGE-SC beats the live TAGE run on this query. Did
+the corrector usually help when it changed a direction?}
+{Within the TAGE-SC run, the uncorrected decisions have 3,608
+errors. The corrector fixes 266 errors and introduces 18,070.
+Thus \(3{,}608-266+18{,}070=21{,}412\) decisions are wrong.
+The corrector loses on that particular stream of lookups even
+though the complete machine takes fewer clocks than the separate
+TAGE run. Local prediction wins this query.}

@@ -376,3 +376,5 @@ if __name__=='__main__':
     verify_cove()
     from harbor.report import verify as verify_harbor
     verify_harbor()
+    from suite.report import verify as verify_suite
+    verify_suite()
