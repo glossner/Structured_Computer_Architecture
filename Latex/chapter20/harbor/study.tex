@@ -1,0 +1,105 @@
+% Harbor10, v1.51.0
+\section{Which operations can start together?}
+\label{sec:summit-harbor}
+\index{SummitNyte!Harbor}\index{execution port}\index{bank conflict}
+A specification that lists four loads and two stores per clock raises
+a question about concurrency. Can the core complete all six transfers
+on the same edge? A counter for each maximum, taken separately, cannot
+answer this question. Record the requests, the grants and the successful
+transfers on every edge.
+
+\paragraph{What is the unit of work?}
+The Vera whitepaper's Figure~2 describes the front end. Section~4.1
+of the optimization guide counts macro-operations at dispatch and
+describes work issued to execution resources. The mapping to RISC-V
+depends on what each instruction does. A SummitNyte store can compute
+an address before obtaining its data. Both pieces describe one store.
+A jump can produce a link and change the next PC in one issue position.
+Two instructions combined by Weave still occupy two retirement slots.
+A group of eight half-precision additions occupies one slot. None of
+these counts can be substituted for the other two.
+
+\begin{center}\small
+\begin{tabular}{@{}p{.30\linewidth}p{.64\linewidth}@{}}\hline
+Boundary & Harbor10 limit or observation\\ \hline
+Instruction supply & Two 64-byte requests and up to 16 instructions
+admitted to a shared 48-entry queue.\\
+Control transfers & Up to two predicted taken transfers. Four branches
+can issue. Separate direct tests see 245 clocks with two predictions
+and 96 clocks with four branch grants.\\
+Decode and execution & Ten decode, rename, allocation and issue
+positions shared by two contexts. Eight can handle basic integer
+work. Two can start integer multiplication or division.\\
+Floating-point work & Six shared scalar or packed positions. Two handle
+division and square root. Selected round operations can use two.\\
+Window per context & 160 slots, 96 initial names and 160 additional
+names. Up to 96 loads and 64 stores share the window with other work.\\
+Retirement & Up to ten instructions in total. Each context must
+supply a consecutive, fault-free prefix before effects become visible.\\
+\hline\end{tabular}
+\end{center}
+The window sizes, the use of a common grant pool and the latency of
+each memory level are laboratory choices. Adding the limits in the
+right column would give a fictitious width.
+
+\subsection{Two or four complex integer starts?}
+Harbor10 changes Cove10's product budget from four to two. Both
+configurations have two iterative dividers. A division can start only
+if its divider is idle. It occupies one of the complex start positions
+on that clock. Available positions can accept products. The return
+path distinguishes a previously started division from a new product.
+
+\summitquestion{A direct-memory test executes 128 independent
+products. The four-start design takes 74 clocks and the two-start
+design takes 106. Are all 32 extra clocks accounted for?}
+{Yes. There are 32 clocks with four grants in the first run and
+64 clocks with two in the second. Each also has 42 clocks without
+a complex grant. The difference is \(64-32=32\). With the cache and
+added waits the totals are 726 and 727. Extra starts help only when
+operands and instructions are available.}
+
+The cached FIR and short CoreMark images reproduce the earlier
+Rapids10 results for the corresponding start budgets and G/F/W
+setting 1/3/1. The four-start control saves 750 FIR clocks but costs
+six clocks on short CoreMark. The additional arithmetic classes have
+not changed either comparison.
+
+\subsection{Count successful transfers}
+Within each repetition, four loads and two stores access six
+different words. Successive words are 72 bytes apart so they can
+use different word banks. Each context uses a separate page.
+One compact loop repeats eight groups twelve times. The table counts
+clocks on which all six accesses are presented or all six succeed.
+The last column counts consecutive clocks with all six successes.
+\begin{center}\small
+\input{chapter20/harbor/panels}
+\end{center}
+
+\summitquestion{The delayed run has 400 clocks offering four reads
+and two writes. Does that mean 2,400 words crossed the interface
+on those clocks?}
+{No. A blocked access may appear repeatedly. No edge in this run
+completed all six. Smaller subsets can still complete. In contrast,
+the single-context cached run completes \(64(4+2)=384\) word
+transfers in one uninterrupted burst.}
+
+A separate unrolled guest completes all six on 68 cached clocks.
+Changing the spacing from 72 to 64 bytes puts all six words in one
+bank. Full combinations fall to zero. The spacing also changes line
+reuse, so the difference in whole-program clocks would be a poor
+measure of the cost of a bank conflict by itself. These measurements
+stop at the core's data interface. A forwarded value needs no cache
+transfer. A transfer can hit in the cache without using DRAM.
+
+\paragraph{The histogram can change while time stands still.}
+A two-context arithmetic loop alternates runs of eight additions with
+two products. Both cached runs take 18,996 clocks and grant 6,476
+operations. In going from four product starts to two, the number of
+clocks with ten issues falls from 200 to 81.
+\summitquestion{How can the peak occur less often with the same
+average?}
+{The first run grants \(6{,}476-10(200)=4{,}476\) operations on
+partially occupied edges. The second grants
+\(6{,}476-10(81)=5{,}666\) on those edges. The difference of 1,190
+exactly compensates for the change in full edges. Neither the peak
+nor the issue count alone gives the number of retired instructions.}
