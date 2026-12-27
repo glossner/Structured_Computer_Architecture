@@ -1,0 +1,59 @@
+% Brook10, v1.43.0
+\section{Where can the next address come from?}
+\label{sec:summit-brook}
+\index{prefetching!array indirection}\index{SummitNyte!Brook}
+A loop that advances a pointer by 128 bytes invites a prediction.
+Remember the difference between addresses and add it again. Now
+consider \texttt{B[A[i]]}. A stride in the accesses to \texttt{A}
+need not imply any stride in the accesses to \texttt{B}. The index
+itself can supply the missing information.
+
+\paragraph{Learn the base at retirement.}
+Suppose a load returns 7. The following load in the retiring load
+stream reads a four-byte element at address \texttt{0x801c}.
+Subtracting \(7\times4\) suggests a base of \texttt{0x8000}.
+If the same two load PCs repeatedly confirm this rule, a later
+index of 19 suggests \texttt{0x804c}. This is the producer--consumer
+idea behind graph prefetching in the Vera whitepaper
+(pp.~13--14). The following learning rule is our own.
+
+Brook10 gives each hart two 64-entry tables. The first tracks a
+stride. The second remembers both PCs, the base, the element size
+and a previously observed consumer page. Each has one training
+port. A saturated two-bit confidence counter lets a load response
+trigger a hint. When both rules apply, the index wins. A hint can
+start a line fill. It cannot produce the load's architectural
+result, satisfy Tide's validation or start a page walk.
+The bare-RAM guard excludes a whole device line, even when the
+device occupies only one word. Moving a device word eight bytes
+inside a predicted line reduced 15 offers to 14. A different
+test returned 20 wrong-path loads and retired none of them.
+They trained no rule and offered no hints on this cold start.
+
+\paragraph{Count the right interval.}
+The first three rows give whole-program clocks for directed guests.
+The last two time only the serial direction-optimizing breadth-first
+search from GAPBS, starting at vertex zero. The graph has 999 or
+8,172 undirected edges. Graph preparation can warm the caches.
+All four settings in each row have the same complete retirement
+stream after removing timestamps. The host verifies the parent
+tree and the guest checks every parent. These are bounded traversals,
+not official suite scores.
+\input{chapter20/brook/panels}
+
+\summitquestion{On the 256-vertex graph, stride prefetching changed
+the whole run from 25,808 to 25,726 clocks. Did the search improve?}
+{No. The search took \(7{,}948-7{,}944=4\) extra clocks.
+The rest of the measured span saved 86. With 2,048 vertices the
+search itself saved \(68{,}316-68{,}213=103\) clocks, about
+0.15\%. Compare the same interval before selecting a policy.}
+
+\paragraph{An offer is not a fill.}
+Over the larger guest, the indexed rule alone made 155 offers.
+Of these, 59 found the resource busy and 96 found the line present.
+None allocated a request. By contrast, in the shuffled gather
+the same rule allocated 35 times. Each first demand arrived before
+its fill completed. Even a late hint can start a miss earlier.
+The gather saved 1,086 clocks, but dividing that difference by
+35 would not measure a miss latency. Requests overlap and can
+also interfere, as in the short masked-index probe.

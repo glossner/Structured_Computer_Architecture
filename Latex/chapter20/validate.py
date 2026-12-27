@@ -358,3 +358,5 @@ if __name__=='__main__':
     verify_weave()
     from tide.report import verify as verify_tide
     verify_tide()
+    from brook.report import verify as verify_brook
+    verify_brook()
