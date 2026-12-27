@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Cove10](cove/README.md) in v1.50.0 compares two and six positions for selected
+standard round operations within a shared cluster.
+
 [Delta10](delta/README.md) in v1.49.0 counts half-precision elements,
 flag observations and occupied arithmetic positions separately.
 
