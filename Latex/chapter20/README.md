@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+See [Relay8](relay/README.md) for v1.36.0, the separate last-value and
+predicted-store tests, the operation-rate audit and their combined control.
+[The two lineages](../lineage/README.md) record the predecessors and forks.
 See [Confluence](confluence/README.md) for v1.35.0, the shared eight-slot
 SMT comparison and first-probe accounting.
 See [Terrace](terrace/README.md) for the v1.34.0 memory hierarchy,

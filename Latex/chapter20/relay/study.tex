@@ -92,6 +92,9 @@ accesses there returned zero. On direct RAM with the value predictor
 and zero added waits, the load at \texttt{0x8000003c} replays at
 clock 1,184. The precise controller reports load access fault
 (cause 5) at clock 1,188 with \texttt{mtval = 0x80010000}.
+An older instruction retires in between. At clock 1,185 it puts
+\texttt{0x721} into \texttt{x22}. Taking the exception at the
+first replay would expose the wrong version of that register.
 The handler checks the saved PC, cause, address, old destination
 and the previous store's value, 31. The complete 329 retirements
 match Spike. This is why the check must cover permission as well
@@ -141,3 +144,170 @@ six starts per clock and an eight-clock recurrence, keeping every
 slot busy with simple recurrence chains would require at least
 $6\times 8=48$ independent chains or other ready work. Six lanes
 alone cannot shorten a true RAW dependence.}
+
+\subsection{Count both saved waiting and lost work}
+\label{sec:summit-relay-results}
+\input{chapter20/relay/panels}
+The comparison fixes the ELF, inputs, cache geometry and timer
+interval used in Section~\ref{sec:summit-confluence}. Each hart runs
+100 iterations. P uses the performance seeds and V the validation
+seeds. The digit gives the number of active harts. For two harts
+divide their combined timed retirements by the span from the earlier
+start through the later finish. Compare each row to the control with
+the same seeds and hart count. A positive change means higher IPC.
+
+\begin{center}\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Run & Guess & Timed clocks & Retired IPC & Change (\%)\\
+\midrule
+\relayRates
+\bottomrule
+\end{tabular}
+\end{center}
+
+The control uses the original cold-cache measurements. A separate
+run with both policy bits off reproduces the single-hart performance
+clocks, instruction count and issue and retirement histograms.
+Neither this experiment nor the control establishes a physical clock.
+
+\paragraph{Follow one offer through the machine.}
+The counters below include setup, speculation and termination
+over the whole launch. Sum both columns of offers and subtract
+wrong and discarded offers to find the number verified. A bad
+store name counts as wrong even if the data happen to match. An
+instruction that consumes two predictions on one grant counts as one
+use. A later retry may consume the same prediction again.
+
+\begin{center}\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Run & Guess & Value & Name & Wrong & Discarded & Uses\\
+\midrule
+\relayOffers
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{How often is the load actually on the critical path?}
+We cannot tell by counting correct guesses alone. In P1, predicting
+the source store validated 28,267 copies. The two runs differ by
+just 571 timer clocks. Much of the waiting can overlap other work.
+An offer also need not have a dependent instruction ready to use it.
+Of 5,497,511 first early-load probes in the name-only launch,
+5,497,466 hit a tag. There was little long-latency traffic for
+this mechanism to hide. A tag hit can still wait for a bank.
+
+Last-value prediction alone cost 49,571 P1 clocks and 45,994 V1
+clocks. On P1, 6,038 wrong predictions forced 6,038 replays in the
+launch. With both predictors enabled the number rose to 6,533.
+The mechanisms change which instructions are in flight together.
+For example, when a store has already retired, there is no longer a
+store-queue source for the copy path. The name offers fell from
+29,887 to 23,513. Adding two isolated speedups would miss this
+interaction.
+
+\summitquestion{Which policy would you keep for one run of each
+seed set on a single hart? Would you count 28,267 successful copies
+as 28,267 saved clocks?}
+{Add the timer intervals for the same two jobs. The control used
+15,182,885 clocks. Predicting only the store name used
+$7{,}573{,}255+7{,}608{,}341=15{,}181{,}596$, saving 1,289
+clocks, about 0.0085\%. The value-only and combined totals were
+15,278,450 and 15,282,453. The name policy wins this particular
+cycle comparison by a very small margin. A success is a validated
+operand, and concurrent work can absorb its latency. Even a small
+increase in clock period could reverse the ranking.}
+
+\paragraph{Does another hart hide this cost?}
+In P2 with both predictors on, the individual intervals lasted
+10,568,488 and 10,566,157 clocks. The shorter interval fits
+inside the longer one. Dividing the combined 68,718,676
+retirements by 10,568,488 yields 6.502224 IPC. The two harts
+are nearly even, yet the job needs 94,850 more clocks than
+the P2 control. Fair progress and efficient execution are
+different questions.
+The two validation jobs took 10,807,746 clocks together, up
+238,853 from the control. Their launches rejected 12,208
+tentative values in total, fewer than the 12,513 in P2.
+The penalty depends on the place in the dependency chain and
+on what the other hart can do during replay. The counts alone
+cannot assign a fixed cost to each miss.
+
+\subsection{Do other loads behave the same way?}
+These are the original 22 single-hart RV64GC programs, each with a
+cold cache and one complete launch. The earlier short CoreMark image
+has its own row. Do not combine its counts with the 100-iteration
+intervals above. The Embench row sums 19 programs. A saved clock is
+one fewer RTL cycle in the combined policy than in the same build
+with both policy bits disabled.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Program & Retirements & Off clocks & Both clocks & Saved\\
+\midrule
+\relayPrograms
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{FIR takes 17,662 clocks for 36,696 retirements
+under all four policies. Does this establish a 100\% prediction
+success rate?}
+{No. Neither mechanism made an offer on that image. The success
+fraction would divide zero by zero. The measured IPC is
+$36{,}696/17{,}662\simeq 2.078$ regardless of that fraction.}
+
+The program-level pairs, source identities, tests and counter
+checks are in \texttt{chapter20/relay}. Keep the arithmetic probes,
+timer intervals and whole programs separate when adding a variant.
+
+\clearpage
+\paragraph{When speculation costs more than the work it saves.}
+In \texttt{matmult-int} the same 4,748,667 instructions took
+811,953 clocks with speculation disabled and 1,037,497 with both
+policies enabled. All 152,376 offers came from the value table.
+Only 22,828 reached validation with the right bits. The machine
+rejected 19,264 and discarded 110,284 before learning the outcome.
+It issued 6,735,086 operations instead of 5,586,689, including
+speculative work and repeat attempts.
+
+\summitquestion{How often was a prediction wrong when the program
+reached the check? How much extra time would this cost at an
+unchanged clock period?}
+{The checked population is $22{,}828+19{,}264=42{,}092$.
+The wrong fraction is $19{,}264/42{,}092=45.77\%$. The extra
+225,544 clocks cost $225{,}544/811{,}953=27.78\%$ more time.
+Dividing the number wrong by all offers would include more than
+a hundred thousand guesses that were never checked.}
+
+\paragraph{Which programs account for the difference?}
+Here are the 19 Embench runs behind the subtotal. \emph{Wrong} counts
+rejected predictions at verification. \emph{Uses} counts issue attempts
+with a tentative A or B source tag, including retries. The last
+two columns describe the run with both mechanisms enabled.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Program & Off clocks & Both clocks & Wrong & Uses\\
+\midrule
+\relayEmbench
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{A student finds 77,248 uses and no rejected
+prediction in \texttt{nsichneu}. How many clocks did the program save?}
+{Zero. It took 369,853 clocks in each run. Waking a consumer earlier
+can change which slot it occupies while leaving the last retirement
+unchanged. Check the two measured endpoints before assigning a
+benefit to a counter.}
+
+Over the 22 programs, only Dhrystone finished sooner, saving
+81 clocks. Six programs tied. The other 15 took 550,718 extra
+clocks in total. These differences give the net cost
+$550{,}718-81=550{,}637$ clocks. They compare the combined policy
+with both mechanisms disabled. Separating their contributions would
+require the individual settings on these same programs.
