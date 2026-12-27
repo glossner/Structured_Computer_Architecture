@@ -1,0 +1,116 @@
+% Weave10, v1.41.0
+\section{Can one issue decision produce two architectural results?}
+\label{sec:summit-weave}
+\index{instruction fusion}\index{SummitNyte!Weave}
+Return to the Reach10 branch of the family. Its ten decode
+positions supply at most eight simple integer starts per clock.
+Suppose two dependent instructions could use one of those starts.
+Which limits would that change?
+
+\subsection{Find a repeated dependence}
+Count adjacent instructions in the timed Spike stream before
+building hardware. In the performance input, 979,057 dependent
+shift pairs came from just 111 sites. In 617,057 pairs the two
+shift counts matched. In another 362,000 the right shift was
+smaller by one to three positions. The validation input supplied
+976,817 candidate pairs. Neither count says whether two instructions
+arrive together at rename.
+
+\begin{center}
+\begin{tabular}{lll}
+\hline
+Instruction & Result for \texttt{s1} initially 0xc1 & Unit input\\
+\hline
+\texttt{slli s1,s1,56} & \texttt{c100000000000000} & original \texttt{s1}\\
+\texttt{srli s1,s1,56} & \texttt{00000000000000c1} & original low byte\\
+\hline
+\end{tabular}
+\end{center}
+
+In the ISA the second instruction reads the first result. In
+Weave10 the second result can come straight from the original
+source. The two values can therefore be computed in parallel.
+For an arithmetic right shift, extend the sign of the low field.
+For a smaller right shift, move the extended value left by the
+difference. The supported left counts are 56, 48 and 32 for
+64-bit operations, and 24 and 16 for word operations.
+
+\summitquestion{Why keep two results when the first destination
+is overwritten immediately?}{Only 33,400 of the 979,057 pairs
+actually wrote the same register. That leaves 945,657 with two
+different destinations. Even in the example with one destination,
+an interrupt boundary can expose the intermediate result.}
+
+\subsection{Keep the two retirement positions}
+The two legal instructions must be consecutive in one hart's
+accepted allocation group. Weave10 assigns two physical names
+and marks the second entry ineligible for separate issue.
+Granting the first writes both results. The second entry still
+has its own PC, name and retirement position. A branch entering
+at the second instruction encounters an ordinary right shift.
+
+The timer test repeats the two shifts followed by a store. The
+following events come from the direct-memory retirement trace
+and trap log. The table omits handler instructions.
+\begin{center}
+\begin{tabular}{rll}
+\hline
+Clock & Event & Architectural consequence\\
+\hline
+280 & Left shift at \texttt{80000c44} & Top byte of \texttt{s1} is 0xc1\\
+282 & Machine timer interrupt & \texttt{mepc} is \texttt{80000c48}\\
+300 & Right shift at \texttt{80000c48} & \texttt{s1} becomes 0xc1\\
+\hline
+\end{tabular}
+\end{center}
+The handler observed the previous store, 0xc0, and the left
+shift's result. The trace checks the architectural boundary
+of Section~\ref{sec:rob}. It does not identify whether this
+particular interrupted pair had issued together. With cache
+waits the timer intervened before a store instead. In that run
+the scheduler granted 328 pairs and 319 second instructions
+retired. Speculation is one reason these counts can differ.
+
+\subsection{Count work at the right interface}
+Two architectural instructions still spend two decode and
+retirement positions. Combining them can save one scheduling
+decision. A store can exhibit the reverse relationship. Its
+address and data can become ready at different times. In a cold
+FIR run, 3,081 address resolutions and 3,079 data resolutions
+included 1,705 grants that resolved both. A jump with a link
+can write a register and redirect from one grant. These are three
+different ways to map instructions to physical work.
+
+\summitquestion{How many store grants did the FIR scheduler make?
+Does that tell us how many stores retired?}{The union has
+\(3{,}081+3{,}079-1{,}705=4{,}455\) grants. A store can receive
+two grants, and a speculative grant may be squashed. Count retired
+stores at the architectural boundary. This run had no combined
+shifts and took 16,484 clocks with either setting.}
+
+\input{chapter20/weave/panels}
+
+Both rows use one hart and the same cached GU100 programs as
+Reach10 with Grove mode 1. P and V are the performance and
+validation inputs. Fold and Relay are off in both machines.
+The two intervals contain 34,359,338 and 34,352,963 architectural
+retirements respectively. Both CRC checks and both complete
+Spike comparisons passed. The second instruction of a combined
+pair supplies the count in the last column.
+
+\summitquestion{The performance run combined 718,843 pairs.
+Why did it save only 159,927 clocks?}
+{It captured \(718{,}843/979{,}057=73.42\%\) of the candidate
+pairs. A free issue position helps only when some other ready
+operation can use it or when the dependence chain becomes
+shorter. Several grants can share one clock. The measured
+reduction is \(159{,}927/6{,}811{,}430=2.35\%\) of the
+control interval. A clock period increase of more than
+\(6{,}811{,}430/6{,}651{,}503-1\), about 2.40\%, would erase
+the elapsed-time gain. No clock period was measured here.}
+
+The distinction also matters outside the timed interval.
+In the full performance job, issue grants fell from 39,990,816
+to 38,997,552. Both totals include speculation and repeated
+work. Their difference need not equal the 719,333 combined
+pairs that reached retirement over that larger interval.

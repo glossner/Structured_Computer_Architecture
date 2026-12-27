@@ -354,3 +354,5 @@ if __name__=='__main__':
     verify_reach()
     from sv48.report import verify as verify_sv48
     verify_sv48()
+    from weave.report import verify as verify_weave
+    verify_weave()
