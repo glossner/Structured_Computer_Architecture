@@ -1,0 +1,97 @@
+% Tide10, v1.42.0
+\section{What if the older store still has no address?}
+\label{sec:summit-tide}
+\index{memory dependence prediction}\index{SummitNyte!Tide}
+Imagine that a divide supplies a store address. A younger load
+has its own address and several instructions need its result.
+Store forwarding can use a known older write. Relay can predict
+a particular producer. Tide10 makes a different prediction. It
+lets a load read memory on the assumption that none of the
+unresolved stores will change its value.
+
+\subsection{Charge the check to the same ports}
+Tide10 keeps Weave10's issue and retirement limits. It excludes
+known byte overlaps from the speculative shortcut. A successful
+early read of ordinary RAM sets a validation bit in the load's
+live reorder entry. Dependents can run. Before the load can
+retire, the core must resolve older stores and read again through
+an existing memory port. A mismatch or failed access stops
+the retirement prefix. The precise path retries the instruction.
+A flush drops the validation bit with its entry. Ordered devices
+remain on the serial path.
+
+Here are whole-program clocks for three cached guests. Each
+retires 470 instructions. The first two columns compare ordinary
+and speculative issue. The remaining columns describe the
+speculative run. Other counts starts that never finish a check.
+\input{chapter20/tide/panels}
+In the first row, letting 32 loads start early saves 17 clocks.
+Those loads require 172 validation attempts including retries.
+Even a correct guess can use a port that another load needs.
+In the last row, a single byte written inside the requested
+doubleword suffices to change its value.
+
+\summitquestion{Why do 35 starts in the same-word example
+produce only 30 value disagreements?}{The 30 disagreements
+led to recovery. Five starts disappeared before a final check.
+Together they account for all 35. Counting all 152 validation
+attempts as predictions would count retries multiple times.}
+
+\subsection{A value can be wrong in more than one way}
+Two experiments use the same controller with different guests.
+In the first, a test switch withdraws access to a word after
+an accepted early read. In the second, a peer writes the line.
+Each column below has its own clock origin.
+\begin{center}\small
+\begin{tabular}{rlrl}
+\hline
+Clock & Access withdrawn & Clock & Peer writes\\
+\hline
+371 & Load obtains zero & 248 & Hart 0 reads zero early\\
+551 & Precise retry & 284 & Hart 1 stores 72\\
+555 & Load access fault & 411 & Hart 1 reads its own location\\
+ & & 532 & Hart 0 rereads 72\\
+ & & 543 & Dependent store retires\\
+\hline
+\end{tabular}
+\end{center}
+The first guest takes cause 5 at \texttt{80000050} for address
+\texttt{80010000}. The handler checks the preceding store,
+the old destination value 73 and the absence of the younger
+store. The second guest forces one interleaving. The peer
+snoop discards the reader's speculative value before the normal
+validation, so the reader reaches precise execution without a
+separate validation probe. A memory model can admit more
+than one ordering. Check which one this run actually took.
+
+\summitquestion{Could a second read that returns an access
+fault validate the zero from clock 371?}{No. The value and the
+authority to read it are separate requirements. The load cannot
+retire its speculative destination. Retrying on the precise path
+determines the architectural exception.}
+
+\subsection{Do the early starts pay for the extra reads?}
+Use one hart with cached memory, Grove mode 1 and Weave enabled.
+Keep Relay and Fold off. Both full 100-iteration guests pass
+the original CRCs and agree with Spike. The center columns are
+clocks in exactly the same timer interval as before.
+\input{chapter20/tide/guests}
+
+Across the \emph{whole} performance run, 761,851 reads started
+early. Of these, 589,443 later agreed, 40,228 changed and 132,180
+never reached a completed check. Validation used 630,211 port
+grants, including retries. The second guest started 606,736
+early reads, of which 494,710 agreed and 41,779 changed. No
+validation access fault occurred in either application run.
+Those counts explain why we tested errors separately. They
+include activity outside the timer and cannot supply a
+breakdown of the extra timed clocks.
+
+\summitquestion{What fraction of completed performance checks
+agreed? Would you turn this policy on by default?}
+{The fraction is \(589{,}443/(589{,}443+40{,}228)=93.61\%\).
+Yet the timed performance run cost 537,916 extra clocks,
+about 8.09\% of the Weave10 interval. Even a successful check
+uses a data port. A disagreement can discard useful younger
+work. The policy remains optional and off in the subsequent
+general workload control.}
