@@ -362,3 +362,5 @@ if __name__=='__main__':
     verify_brook()
     from atlas.report import verify as verify_atlas
     verify_atlas()
+    from estuary.report import verify as verify_estuary
+    verify_estuary()
