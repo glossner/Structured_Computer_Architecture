@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Harbor10](harbor/README.md) in v1.51.0 measures successful transfers and class
+competition under shared issue and complex integer limits.
+
 [Cove10](cove/README.md) in v1.50.0 compares two and six positions for selected
 standard round operations within a shared cluster.
 

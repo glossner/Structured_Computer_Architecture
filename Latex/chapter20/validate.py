@@ -374,3 +374,5 @@ if __name__=='__main__':
     verify_delta()
     from cove.report import verify as verify_cove
     verify_cove()
+    from harbor.report import verify as verify_harbor
+    verify_harbor()
