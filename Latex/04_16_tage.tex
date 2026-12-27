@@ -83,11 +83,11 @@ untaken. Is changing only the next PC sufficient?
 \paragraph{Answer.}
 No. Restore the history saved before A, append its actual zero,
 discard B's wrong-path effects and repair any speculative return
-stack updates. Keep the indices and predictions used for A so that
-training reaches the right entries. In a two-block fetch engine the
-second lookup may need A's outcome before it is available. Duplicating
-reads, looking ahead and validating later, or waiting for a second
-cycle have different storage and latency costs. Section~\ref{sec:crest}
-shows how SummitNyte checks a predicted successor. The direction
-tables actually used in that comparison are identified in
-Section~\ref{sec:summit-budget}.
+stack updates. One implementation saves the provider and its index.
+Another saves the prefix and looks up the provider again when A
+retires. That entry can have changed in the meantime. In a two-block
+fetch engine the second lookup may need A's outcome before it is
+available. Section~\ref{sec:crest} shows how SummitNyte checks a
+predicted successor. Section~\ref{sec:summit-grove} tests the second
+training rule and asks whether a statistical corrector still helps
+when several branches retire together.

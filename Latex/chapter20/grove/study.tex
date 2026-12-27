@@ -1,0 +1,173 @@
+% Grove8, v1.38.0
+\section{Can a better direction guess cost clocks?}
+\label{sec:summit-grove}
+\index{TAGE-SC}\index{statistical corrector}
+A conditional branch can behave differently after a successful search
+and an unsuccessful one. A predictor that sees only this branch's own
+past outcomes can miss the distinction. What if a preceding branch
+reveals which search just finished?
+
+Grove8 applies the predictor of Section~\ref{sec:tage_sc} to one active
+hart of the eight-slot machine. First disable both shortcuts at rename
+and both load predictions. Compare local prediction, tagged prediction
+(TAGE) and tagged prediction with a statistical corrector (TAGE-SC).
+Keep the target table, return stack, caches and retirement rules the
+same. The implementation is our RISC-V experiment. The particular
+tables and training rule are design choices.
+
+\subsection{Choose the tables before running the core}
+Start with a correct-path replay of each complete CoreMark job.
+Train from reset, including setup. Count errors only in the timed
+100 iterations. Both images have 794 static conditional branches.
+None targets its own fall-through, so the next committed PC reveals
+the outcome on these images. An exception-free retirement stream
+supplies the history. The model trains after each branch and sees
+no wrong path.
+
+\input{chapter20/grove/replay}
+
+Each row uses four tagged tables and three signed correction tables.
+The size is the number of entries \emph{in each table}. With histories
+of 4, 12, 36 and 108 outcomes, the corrector hurts both inputs at
+512 entries and helps both at 1,024. These comparisons justify testing
+the larger set in the core. They give no estimate of cycles saved.
+
+\summitquestion{At 1,024 entries, what storage does each hart need if
+a tagged entry has a valid bit, a ten-bit tag, a three-bit counter and
+one usefulness bit? Each correction entry has a valid bit and a five-bit
+signed counter.}
+{The sum is $1024(4\times15+3\times6)=79{,}872$ bits, or
+$9.75$\,KiB. The local predictor, saved history, checkpoints and the
+cost of supplying simultaneous reads are additional.}
+
+\subsection{Predict several branches and train one}
+In the hardware a predicted taken instruction ends its fetch block.
+All accepted earlier conditionals in that block must have predicted
+zero. To compute a slot's history, shift the starting history by the
+number of such branches. Only at the block boundary can a final one
+enter the next block's history. This avoids cascading a table lookup
+through every preceding slot.
+
+Each conditional carries its preceding history and all three predictions
+through the queue into the window. On a redirect, discard the younger
+work and restart with the saved prefix and the actual branch bit.
+At retirement an assertion checks the saved prefix against the outcomes
+of all older conditionals, even within the same retirement group.
+Each hart has one tagged training port. It looks up the oldest retiring
+conditional again, using that prefix and the table contents now visible.
+
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Example event & A & B & History after both\\
+\midrule
+Fetch from history $H$ & Predict 0 & Predict 1 & $H01$ speculative\\
+Correct retirement together & Train on $H$ & No table write & $H01$ committed\\
+Instead A resolves taken & Repair from $H$ & Discard B & $H1$ speculative\\
+\bottomrule
+\end{tabular}
+\end{center}
+Here concatenation drops the oldest bits to keep 108. The last two
+rows describe alternative outcomes. A table entry selected at fetch
+may no longer be the provider at training.
+
+\subsection{When the next PC hides a mistake}
+A directed test includes two taken conditionals targeting their own
+successor. One is compressed. An early implementation matched all
+2,376 architectural events against Spike yet counted only 157 of
+the 159 taken outcomes. The program counter alone cannot distinguish
+the two directions in these cases. The new design records the ALU
+comparison. Tagged modes repair an incorrect history bit even when
+no PC correction is necessary. The original local control retains its
+destination-change training rule. All modes count actual conditions.
+
+\summitquestion{A conditional at address $p$ has length two bytes.
+It branches to $p+2$ and the comparison is true. If we guessed
+untaken, how many direction errors and wrong next addresses occurred?}
+{One direction error and zero wrong next addresses. Without a history
+repair, the next lookup would see an incorrect zero. It could choose
+the wrong entry even though we fetched the right instruction.}
+
+\subsection{Check the corrector against its own shadow}
+On the short, cold 405,020-instruction program, TAGE-SC took
+95,412 clocks. Of 70,296 conditional branches, only 45,175 supplied
+a training update. Every retired conditional still advanced history.
+The full 36,696-instruction FIR program took 17,662 clocks with local
+direction and 17,373 with either tagged policy.
+
+\summitquestion{In the short TAGE-SC run, the uncorrected guess
+would have missed 3,395 times. The corrector fixed 169 and spoiled
+269. Does this tell us the clock count of a TAGE-only run?}
+{The corrected predictor missed $3{,}395-169+269=3{,}495$ times.
+Running TAGE by itself changed the fetch path and the timing of
+training. It missed 3,242 times in 94,735 clocks. Local prediction
+took 98,850 clocks. Only the separate run measures the cycle effect.}
+
+\subsection{A hundred iterations with the same two inputs}
+The next comparison uses the original GU100 images, one active
+hart and the write-back hierarchy. P retains 34,359,338 instructions
+and V retains 34,352,963. In both cases the reference check covers
+the execution outside the two timer markers too. Count only retiring
+conditional branches inside the interval for \emph{Errors}. MPKI
+divides that count by thousands of \emph{all} timed instructions.
+The whole-job redirect counter has a different scope.
+
+\input{chapter20/grove/panels}
+
+The first three policies for each input leave both prior optimizations
+off. The \emph{plus} row combines the tagged policy with Fold8's
+two shortcuts and Relay8's store names. Compare its saved clocks to
+those of the corresponding local machine with the same shortcuts.
+For the other rows the reference is local prediction alone.
+
+\summitquestion{On performance, the correcting table fixed 5,268
+TAGE mistakes and spoiled 26,998 guesses. Its shadow had 167,852
+errors. How many errors did the machine make? What was the cost
+in clocks relative to the separate TAGE-only job?}
+{The corrected total is $167{,}852-5{,}268+26{,}998=189{,}582$.
+Correction cost $7{,}097{,}641-6{,}998{,}028=99{,}613$ additional
+clocks with correction. The TAGE-only run made 156,960 errors.
+A constant charge per changed guess would miss the change in
+training and the overlap with other stalls.}
+
+\subsection{Where the replay forecast broke down}
+The 1,024-entry replay counted 26,879 TAGE misses on P. The
+hardware made 156,960, or $5.84$ times as many, despite seeing the
+same 5,233,995 timed branch outcomes. Over the entire TAGE job only
+3,097,234 of 5,236,215 retired conditionals used the tagged update
+port ($59.15\%$). With the same training bandwidth several branches
+can see stale entries before an older one retires. Collisions in
+the local history tables, speculation and looking up providers again
+also separate the two experiments. The counts tell us the exposure
+to limited training bandwidth. They cannot assign every extra miss
+to that one cause.
+
+\summitquestion{TAGE without correction reduced the combined
+two-job count from 15,182,885 to 13,930,952 clocks.
+How much longer could its clock period be before it loses the
+entire advantage?}
+{For one run of each input, equal execution time requires
+$T_{\rm tagged}/T_{\rm local}=15{,}182{,}885/13{,}930{,}952
+\simeq 1.0899$. The period budget grows by about $8.99\%$.
+Measuring the new paths with matched clock constraints remains
+a separate experiment.}
+
+\subsection{Restore the earlier optimizations}
+The same experiment now has two useful comparisons. With store names
+and both rename shortcuts already active, replacing local prediction
+with TAGE saved 537,704 clocks on P and 526,559 on V. These are the
+two \emph{plus} savings in the table. Alternatively, keep TAGE fixed
+and switch on all three earlier mechanisms together.
+
+\summitquestion{With TAGE fixed, does the combination help both jobs?
+Compare the combined clock count with the sum for plain TAGE.}
+{P saves $6{,}998{,}028-6{,}917{,}041=80{,}987$ clocks.
+V takes $6{,}956{,}074-6{,}932{,}924=23{,}150$ more.
+The pair saves 57,837 clocks. This comparison changes three controls
+together. It cannot isolate the contribution of any one of them.}
+
+A change at rename can move a branch into a different retirement
+group. That can change which conditional trains the shared update port
+within a hart. For the next width comparison we keep the same direction
+setting on both machines and identify the other switches explicitly.

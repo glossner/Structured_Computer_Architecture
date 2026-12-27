@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Grove8](grove/README.md) in v1.38.0 compares local prediction, tagged
+histories and statistical correction. It separates the immediate-update
+model from fetch, training and recovery in clocked RTL.
 See [Fold8](fold/README.md) for v1.37.0. It uses independent
 switches for ready register copies and known constants, and measures
 their interaction with the preceding store-name experiment.
