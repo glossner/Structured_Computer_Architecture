@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[The 22-image comparison](suite/README.md) in v1.52.0 reconciles the
+retirement slots on two cumulative configurations.
+
 [Harbor10](harbor/README.md) in v1.51.0 measures successful transfers and class
 competition under shared issue and complex integer limits.
 
