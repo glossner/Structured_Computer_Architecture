@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Tide10](tide/README.md) in v1.42.0 tests selective load validation across
+unknown store addresses, late faults and intervening writes.
+
 [Weave10](weave/README.md) in v1.41.0 schedules two dependent shifts together
 while preserving both retirement positions and the intermediate value.
 
