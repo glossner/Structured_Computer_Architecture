@@ -38,3 +38,8 @@ relay0,Relay8 off,confluence,,Hold the new hardware inactive to verify the origi
 relay1,Relay8 value,relay0,,Predict a previously stable integer load value. Retain the real load and compare before retirement.,Predicting a load before its address is known,summit-relay,relay/study.tex
 relay2,Relay8 name,relay0,,Predict the producing store and read its source register. Verify the binding even when data agree.,Predicting a load before its address is known,summit-relay,relay/study.tex
 relay3,Relay8 both,relay1,relay2,Prefer an eligible name over a stable value. Count extra grants and repairs as well as correct guesses.,Predicting a load before its address is known,summit-relay,relay/study.tex
+fold0,Fold8 off,relay0,,Install the rename tests and keep them inactive to check that the original schedule survives.,Completing integer work at rename,summit-fold,fold/study.tex
+fold1,Fold8 copies,fold0,,Copy ready operands to new names to spare ALU grants. Block stale ready bits from the same group.,Completing integer work at rename,summit-fold,fold/study.tex
+fold2,Fold8 literals,fold0,,Write constants and known zeros early so their consumers can proceed without an ALU grant.,Completing integer work at rename,summit-fold,fold/study.tex
+fold3,Fold8 both,fold1,fold2,Combine the shortcuts. Retain individual retirement and undo both on recovery.,Completing integer work at rename,summit-fold,fold/study.tex
+foldname,Fold8 with names,fold3,relay2,Retest early store-name forwarding with the new source availability.,Completing integer work at rename,summit-fold,fold/study.tex

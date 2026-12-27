@@ -269,7 +269,7 @@ def scaling():
     print(f'6 scaling runs, total dot product {exact:,}')
 
 
-def litmus(herd, crest=False, terrace=False, confluence=False):
+def litmus(herd, crest=False, terrace=False, confluence=False, fold=False):
     database = herd.read_text() if herd else None
     runs, seen, counts = set(),set(),{}
     expected = {('spike',0)} | {(n,w) for n in ('Protected','Spatial','Twin','GuardedTwin','ReadPairTwin') for w in (0,1,5,11)}
@@ -282,6 +282,9 @@ def litmus(herd, crest=False, terrace=False, confluence=False):
         expected = {('spike',0)} | {('VSummitHart',w) for w in (0,1,5,11)}
     if confluence:
         label, ledger, distinct = 'Confluence', 'confluence/litmus.csv', 63
+        expected = {('spike',0)} | {('VConfluence',w) for w in (0,1,5,11)}
+    if fold:
+        label, ledger, distinct = 'Fold8', 'fold/litmus.csv', 62
         expected = {('spike',0)} | {('VConfluence',w) for w in (0,1,5,11)}
     allowed = {}
     for r in read(ledger):
@@ -331,3 +334,6 @@ if __name__=='__main__':
     verify_confluence()
     from relay.report import verify as verify_relay
     verify_relay()
+    litmus(args.herd, fold=True)
+    from fold.report import verify as verify_fold
+    verify_fold()

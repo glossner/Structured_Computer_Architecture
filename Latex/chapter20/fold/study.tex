@@ -1,0 +1,180 @@
+% Fold8, v1.37.0
+\section{Which results are already known at rename?}
+\label{sec:summit-fold}
+\index{move elimination}\index{constant folding}
+A compiler can use \texttt{addi s1,s0,0} to copy a register.
+The addition changes no bits, but a conventional scheduler waits
+for an issue slot, reads the operand and sends it to an ALU.
+Fold8 asks two questions at rename. Does the instruction produce
+a known literal? If it copies a register, is the correct version
+of that register ready now?
+
+\subsection{A new name for the same value}
+Consider the following group. Suppose the map initially sends
+\texttt{s0} to physical register 82, whose value is ready. Register 85
+is free, but still has its former ready bit set.
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Instruction & Sources and destination & Action at rename\\
+\midrule
+\texttt{addi s1,s0,0} & $82\rightarrow84$ & Copy the ready value.\\
+\texttt{ld s0,0(a0)} & address in \texttt{a0}, result in 85 & Allocate 85 for the load.\\
+\texttt{addi s2,s0,0} & $85\rightarrow86$ & Wait for the new value.\\
+\texttt{sub s3,s0,s0} & $85,85\rightarrow87$ & Write zero immediately.\\
+\bottomrule
+\end{tabular}
+\end{center}
+This is a worked allocation example. The old contents of 85 have
+no connection to the new load. Each lane reads the map left by
+its predecessors in the group. Before copying, it also checks for
+a matching destination allocated by any earlier lane. That test
+rejects the third shortcut even if the old ready bit is still set.
+The subtraction has the same source twice. Every possible value
+of that source gives zero, so it can finish without reading 85.
+
+The two switches operate independently. The copy test recognizes
+64-bit identity operations, including the expanded compressed
+move. The literal test handles an immediate loaded from zero,
+a sign-extended \texttt{lui} and selected cancellations.
+\texttt{addiw} with immediate zero still sign extends a word.
+For instance, applying it to $2^{32}$ gives zero. A 64-bit copy
+would give $2^{32}$.
+
+Fold8 writes a distinct physical register, marks the row complete
+and suppresses the scheduler request. This choice retains the
+existing reclamation rule. An alternative that binds two logical
+registers to one physical register must track the lifetime of both
+bindings. Fold8 pays for extra read and write routing. It saves
+neither the destination name nor the retirement slot.
+
+\summitquestion{If the load above takes a page fault, may the
+already complete subtraction publish zero?}
+{No. The first copy is older and can retire. The faulting load
+and both younger destinations are discarded at recovery. Completion
+says the value is available to speculative consumers. Retirement
+decides whether that value becomes architectural.}
+
+\subsection{Checking a discarded copy}
+In \texttt{killed\_copy}, a load supplies 77. Each of 24 divisions
+computes $77/7=11$. While the branch waits for the quotient, a
+fall-through path copies 77 twice and attempts to store it over a
+zero sentinel. The taken target writes a different value to the
+first copy's destination and checks a dependent result of 42.
+On direct memory at zero added wait, rename saw 48 dynamic copy
+candidates. It completed the first copy in each pair and rejected
+the second because its source was fresh. None retired. The sentinel
+remained zero.
+
+Five directed programs, two memory paths, two waits and four
+switch settings gave 80 full-stream checks against Spike.
+All 16 runs of the discarded-copy program retired the same 164
+instructions. The test checks the discarded store, the replacement
+writer and its consumer together. The earlier trained-load fault
+test also runs with both rename shortcuts enabled.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Fresh-name test & Grants & Retirements & Clocks & Saved clocks\\
+\midrule
+Off & 939 & 915 & 1,664 & 0\\
+Copies & 811 & 915 & 1,664 & 0\\
+Literals & 838 & 915 & 1,643 & 21\\
+Both & 710 & 915 & 1,643 & 21\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{Which shortcut saved more grants on this direct
+zero-wait test? Which finished the program sooner?}
+{Copies saved $939-811=128$ grants. Literals saved only
+$939-838=101$, yet saved all 21 clocks observed with both enabled.
+A freed slot helps completion time only when other work can use
+it to advance a limiting chain. A count of grants alone cannot
+locate that chain.}
+
+The memory-order test has a different acceptance rule. With both
+rename shortcuts and both Relay8 policies enabled, the two harts
+ran 36 tests at four wait settings. Eight of the 144 observations
+differed from Confluence. Every observation was in the allowed
+set for its test. Across the 36 tests the RTL exercised 62 of
+130 allowed test--outcome pairs. This sample leaves other schedules
+untested.
+
+\summitquestion{In the unfenced store-buffering test each hart
+stores one to its own word and then loads the other word. Both
+words start at zero. At zero added wait, Confluence read $(1,1)$
+and Fold8 read $(0,1)$. Does this difference fail the test?}
+{No. Hart 0 can perform its load before hart 1 makes its store
+visible. Both observations belong to the four outcomes allowed
+by the RISC-V memory model for this test. Requiring the exact
+interleaving of the earlier machine would reject a legal run.}
+
+\subsection{One hart with eight shared slots}
+The performance and validation inputs each run 100 iterations
+on the same cold write-back hierarchy as Relay8. The timer covers
+34,359,338 and 34,352,963 architectural instructions respectively.
+The first four rows keep speculative load shortcuts disabled.
+The last pair isolates adding rename shortcuts to the earlier
+store-name experiment. Each column compares the same timer
+boundaries and input throughout.
+
+\input{chapter20/fold/panels}
+
+\summitquestion{On the performance input, how many clocks would
+we predict by simply adding the savings from copies and literals?
+Does the combination achieve that prediction?}
+{Copies saved $7{,}573{,}826-7{,}562{,}971=10{,}855$ clocks.
+Literals saved $7{,}573{,}826-7{,}465{,}532=108{,}294$.
+Subtracting both gives 7,454,677 clocks. Fold8 took 7,455,390,
+or 713 more. Both changes share issue and completion resources.
+The combined effect must be measured.}
+
+In the whole performance launch, including setup and cleanup,
+the copy test considered 3,213,063 candidates with both switches
+enabled. It excluded 1,187,849 fresh names and 1,451,019 unavailable
+values. Of the 574,195 accepted copies, 493,697 retired. Another
+1,659,457 literals retired. These counts include work outside the
+timer. Dividing them by the timed instruction count would mix two
+different intervals.
+
+The separate 36,696-instruction FIR image took 17,662 clocks
+in each of the four settings. With both enabled, 1,027 of
+1,031 copy candidates lacked ready data, two used fresh names and
+two succeeded. Even the 101 retired literals did not shorten the
+run. This experiment measures clocks and retirement on the RTL.
+A comparison in seconds also needs a matched period for the added
+rename paths.
+
+\subsection{What is the cycle saving worth?}
+For one run of each input, the original control used
+$7{,}573{,}826+7{,}609{,}059=15{,}182{,}885$ timed clocks.
+Copies and literals together used 14,938,230 clocks. Adding
+store-name prediction saved a further 645 on performance and 207
+on validation. The final total was 14,937,378. The saving across
+the two inputs was 245,507 clocks, or $1.617\%$. This calculation
+weights the inputs by their original clocks.
+
+\summitquestion{The new copy path could lengthen the clock
+period. How much extra period would erase the saving?}
+{Let $T_0$ and $T_1$ be the old and new periods. At equal
+running time,
+\[
+  15{,}182{,}885\,T_0=14{,}937{,}378\,T_1,
+  \qquad T_1/T_0 \simeq 1.01644 .
+\]
+A period increase of about $1.64\%$ would use up the entire
+advantage. The percentage differs slightly from the cycle saving
+because we divide by the new clock count. This is a break-even
+calculation. No circuit delay was measured.}
+
+The experiment suggests a concrete check for the eventual timing
+study. Follow a source name through the earlier-lane comparisons,
+the ready test and the physical-register read to the fresh
+destination. Check where the ready bit becomes visible to consumers.
+If the value arrives one edge later than the ready indication,
+a dependent instruction can read stale bits. Delaying the ready
+indication preserves that dependency but can change the clock
+counts in the table. In that case repeat the workload measurement.
