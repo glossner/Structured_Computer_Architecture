@@ -1,0 +1,313 @@
+% Relay8 v1.36.0
+\section{Can the consumer start before the load knows its address?}
+\label{sec:summit-relay}
+\index{memory renaming}\index{value prediction}
+Consider a loop that stores a register into a structure and reads
+the field again. The register is ready. A long division is still
+computing the structure address. Conventional store-to-load
+forwarding cannot yet prove that the bytes overlap. What could
+the processor try in the meantime?
+
+The Vera white paper, p.~10, describes memory renaming and value
+prediction as ways to break dependencies. We will test two specific
+implementations on the same RV64GC machine. Neither requires an
+instruction to ask for speculation. In both cases the processor
+must still execute the original load and validate its result.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXX@{}}
+\toprule
+Step & Predict the value & Predict the producer\\
+\midrule
+Learn & Remember the last value returned at this load PC. &
+Remember the PC of the immediately preceding store if its address
+and width match this load.\\
+Rename & Copy a stable value to the new physical destination. &
+Find the corresponding older store and copy its ready data
+register, applying the load's extension.\\
+Execute & Wake dependent instructions. Perform the real access. &
+Wait for address checks on the real access. Other work can use the copy.\\
+Retire & Check the actual value and normal access conditions. &
+Also check the store identity, address and width.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Why keep the load's own physical register?}
+A copy costs a write but leaves the free-list rule unchanged.
+The older store's source cannot be freed by a younger writer
+before that store retires. A new physical name allocated earlier
+in the same group can still contain an old ready bit. The copy
+path rejects it. This form of memory renaming predicts a source
+register. It does not wait for an address match and then read bytes
+from a store buffer.
+
+Each hart has a 256-entry table indexed by a hash of the load PC.
+A full PC tag guards two three-bit counters. A value starts at
+zero agreements. An exact store association starts at one. With
+a threshold of three, four identical observations suffice for a
+value and three consecutive matches suffice for a store name.
+Only the oldest qualifying retired load on an edge trains.
+An older store accepted on the same edge counts. When both
+mechanisms qualify, try the store name first.
+
+\paragraph{A bad prediction can change a store address.}
+In the \texttt{broken\_value} test, iteration $i$ loads
+$A[\lfloor i/32\rfloor]$ and writes $i$ at the resulting index.
+The two elements of $A$ contain 7 and 13. If iteration 32 still
+uses 7, the wrong store can compute its address and data early.
+At retirement the true load disagrees. Stop the prefix there,
+preserve everything older, discard the suffix and re-execute
+precisely. An access fault or an invalidation by the other hart
+still takes precedence over speculation. Serial handoff clears
+the predictor. The normal ordered path owns devices and atomics.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Direct RAM, zero waits & Offers & Valid & Wrong & Discarded & Uses\\
+\midrule
+Changed value, value only & 28 & 14 & 1 & 13 & 28\\
+Wrong address, name only & 30 & 14 & 1 & 15 & 30\\
+\bottomrule
+\end{tabular}
+\end{center}
+Uses count grants that read a tentative operand, including retries
+or work that may be discarded. The first test ends with 31 at
+index 7 and 47 at index 13. Both complete register streams match
+Spike, with 456 and 406 retirements respectively.
+
+\summitquestion{The second test stores 7 at a new address. The
+old location still contains 7. Why reject an apparently correct load?}
+{The claim was that a particular store supplied this load. The
+address changed, so the claim is false even though the bits agree.
+Of 30 offers, 14 validated, one failed this check and 15 were
+discarded. Treating all 30 as successes would hide the alias error.}
+
+\paragraph{Can predicting the right bits hide a fault?}
+After 32 legal visits the \texttt{trained\_fault} loop computes a
+denied address at the same load PC. Immediately before that load
+it places \texttt{0x721} in the destination register. Earlier
+accesses there returned zero. On direct RAM with the value predictor
+and zero added waits, the load at \texttt{0x8000003c} replays at
+clock 1,184. The precise controller reports load access fault
+(cause 5) at clock 1,188 with \texttt{mtval = 0x80010000}.
+An older instruction retires in between. At clock 1,185 it puts
+\texttt{0x721} into \texttt{x22}. Taking the exception at the
+first replay would expose the wrong version of that register.
+The handler checks the saved PC, cause, address, old destination
+and the previous store's value, 31. The complete 329 retirements
+match Spike. This is why the check must cover permission as well
+as data, even when no incorrect value was observed.
+
+\subsection{What throughput do the shared units sustain?}
+Run 64 independent groups and a 64-instruction dependence chain
+for each operation on one active Relay8 hart with direct RAM.
+Count only the named operations in the independent part. Where
+a parallel group needs fewer than eight instructions, other integer
+instructions fill the remaining positions. Assisted FP operations run
+singly with no padding. We compare the ordered retirement stream with
+Spike and measure the 63 intervals between successive events.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Xrl@{}}
+\toprule
+RV64GC operation & Independent ops/clock & Dependent retire gaps\\
+\midrule
+Integer add & 8 & 32 zero, 31 one\\
+Low, high or word multiply & 4 & 63 of five\\
+64-bit divide or remainder & $2/65$ & 63 of 65\\
+32-bit divide or remainder & $2/33$ & 63 of 33\\
+FP add, subtract, multiply or fused multiply-add, S and D & 6 & 63 of eight\\
+FP divide or square root, S & $1/33$ & 63 of 33\\
+FP divide or square root, D & $1/62$ & 63 of 62\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+A zero gap means that two instructions retired together. A lower
+integer lane can forward directly into an upper lane. In contrast,
+a tagged seven-stage arithmetic pipe and its scheduler give an
+eight-clock dependent FP retirement gap. The guide's Section~3.9
+lists two clocks for add, three for multiply and four for fused
+accumulation, with selected accumulator bypasses in two.
+It lists two shared scalar divide or square-root starts per clock
+and a double-precision latency of 13. These are operation latencies
+on another architecture. Our observations include scheduling,
+assist and retirement and refer to these operands. Neither set
+of counts establishes a clock frequency.
+
+\summitquestion{How can six independent FP adds retire every clock
+when a single dependence chain takes eight clocks per result?}
+{Independent groups fill different stages of the same pipes. At
+six starts per clock and an eight-clock recurrence, keeping every
+slot busy with simple recurrence chains would require at least
+$6\times 8=48$ independent chains or other ready work. Six lanes
+alone cannot shorten a true RAW dependence.}
+
+\subsection{Count both saved waiting and lost work}
+\label{sec:summit-relay-results}
+\input{chapter20/relay/panels}
+The comparison fixes the ELF, inputs, cache geometry and timer
+interval used in Section~\ref{sec:summit-confluence}. Each hart runs
+100 iterations. P uses the performance seeds and V the validation
+seeds. The digit gives the number of active harts. For two harts
+divide their combined timed retirements by the span from the earlier
+start through the later finish. Compare each row to the control with
+the same seeds and hart count. A positive change means higher IPC.
+
+\begin{center}\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Run & Guess & Timed clocks & Retired IPC & Change (\%)\\
+\midrule
+\relayRates
+\bottomrule
+\end{tabular}
+\end{center}
+
+The control uses the original cold-cache measurements. A separate
+run with both policy bits off reproduces the single-hart performance
+clocks, instruction count and issue and retirement histograms.
+Neither this experiment nor the control establishes a physical clock.
+
+\paragraph{Follow one offer through the machine.}
+The counters below include setup, speculation and termination
+over the whole launch. Sum both columns of offers and subtract
+wrong and discarded offers to find the number verified. A bad
+store name counts as wrong even if the data happen to match. An
+instruction that consumes two predictions on one grant counts as one
+use. A later retry may consume the same prediction again.
+
+\begin{center}\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Run & Guess & Value & Name & Wrong & Discarded & Uses\\
+\midrule
+\relayOffers
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{How often is the load actually on the critical path?}
+We cannot tell by counting correct guesses alone. In P1, predicting
+the source store validated 28,267 copies. The two runs differ by
+just 571 timer clocks. Much of the waiting can overlap other work.
+An offer also need not have a dependent instruction ready to use it.
+Of 5,497,511 first early-load probes in the name-only launch,
+5,497,466 hit a tag. There was little long-latency traffic for
+this mechanism to hide. A tag hit can still wait for a bank.
+
+Last-value prediction alone cost 49,571 P1 clocks and 45,994 V1
+clocks. On P1, 6,038 wrong predictions forced 6,038 replays in the
+launch. With both predictors enabled the number rose to 6,533.
+The mechanisms change which instructions are in flight together.
+For example, when a store has already retired, there is no longer a
+store-queue source for the copy path. The name offers fell from
+29,887 to 23,513. Adding two isolated speedups would miss this
+interaction.
+
+\summitquestion{Which policy would you keep for one run of each
+seed set on a single hart? Would you count 28,267 successful copies
+as 28,267 saved clocks?}
+{Add the timer intervals for the same two jobs. The control used
+15,182,885 clocks. Predicting only the store name used
+$7{,}573{,}255+7{,}608{,}341=15{,}181{,}596$, saving 1,289
+clocks, about 0.0085\%. The value-only and combined totals were
+15,278,450 and 15,282,453. The name policy wins this particular
+cycle comparison by a very small margin. A success is a validated
+operand, and concurrent work can absorb its latency. Even a small
+increase in clock period could reverse the ranking.}
+
+\paragraph{Does another hart hide this cost?}
+In P2 with both predictors on, the individual intervals lasted
+10,568,488 and 10,566,157 clocks. The shorter interval fits
+inside the longer one. Dividing the combined 68,718,676
+retirements by 10,568,488 yields 6.502224 IPC. The two harts
+are nearly even, yet the job needs 94,850 more clocks than
+the P2 control. Fair progress and efficient execution are
+different questions.
+The two validation jobs took 10,807,746 clocks together, up
+238,853 from the control. Their launches rejected 12,208
+tentative values in total, fewer than the 12,513 in P2.
+The penalty depends on the place in the dependency chain and
+on what the other hart can do during replay. The counts alone
+cannot assign a fixed cost to each miss.
+
+\subsection{Do other loads behave the same way?}
+These are the original 22 single-hart RV64GC programs, each with a
+cold cache and one complete launch. The earlier short CoreMark image
+has its own row. Do not combine its counts with the 100-iteration
+intervals above. The Embench row sums 19 programs. A saved clock is
+one fewer RTL cycle in the combined policy than in the same build
+with both policy bits disabled.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Program & Retirements & Off clocks & Both clocks & Saved\\
+\midrule
+\relayPrograms
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{FIR takes 17,662 clocks for 36,696 retirements
+under all four policies. Does this establish a 100\% prediction
+success rate?}
+{No. Neither mechanism made an offer on that image. The success
+fraction would divide zero by zero. The measured IPC is
+$36{,}696/17{,}662\simeq 2.078$ regardless of that fraction.}
+
+The program-level pairs, source identities, tests and counter
+checks are in \texttt{chapter20/relay}. Keep the arithmetic probes,
+timer intervals and whole programs separate when adding a variant.
+
+\clearpage
+\paragraph{When speculation costs more than the work it saves.}
+In \texttt{matmult-int} the same 4,748,667 instructions took
+811,953 clocks with speculation disabled and 1,037,497 with both
+policies enabled. All 152,376 offers came from the value table.
+Only 22,828 reached validation with the right bits. The machine
+rejected 19,264 and discarded 110,284 before learning the outcome.
+It issued 6,735,086 operations instead of 5,586,689, including
+speculative work and repeat attempts.
+
+\summitquestion{How often was a prediction wrong when the program
+reached the check? How much extra time would this cost at an
+unchanged clock period?}
+{The checked population is $22{,}828+19{,}264=42{,}092$.
+The wrong fraction is $19{,}264/42{,}092=45.77\%$. The extra
+225,544 clocks cost $225{,}544/811{,}953=27.78\%$ more time.
+Dividing the number wrong by all offers would include more than
+a hundred thousand guesses that were never checked.}
+
+\paragraph{Which programs account for the difference?}
+Here are the 19 Embench runs behind the subtotal. \emph{Wrong} counts
+rejected predictions at verification. \emph{Uses} counts issue attempts
+with a tentative A or B source tag, including retries. The last
+two columns describe the run with both mechanisms enabled.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Program & Off clocks & Both clocks & Wrong & Uses\\
+\midrule
+\relayEmbench
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{A student finds 77,248 uses and no rejected
+prediction in \texttt{nsichneu}. How many clocks did the program save?}
+{Zero. It took 369,853 clocks in each run. Waking a consumer earlier
+can change which slot it occupies while leaving the last retirement
+unchanged. Check the two measured endpoints before assigning a
+benefit to a counter.}
+
+Over the 22 programs, only Dhrystone finished sooner, saving
+81 clocks. Six programs tied. The other 15 took 550,718 extra
+clocks in total. These differences give the net cost
+$550{,}718-81=550{,}637$ clocks. They compare the combined policy
+with both mechanisms disabled. Separating their contributions would
+require the individual settings on these same programs.

@@ -1,0 +1,64 @@
+\subsection{Where does the eight-wide control differ from Olympus?}
+\label{sec:summit-budget}
+\index{SummitNyte!resource budgets}
+Read Figure~2 of NVIDIA's \emph{Vera CPU White Paper}, v1.12,
+p.~8, alongside the optimization guide, pp.~82--83.
+\footnote{\url{https://dam-cdn.nvd.orangelogic.com/AssetLink/lptf1ea6nbw67y10wro347r4a3biqt0w.pdf}
+and \url{https://docs.nvidia.com/olympus-cpu-core-software-optimization-guide-dp12531-001v0-7.pdf}.}
+The figure describes data flow. The guide counts macro-operations
+(MOps) crossing into the out-of-order machine. The guide also lists
+limits for combinations of operation classes. An instruction can
+contribute to several limits at once.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}p{.20\linewidth}p{.29\linewidth}X@{}}
+\toprule
+Boundary & Published Olympus & SummitNyte Confluence and Relay8\\
+\midrule
+Instruction supply & 128 bytes per clock, up to 16 instructions
+into 48 positions & Two 32-byte reads. Each scan can take up to
+eight instructions. Each hart has a 32-entry decoded queue.\\
+Decode and rename & Ten physical decoders with fusion, ten operations
+at rename, allocation and commit & Variable-length block scans
+feed eight rename slots. Both harts share eight retirement slots.\\
+Branches & Up to two predicted taken transfers per clock, four execution paths &
+Four branch grants. Following a second block requires the spare port,
+space and a validated successor.\\
+Integer & Eight basic and two complex paths &
+Eight integer units, four product starts including up to two divides.
+All classes compete for eight issue slots.\\
+Memory & Four loads, two store addresses and two data paths &
+Four read and two store opportunities. A store may present address and
+data on separate grants but retires once.\\
+Floating point & Six shared scalar and vector paths, two also for
+divide and square root & Six scalar arithmetic pipelines.
+The precise engine handles division and square root.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+A dispatch of ten counted MOps can be legal or illegal depending
+on the mix. For one active thread, the guide allows eight MOps in
+the combined load and store-address class, of which at most four
+may use a store-address path. Four store addresses and five loads
+exceed the combined limit even before considering execution ports.
+The guide exempts some component operations from the total count,
+including store data and the link calculation of a branch-and-link.
+In our RISC-V control a \texttt{jalr} produces its link and redirect
+together. A store can occupy two different scheduling opportunities.
+A registered intermediate inside an FMA cannot be scheduled on its
+own. Count grants, architectural retirements and speculative retries
+separately.
+
+\paragraph{What fills these slots?}
+Each Confluence hart can hold 128 instructions, 192 physical names
+including the initial 64 mappings, 64 loads and 32 stores. A branch
+can save the map and return stack at its own position. These sizes
+are design choices. Each context has 512 ten-bit local histories
+and 2,048 two-bit direction counters, with speculative history
+updates. Separate 512-entry tables remember indirect destinations
+and predicted packet successors. The return stack holds eight
+addresses. This is the direction control for comparing the longer
+history approach in Section~\ref{sec:tage_sc}.
+The exact commercial predictor, window sizes and stage count
+cannot be read from the diagram.

@@ -329,3 +329,5 @@ if __name__=='__main__':
     litmus(args.herd, confluence=True)
     from confluence.report import verify as verify_confluence
     verify_confluence()
+    from relay.report import verify as verify_relay
+    verify_relay()

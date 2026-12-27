@@ -1,0 +1,93 @@
+\subsubsection{Predicting a destination and learning when to use it}
+\label{sec:tage_sc}
+\index{branch prediction!target buffer}
+\index{branch prediction!TAGE-SC}
+A \emph{branch target buffer} (BTB) uses the fetch address to look up
+a branch's position, type and likely destination before the decoder
+has seen the instruction. Suppose a conditional branch at address
+\texttt{104} can jump to \texttt{180}. Even a perfect BTB hit leaves a
+question. Should the processor fetch from \texttt{180} or continue
+past \texttt{104}? Conversely, knowing the branch will be taken does
+little good if we have to wait for the destination. The processor
+checks both choices when it has the instruction and its operands.
+
+\paragraph{Which earlier decisions matter?}
+A bimodal predictor gives a branch a counter indexed by its address.
+A local predictor can learn a repeating pattern at the same branch.
+Global history can capture a different relationship, such as a test
+in the caller that predicts a test in the callee. A hybrid can train
+a selector when two predictions disagree. A difficulty remains even
+with global history. The useful clue might be two branches
+back for one instruction and forty branches back for another. A
+single long history divides the examples for the first instruction
+among many irrelevant contexts.
+
+\paragraph{Tagged geometric histories (TAGE).}
+Read a base counter and several tables in parallel. Give successive
+tables histories with approximately geometrically increasing lengths.
+Hash the address and a short representation of the relevant history
+to select an entry. Check a partial tag as well. Folding a history
+can mean XORing groups of bits into a shorter word. For example,
+\texttt{1001} XOR \texttt{0110} gives \texttt{1111}. Two different
+histories can still fold to the same index and tag.
+
+\begin{center}
+\begin{tikzpicture}[x=.17\linewidth,y=.82cm,every node/.style={font=\small}]
+\node (h) at (2,3.45) {PC and speculative outcome history};
+\foreach \i/\n/\a in {0/base/T,1/4/N,2/8/T,3/16/N,4/32/miss}{
+  \node[draw,rounded corners=1.5pt,align=center,inner sep=4pt] (r\i) at (\i,1.95)
+      {\n\\\a};
+  \draw[->] (h.south) -- (2,2.94) -| (r\i.north);
+}
+\node (p) at (2,.87) {Alternate T \qquad Provider N};
+\draw[->] (r2.south) -- (1.53,1.15);
+\draw[->] (r3.south) -- (2.45,1.15);
+\node[draw,rounded corners=1.5pt] (s) at (2,.05) {Statistical correction and final direction};
+\draw[->] (p) -- (s);
+\end{tikzpicture}
+
+\small An illustrative lookup. The numbers count history bits.
+T means taken and N means continue sequentially.
+\end{center}
+
+The longest matching table supplies the \emph{provider}. A shorter
+hit or the base supplies an \emph{alternate}. A newly allocated,
+weak provider may lose to the alternate. A usefulness bit asks a
+different question from confidence. When those choices disagree,
+has retaining this entry improved the answer? After a wrong prediction
+we can allocate in a longer history table, favoring less useful entries.
+Aging prevents an old success from locking an entry forever.
+
+\paragraph{When should a corrector disagree?}
+A statistical corrector (SC) learns where a family of predictions
+tends to be wrong. For a small example, use signed counters for
+different features of the recent path and include a signed vote for
+the provider. Suppose the provider votes $-2$, and two history
+counters vote $+4$ and $+3$. The sum is $+5$. If changing direction
+requires a magnitude of at least four, the corrector changes N to T.
+A sum of $+1$ would leave N alone. These numbers illustrate a rule.
+History lengths, training and thresholds are design choices. A
+specialized loop predictor can also learn which iteration exits.
+An indirect target predictor or return stack solves a separate
+destination problem.\footnote{See A. Seznec, \emph{TAGE-SC-L Branch
+Predictors Again}, CBP 2016,
+\url{https://jilp.org/cbp2016/paper/AndreSeznecLimited.pdf},
+and the XiangShan \emph{Main Predictor TAGE-SC} design notes,
+\url{https://docs.xiangshan.cc/projects/design/en/kunminghu-v2r2a/frontend/BPU/TAGE-SC/}.}
+
+\paragraph{Question.}
+A prediction for branch A has already shifted a one into history.
+Branch B uses that history on the next clock. A then resolves
+untaken. Is changing only the next PC sufficient?
+
+\paragraph{Answer.}
+No. Restore the history saved before A, append its actual zero,
+discard B's wrong-path effects and repair any speculative return
+stack updates. Keep the indices and predictions used for A so that
+training reaches the right entries. In a two-block fetch engine the
+second lookup may need A's outcome before it is available. Duplicating
+reads, looking ahead and validating later, or waiting for a second
+cycle have different storage and latency costs. Section~\ref{sec:crest}
+shows how SummitNyte checks a predicted successor. The direction
+tables actually used in that comparison are identified in
+Section~\ref{sec:summit-budget}.
