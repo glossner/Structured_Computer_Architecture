@@ -360,3 +360,5 @@ if __name__=='__main__':
     verify_tide()
     from brook.report import verify as verify_brook
     verify_brook()
+    from atlas.report import verify as verify_atlas
+    verify_atlas()

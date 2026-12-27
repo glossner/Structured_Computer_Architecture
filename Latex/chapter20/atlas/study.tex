@@ -1,0 +1,74 @@
+% Atlas10, v1.44.0
+\section{When can a wide window use a translation?}
+\label{sec:summit-atlas}
+\index{translation lookaside buffer!speculative access}\index{SummitNyte!Atlas}
+The precise hart can walk a page table, check permission and
+take a fault. Can the speculative window safely reuse the result?
+Suppose a load through a user mapping succeeds. A store through
+the same mapping could fail because the page is read-only.
+Even if the page is writable, its dirty bit can require an
+update. To reuse the translation, we need to know which
+operation was authorized.
+
+Atlas10 adds three direct-mapped tables per hart to the translation
+machinery of the precise path. They hold 32 fetch, 64 read and 32
+write records. Each matches a full virtual page number and certifies
+only one 4~KiB subpage of ordinary RAM. Even within a superpage,
+the next subpage can have different physical memory protection
+(PMP). Atlas rejects the whole subpage if a PMP boundary splits it.
+These capacities are choices for this design.
+
+\begin{center}\small
+\begin{tabular}{lll}
+\hline
+Event & Wide path & Precise path\\ \hline
+Hit & Use physical address & No walk required\\
+Data miss & Suppress request & Retry in order\\
+Permission failure & No result can retire & Record PC, cause, address\\
+Trap or system change & Clear old records & Establish new context\\
+\hline
+\end{tabular}
+\end{center}
+A fetch packet that crosses a page returns to the precise path.
+A successful precise fetch can certify instructions. An ordinary
+load or store must retire there to certify its own access class.
+Physical addresses reach the store queue, forwarding logic and
+coherence checks. Two distinct virtual addresses can name the
+same byte. Brook's bare-memory hints remain off while translated.
+
+\paragraph{Prove that the wide path actually ran.}
+The six programs agreed with Spike on direct and cached memory
+at waits zero and five. The table shows complete guests with
+caches and five added waits. Peak U/S counts the largest group
+retired in one clock through the translated window in user and
+supervisor mode respectively. Reads and writes count successful
+requests there. Forwarding and precise accesses can make these
+counts differ from retired memory instruction counts.
+\input{chapter20/atlas/panels}
+
+In the alias guest, ten user instructions retired on one edge.
+A store through a read-only mapping raised exception 15.
+The remap guest changed the backing page without changing the
+address-space identifier, executed \texttt{SFENCE.VMA} and
+later revoked write permission. The faulting PC was
+\texttt{80000154} and the virtual address was \texttt{40000008}.
+The \texttt{pmp} and \texttt{tor} guests place an eight-byte hole
+inside a page using two different PMP encodings. Their wide
+instruction groups coexist with zero wide data requests.
+The revoke guest changes protection after successful wide reads.
+
+\summitquestion{A supervisor repeats three instructions in order.
+They increment a value, store it, then increment a second counter.
+A timer intervenes after instruction 721. What should the machine
+handler read from memory?}
+{There are \(240\times3+1\) retired instructions. The first
+counter is 241 but the last store wrote 240. The handler observed
+241, 240 and 240 for the first counter, memory and second counter.
+Execution resumed at the store, PC \texttt{80000bfc}. With
+caches and five waits the same timer interrupted after 76 body
+instructions, with 25 visible stores. Both traces contain all
+1,152 body PCs in order, exactly once.}
+
+These bounded tests distinguish wide progress from a correct
+serial fallback. An operating-system run needs separate evidence
+of boot, entry into user mode, the measured region and its result.
