@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Delta10](delta/README.md) in v1.49.0 counts half-precision elements,
+flag observations and occupied arithmetic positions separately.
+
 [Horizon10](bypass/README.md) in v1.48.0 compares mandatory ahead lookup
 with live fetch and an empty-queue fallback.
 
