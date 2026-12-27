@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Shoal10, Inlet10 and Estuary10](estuary/README.md) in v1.45.0 share six
+arithmetic paths and test late delivery of a fused addend.
+
 [Atlas10](atlas/README.md) in v1.44.0 tests translated fetch, read and write access,
 physical aliases and precise timer boundaries.
 

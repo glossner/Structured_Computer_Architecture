@@ -1,0 +1,129 @@
+% Shoal10, Inlet10 and Estuary10, v1.45.0
+\section{Six arithmetic paths and a late operand}
+\label{sec:summit-shoal}
+\index{SummitNyte!Shoal}\index{floating point!issue rate}
+Suppose two instructions each take four clocks to produce a result.
+Can we start both now? Can we use one result in the other? The first
+question concerns resource conflicts. The second concerns the time at
+which an operand must reach a particular part of the circuit.
+
+\subsection{Reserve the result port as well as the input}
+Shoal10 adds six shared floating-point issue positions to Atlas10.
+A divide or square root needs one of two positions with that capability.
+Both harts use the same six. A divider accepting a new instruction every
+clock may still take thirteen clocks to deliver each result. The scheduler
+checks the proposed output date as well as today's free inputs. On one
+pipe, a multiply launched at clock \(t\) and an add at \(t+1\) could
+otherwise both require the output at \(t+3\).
+
+Here are two measurements from the scalar probes. Each independent
+test has 64 full groups. Each dependent test has 63 intervals between
+successive retirements. S and D denote binary32 and binary64.
+\begin{center}\small
+\begin{tabular}{lrrr}\hline
+Operation & Independent instructions/clock & S gap & D gap\\ \hline
+Add or subtract & 6 & 2 & 2\\
+Multiply & 6 & 3 & 3\\
+Fused multiply-add & 6 & 4 & 4\\
+Divide or square root & 2 & 8 & 13\\ \hline
+\end{tabular}
+\end{center}
+These are separate instruction streams. Adding the four rates would
+count the same hardware several times. The gaps are observed retirement
+clocks in these probes. They do not directly measure the distance
+between grants inside the scheduler.
+
+The destination, hart, rounding mode and exception information travel
+with each operation. Only a surviving instruction may update the
+architectural exception flags. In a two-hart test an older inexact add
+sets NX. A delayed branch discards work that would set invalid or
+divide-by-zero. A burst on the discarded path produces three clocks
+with six floating-point grants. Equal-sized no-operations produce none.
+Both tests match all 74 reference events per hart up to the barrier,
+including the surviving NX. The grant histogram alone cannot tell
+which individual divide started.
+
+\subsection{Share the same pipes with vector instructions}
+\label{sec:summit-inlet}
+\index{SummitNyte!Inlet}\index{vector processor!restart}
+Inlet10 uses one scalar element or a 128-bit group on a position.
+Each hart has 32 architectural vector registers with their own map.
+An old destination may supply the accumulator or the tail to preserve.
+A vector add can process four singles or two doubles. Six positions
+can therefore process up to 24 single-precision elements per clock,
+while retiring six vector instructions. Inlet's rate guest retires
+1,538 instructions. The direct and cached runs contain 33 and 37
+clocks with simultaneous scalar and vector grants respectively.
+The per-clock sum never exceeds six.
+
+A vector double divide or square root occupies both long-operation
+positions. Four single elements need two successive launches. The
+direct independent bursts give one double instruction per clock and
+one single instruction every two clocks. Dependent intervals are 14
+and 11 clocks respectively. This is an example of lower latency
+coexisting with lower instruction throughput. The targets come from
+the \emph{Olympus CPU Core Software Optimization Guide},
+\S3.9. Here they refer to RISC-V operations. Half precision and other
+operation classes require separate evidence.
+
+\summitquestion{A unit-stride store of four elements faults at element
+two, counting from zero. Can the handler repair access and restart
+at element zero?}
+{Elements zero and one have already completed. Another writer, including
+the handler, may have changed them. The test deliberately changes the
+prefix and resumes with \texttt{vstart} equal to two. The load and store
+access faults have causes 5 and 7. The 115-instruction test preserves
+the prefix and matches the reference in both memory configurations.}
+
+This is a limited unmasked subset at LMUL one and element widths 32
+and 64. Transfers check permissions element by element. An early
+restart path missed a decoder credit. The corrected path charges it
+before dispatch. The tests include zero and short lengths, a disabled
+vector state and unsupported encodings. They do not establish complete
+V support or a vector operating-system interface.
+
+\subsection{Which of the three sources must be ready?}
+\label{sec:summit-estuary}
+\index{SummitNyte!Estuary}\index{fused multiply-add!late addend}
+In a fused operation \(D\gets A\times B+C\), the multiplier can
+start with \(A\) and \(B\). Estuary10 keeps the full product and
+reads a qualifying addend later, before the single final rounding.
+The issuing slot and hart identify the consumer. The scheduler tracks
+the producer's physical name and expected result date. The later read
+checks ownership, readiness and liveness again. A squash cancels
+the pending use. This is one scheduled instruction with internal
+stages. No independently scheduled multiply can round the product
+or expose an intermediate architectural result.
+
+\begin{center}\small
+\begin{tabular}{lrr}\hline
+Dependent source, direct RAM & Ordinary gap & Late gap\\ \hline
+Previous FMA supplies a factor & 4 & 4\\
+Previous FMA supplies the addend & 4 & 2\\
+Multiply supplies the addend & 4 & 3\\ \hline
+\end{tabular}
+\end{center}
+Each format has 63 measured intervals for each of the first two
+rows and 24 for the last. The multiply-to-addend case still takes
+three retirement clocks here. The cached single-precision accumulation
+chain includes 62 gaps of two and one gap of 36. Dropping the long
+interval would understate elapsed cycles.
+
+\summitquestion{We time 96 vector FMAs, six per group. Why does
+late delivery shorten one burst from 61 to 31 clocks and leave
+another at 16?}
+{With six accumulators the next group needs the preceding group's
+results. Sixteen groups have fifteen gaps. Inclusive spans are
+\(1+15\times4=61\) and \(1+15\times2=31\). With 24 accumulators
+each is reused only after four groups. Even the ordinary mode can
+retire a group every clock. Both spans are \(1+15=16\).}
+
+The following whole-guest clocks include setup, memory and the other
+probes. Off and Late use the same Estuary hardware and image in each
+row. The expanded vector guest includes both accumulator counts.
+It differs from the earlier Inlet rate guest.
+\input{chapter20/estuary/panels}
+The cached vector guest saves only 82 clocks out of 7,854. Latency
+hiding already removed the dependence in one burst. Other work
+continues to consume cycles. A time comparison also needs the clock
+period of each implementation.
