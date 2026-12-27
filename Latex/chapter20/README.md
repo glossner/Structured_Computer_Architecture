@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Rapids10](rapids/README.md) in v1.47.0 separates product recurrence from
+independent start bandwidth and checks variable divider intervals.
+
 [Basin10](basin/README.md) in v1.46.0 measures the effect of admission
 credits across two physical window sizes.
 
