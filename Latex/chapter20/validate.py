@@ -368,3 +368,5 @@ if __name__=='__main__':
     verify_basin()
     from rapids.report import verify as verify_rapids
     verify_rapids()
+    from bypass.report import verify as verify_bypass
+    verify_bypass()

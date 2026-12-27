@@ -1,0 +1,55 @@
+% Horizon10, v1.48.0
+\section{Can the predictor get ahead of fetch?}
+\label{sec:summit-horizon}
+\index{SummitNyte!Horizon}\index{branch prediction!ahead lookup}
+Consider a loop whose packet begins at the same address on every
+visit. On one trip it follows the back edge. On the last trip it
+falls through. Matching the starting address tells us which record
+to read, but only part of what we need to know about the next fetch.
+
+Horizon10 starts with Rapids10x4. The live predictor handles
+direction, target, returns and the boundaries of compressed
+instructions. Try to predict the addresses needed by that machinery
+one step earlier. Each hart has a private cursor, 512 tagged entries
+and a four-entry queue. An entry names a packet's start, second
+fetch address and predicted end. On a miss, try the following
+64-byte sector. Producing a descriptor cannot read data, check
+execute permission on behalf of the consumer, or modify a return
+stack.
+
+\begin{center}\small
+\begin{tabular}{@{}lp{.31\linewidth}p{.42\linewidth}@{}}\hline
+Step & Ahead lookup & Live fetch and prediction\\ \hline
+1 & Predict \(A\to B\). & Wait for a descriptor.\\
+2 & Look up \(B\). & Start at \(A\). Live prediction ends at \(C\).\\
+3 & Restart from \(C\). & Suppress the obsolete route through \(B\).\\
+\hline\end{tabular}
+\end{center}
+This is an illustrative route repair. The program's branch can
+still resolve differently at execution. On a correction, discard
+unused entries. On a squash, discard that hart's stale predictions.
+The CoreMark run below produced \(57{,}903\) descriptors with the
+mandatory queue, consumed \(53{,}465\), discarded \(4{,}438\) and
+ended empty.
+
+\paragraph{Relax just the empty-queue rule.}
+Allow the live predictor to serve a packet when its queue is empty.
+Train on that packet and suppress a duplicate enqueue. Otherwise
+use the normal queued path. Compare cold executions with the
+1/3/1 settings of \S\ref{sec:summit-rapids}. The same short
+CoreMark and FIR guests retire 405,020 and 36,696 instructions.
+No supply counts active clocks without an instruction group for
+the window. The last three columns count route events.
+\input{chapter20/bypass/panels}
+
+\summitquestion{The mandatory queue recorded a tag hit on
+52,378 of 53,465 accepted CoreMark descriptors. Did it predict
+the end of the packet correctly about 98\% of the time?}
+{The tag hit rate is \(97.97\%\). The live prediction disagreed
+with the recorded end on \(24{,}684/53{,}465=46.17\%\) of accepted
+descriptors. These tests of the same descriptor can both be true.
+The mandatory queue added \(96{,}014-85{,}381=10{,}633\) clocks.
+Fallback recovered those clocks and served 68,041 packets directly.
+On both guests all counters outside this experiment matched the
+live policy again. There is no measured cycle advantage for the
+queue here. A physical clock advantage would require separate evidence.}
