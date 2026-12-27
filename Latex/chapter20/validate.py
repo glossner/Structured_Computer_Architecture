@@ -352,3 +352,5 @@ if __name__=='__main__':
         litmus(args.herd, reach=width)
     from reach.report import verify as verify_reach
     verify_reach()
+    from sv48.report import verify as verify_sv48
+    verify_sv48()

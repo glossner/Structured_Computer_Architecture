@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Terrace48](sv48/README.md) in v1.40.0 compares four-level translation and
+the retained Sv39 control. These guests run on the precise hart.
+
 [Reach8 and Reach10](reach/README.md) in v1.39.0 separate instruction
 supply from downstream width and count repeated decode attempts.
 [Grove8](grove/README.md) in v1.38.0 compares local prediction, tagged

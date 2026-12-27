@@ -1,0 +1,101 @@
+% Terrace48, v1.40.0
+\section{Which bits must a translation remember?}
+\label{sec:summit-sv48}
+\index{Sv48}\index{page table!four levels}
+Consider two addresses in one process,
+\texttt{0x100000000000} and \texttt{0x200000000000}.
+They name different pages. Yet the low 27 bits of their virtual
+page numbers are identical. A translation cache that retained
+only the Sv39 tag could return the first page for both requests.
+
+This is a branch of the Terrace experiment. Extend its precise
+hart and its translation test first. A speculative core must
+solve a further problem. A translation can become obsolete
+between a speculative access and retirement. We want to test
+the address calculation separately before combining the mechanisms.
+
+\subsection{One more index, two different failure modes}
+The RISC-V supervisor specification defines Sv48 as a four-level
+page-based translation scheme.\footnote{RISC-V International,
+\emph{Supervisor-Level ISA}, version 1.13, Sections 11.1.1.11,
+11.1.2 and 11.1.5, \url{https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html}.}
+Each page-table page holds $4096/8=512$ entries. Each index
+therefore consumes nine bits. The bottom twelve bits select a
+byte within a base page.
+
+\begin{center}\small
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+$63{:}48$ & $47{:}39$ & $38{:}30$ & $29{:}21$ & $20{:}12$ & $11{:}0$\\
+Sign copies & Root & Next & Next & Last & Offset\\
+\midrule
+0 & 32 & 0 & 0 & 0 & 0\\
+0 & 64 & 0 & 0 & 0 & 0\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+First check that all sixteen high bits repeat bit 47. This
+check applies even on a translation-cache hit. Next compare
+all 36 virtual page bits for a cached base page. A miss starts
+at level 3 instead of level 2. A root leaf terminates the walk
+immediately, but the corresponding physical base must be aligned.
+The physical page field still has 44 bits. Choosing Sv48 does
+not establish the width of the implemented physical memory bus.
+
+\summitquestion{How much memory does one root leaf map? How can
+a two-bit level register still suffice?}
+{The three unused indices and the offset supply $3(9)+12=39$
+address bits, so one leaf covers $2^{39}$ bytes or 512\,GiB.
+The low 27 physical page bits in the entry must be zero.
+The walker counts down through 3, 2, 1 and 0, exactly four
+states.}
+
+\subsection{Take the fault at the right instruction}
+The first guest reads both pages, replaces one mapping and
+executes \texttt{SFENCE.VMA}. It checks the new data, a
+noncanonical load, a user load from a supervisor page and
+the return to Sv39. The second guest jumps to
+\texttt{0x800000000000}. Bit 47 is one but the upper bits
+are zero. The link write survives. The instruction page fault
+identifies the bad target. After recovery a store through an
+invalid root entry reports the store PC and its virtual data
+address. The handler verifies that the invalid entry remains
+unchanged.
+
+\begin{center}\small
+\begin{tabular}{@{}rllr@{}}
+\toprule
+Clock & Faulting PC & Address in \texttt{stval} & Cause\\
+\midrule
+574 & \texttt{0x800000000000} & \texttt{0x800000000000} & 12\\
+711 & \texttt{0x80000120} & \texttt{0x8000000000} & 15\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\summitquestion{The jump placed a return address in a register.
+Should the handler undo it when the fetch faults?}
+{No. The jump completed and its successor could not be fetched.
+The saved PC names that successor. Compare the second row,
+where the store itself failed and cannot update memory.
+Both examples use the precise boundary in Section~\ref{sec:rob}.}
+
+The two wait columns below count whole-job clocks under different
+memory wait bounds. The last guest runs on the original Sv39-only
+hart. Spike accepts mode 9, so that row instead checks that a
+write requesting an unsupported mode leaves all of \texttt{satp}
+unchanged.
+\input{chapter20/sv48/panels}
+
+\subsection{Does a four-level walk need four walkers?}
+One walker can carry out all four dependent steps for a single
+address. Separate walkers overlap requests for different
+translations. The translation test reached four simultaneous
+walks. The precise guest hart itself presents one request at a
+time. Repeating the old Sv39 probes on both implementations
+gave 200 walks and 598 page-table transfers on direct RAM, and
+202 walks and 604 transfers through Terrace. A separate Sv48
+probe gave 17 and 56 on RAM, 15 and 48 through the hierarchy.
+The two probes exercise different addresses. Those totals cannot
+measure a speedup from the extra level or predict Linux IPC.
