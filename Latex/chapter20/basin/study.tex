@@ -1,0 +1,59 @@
+% Basin10, v1.46.0
+\section{How many entries should a window have?}
+\label{sec:summit-basin}
+\index{SummitNyte!Basin}\index{instruction window!capacity}
+A full store queue prevents admission only when an incoming group
+needs another store entry. If a different limit already prevents the
+group from advancing, would doubling that queue save any clocks?
+We can test this by varying its admission limit.
+
+Basin10 extends Estuary10. Each of two harts gets a 160-slot physical
+ring. An eight-bit index can represent 256 values but must wrap from
+159 to zero here. Each hart maps 32 integer, 32 floating-point and
+32 vector names. Another 160 physical names circulate with the slots.
+Every live instruction has a slot and an assigned tag, even when it
+does not write a register. The window experiment therefore changes
+the available rename surplus along with live capacity. The numbers
+are teaching choices. The commercial block diagram gives no such
+entry counts.
+
+\subsection{Vary one admission rule at a time}
+A live instruction retains its entry until retirement or squash.
+Wait counts an unfinished instruction once, including time after
+issue when it might still need replay. Branch counts live control
+transfers even after resolution. L limits live loads and S limits
+allocated store entries. For an incoming group we subtract outstanding
+uses and charge older members before admitting younger ones.
+A reduction in a credit limit leaves the implemented storage in place.
+
+The table gives whole-program clocks from one hart with cold caches.
+The short CoreMark check retires 405,020 instructions. The FIR program
+retires 36,696 and checks 1,024 outputs. Each program keeps its own
+ELF and Spike trace. Here Grove is in mode two, late accumulation is
+enabled and Relay, Fold, Weave, Tide and Brook are off. Keep these
+controls separate from the timed hundred-iteration study.
+\input{chapter20/basin/panels}
+The first line uses Estuary's actual 128-slot hardware. Matched limits
+on Basin reproduce both clock counts. Moving from Matched to More live
+raises three credits together. The complete factorial test repeats
+both large windows with both load and store limits. At a fixed window
+and store limit the change from 64 to 96 loads saves zero clocks in
+all eight comparisons. This does not establish that every workload
+can use a smaller load queue.
+
+\summitquestion{With 160 live slots and 64 load credits, FIR's 32
+store entries were full on 11,680 clock edges. How many clocks
+did doubling that limit save? Did CoreMark respond the same way?}
+{FIR took 16,447 clocks either way. A full queue need not be
+blocking a useful admission. The same change saved
+\(91{,}454-91{,}375=79\) CoreMark clocks. Counting full edges
+as independent lost cycles would give a very different answer.}
+
+With all credits available, CoreMark peaks at 160 live, 157
+unfinished, 80 control, 95 load and 41 store entries. The maxima
+can occur at different times. Reducing only branch credits from
+160 to 64 saves 83 clocks. Reducing them to 32 instead costs 122.
+An admission change can alter the timing of speculative work.
+These results alone do not identify the cause of the small reversal.
+For an area comparison we would need to change the physical arrays
+and measure the new implementation.
