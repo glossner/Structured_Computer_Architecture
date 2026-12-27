@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Weave10](weave/README.md) in v1.41.0 schedules two dependent shifts together
+while preserving both retirement positions and the intermediate value.
+
 [Terrace48](sv48/README.md) in v1.40.0 compares four-level translation and
 the retained Sv39 control. These guests run on the precise hart.
 
