@@ -364,3 +364,5 @@ if __name__=='__main__':
     verify_atlas()
     from estuary.report import verify as verify_estuary
     verify_estuary()
+    from basin.report import verify as verify_basin
+    verify_basin()
