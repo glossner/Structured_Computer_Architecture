@@ -1,0 +1,53 @@
+% Cove10, v1.50.0
+\section{Which positions can execute an instruction?}
+\label{sec:summit-cove}
+\index{SummitNyte!Cove}\index{throughput!shared arithmetic}
+Delta10 has six arithmetic positions. Suppose we add a class of
+instructions that consumes a complete 128-bit group. Must all six
+positions implement that class?
+
+The Vera whitepaper identifies two vector paths for cryptographic
+operations. The Olympus optimization guide gives rates for groups of
+instructions. Counting positions from a group throughput alone is
+ambiguous, especially across instruction sets. Cove10 lets us vary
+this one design decision. In the first configuration two of the six
+positions accept selected RISC-V vector AES round instructions. In
+the second, all six accept them. Each position they occupy becomes
+unavailable for simultaneous floating-point work. Neither configuration
+adds a seventh unit.
+
+\paragraph{Measure three intervals.}
+The first program retires 570 instructions and produces 372 vector
+register results. It includes a sequence of 192 independent operations
+and another in which each of 64 operations needs the preceding result.
+Start a counter on the first retirement in a sequence and include
+the clock of its last retirement. Measure the whole program separately.
+The mixed column counts clocks with simultaneous scalar arithmetic
+and round grants anywhere in the program.
+
+\begin{center}\small
+\input{chapter20/cove/panels}
+\end{center}
+Direct memory exposes six grants on each of 32 clocks in the wide
+case. The 63 dependent gaps still take two clocks apiece. With the
+cache and five added wait clocks the six-position design reaches
+six grants on 24 clocks. The two settings have identical instruction
+and vector-result streams.
+
+\summitquestion{Does tripling the number of capable positions cut
+the program time by a factor of three?}
+{At a common clock period the independent direct interval improves
+by \(96/32=3\), but the whole program improves by only
+\(716/651\simeq1.10\). The dependent interval still needs
+\(1+63(2)=127\) clocks. In the cached run five clocks disappear
+from the independent interval and the whole program still takes
+3,354. An interval can move relative to work elsewhere in the
+program. No clock frequency has been measured here.}
+
+\paragraph{Preserve architectural state.}
+The group uses four 32-bit elements in one register. A second guest
+checks disabled vector state and forbidden overlap. It retires 52
+instructions, produces four vector results and takes three expected
+illegal-instruction traps in each setting. Spike checks both guests.
+This exercise covers selected standard round operations. Full vector
+extension certification and key scheduling are outside its scope.
