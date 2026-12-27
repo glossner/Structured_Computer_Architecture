@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+See [Fold8](fold/README.md) for v1.37.0. It uses independent
+switches for ready register copies and known constants, and measures
+their interaction with the preceding store-name experiment.
 See [Relay8](relay/README.md) for v1.36.0, the separate last-value and
 predicted-store tests, the operation-rate audit and their combined control.
 [The two lineages](../lineage/README.md) record the predecessors and forks.

@@ -71,5 +71,12 @@ Relay8 value & Relay8 off & Predict a previously stable integer load value. Reta
 Relay8 name & Relay8 off & Predict the producing store and read its source register. Verify the binding even when data agree.\\
 Relay8 both & Relay8 value + Relay8 name & Prefer an eligible name over a stable value. Count extra grants and repairs as well as correct guesses.\\
 \addlinespace[3pt]
+\multicolumn{3}{@{}l@{}}{\strut\textbf{Completing integer work at rename}\enspace(\S\ref{sec:summit-fold})}\\*
+Fold8 off & Relay8 off & Install the rename tests and keep them inactive to check that the original schedule survives.\\
+Fold8 copies & Fold8 off & Copy ready operands to new names to spare ALU grants. Block stale ready bits from the same group.\\
+Fold8 literals & Fold8 off & Write constants and known zeros early so their consumers can proceed without an ALU grant.\\
+Fold8 both & Fold8 copies + Fold8 literals & Combine the shortcuts. Retain individual retirement and undo both on recovery.\\
+Fold8 with names & Fold8 both + Relay8 name & Retest early store-name forwarding with the new source availability.\\
+\addlinespace[3pt]
 \end{longtable}
 \endgroup
