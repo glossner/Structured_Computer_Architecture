@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[The isolated timing lab](blocks/README.md) in v1.56.0 follows the
+register and port paths in twelve modules of the same Cairn10 build.
+
 [The two GU100 intervals](intervals/README.md) in v1.55.0 measure the
 training rule on both full CoreMark guests.
 
