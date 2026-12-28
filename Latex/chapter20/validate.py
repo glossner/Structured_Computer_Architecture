@@ -378,3 +378,5 @@ if __name__=='__main__':
     verify_harbor()
     from suite.report import verify as verify_suite
     verify_suite()
+    from fjord.report import verify as verify_fjord
+    verify_fjord()

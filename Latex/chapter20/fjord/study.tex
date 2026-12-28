@@ -1,0 +1,104 @@
+% Fjord10, v1.53.0
+\section{Feeding the floating-point units}
+\label{sec:summit-fjord}
+\index{SummitNyte!Fjord}\index{NaN boxing}\index{store forwarding}
+A core can have six floating-point execution positions and still
+serialize its numerical code. Trace a double-precision load in
+Harbor10. The arithmetic can enter the shared instruction window,
+but a scalar floating-point memory instruction leaves that path
+to execute in order. Adding another adder would leave this
+restriction in place.
+
+Fjord10 changes admission, operand naming and result formatting.
+It shares Harbor10's four read and two write opportunities among
+integer and scalar floating-point accesses. The two harts still
+share ten issue positions. Consider a load and a store that overlap.
+\begin{center}\small
+\begin{tabular}{@{}lp{.58\linewidth}@{}}\hline
+Instruction & What the scheduler needs to know\\ \hline
+\texttt{fsw f2,0(x3)} &
+The base comes from the integer map. The low four data bytes
+come from the physical name of \texttt{f2}. Address and data can
+become ready at different times.\\
+\texttt{flw f0,0(x3)} &
+Allocate a new name for \texttt{f0}. Forward the youngest older
+bytes when safe. Set the high 32 bits to ones. The floating-point
+register numbered zero is writable.\\
+\texttt{fadd.s f4,f0,f6} &
+A dependent operation needs the boxed value. Reading
+\texttt{x0} or sign-extending the word would give the wrong operand.\\
+\hline\end{tabular}
+\end{center}
+Apply the same formatting rule after a speculative memory read, a
+forward from a store, and a check at retirement. Preserve a NaN
+payload during a transfer. A transfer does not round the number.
+When floating-point state is disabled, the instruction cannot take
+the fast path. Replay an uncertain access through the ordered
+path and report a fault at its architectural boundary.
+
+\paragraph{What does a replay count mean?}
+A directed case puts a late older store ahead of a load. For the
+word case the ordered policy recorded 64 window loads and 64
+forwards. With byte overlap it recorded 64 and 32. Neither case
+replayed. The speculative policy recorded 31 window loads and 33
+floating-point replay events in each case. All 793 retirements
+per guest matched the reference in both policies. A replay can
+shift a load to the serial path. A forward can serve an instruction
+later discarded.
+
+A different guest checks traps with floating-point state disabled,
+misaligned accesses and a device store. Its 115 retirements include
+the handler. Another guest changes a translation and tests a store
+to a read-only page. The fault reports cause 15 and address
+\texttt{0x40000008}. Both direct and cached runs matched the
+1,346-instruction reference. A retry total alone cannot establish
+the cause or the faulting PC.
+
+\paragraph{Four reads and two writes on the same clock.}
+Each hart executes 96 groups of four double loads and two double
+stores in a different page. We compare 625 payload instructions
+per hart with the reference. The two columns named after designs
+count whole clocks including startup and synchronization. A polling
+loop can retire different numbers of instructions. The last three
+columns count clocks in Fjord10. An offer presents all six requests.
+An acceptance completes all six transfers at the memory interface.
+The streak is the longest run of consecutive acceptances.
+Harbor10 had no such clock in this probe.
+\input{chapter20/fjord/bursts}
+
+\summitquestion{Which single-hart cache experiment used the six
+ports together more often? The delayed case recorded 400 offers
+and the ordinary cache recorded only 93.}
+{The ordinary cache accepted all six on 71 clocks, including a
+run of 64. The delayed path did so on zero clocks. An unserved
+request can be presented repeatedly. The same program took
+\(1{,}588/597=2.66\) times as many clocks with the extra delay.}
+
+\paragraph{Choose the application before measuring the change.}
+The 22 reference streams of the preceding study contain 175,007
+scalar floating-point loads and stores. Only five images execute
+any. Test all five and take FIR and the short CoreMark as negative
+controls. In this table each row uses one complete image and its
+own reference. The Harbor and Fjord columns count RTL clocks.
+The IPC columns divide the retirement count by the corresponding
+clock count. No clock frequency is assumed.
+\input{chapter20/fjord/images}
+
+\paragraph{A region inside an application.}
+Take five isolated kernels from four open workload profiles.
+Use the same input and expected output bytes in both RV64GC runs.
+Measure from the call to the last retirement before the return
+marker, inclusive. The complete guest also prepares and checks
+the result. These are short bare-metal experiments. They do not
+run the Phoronix Test Suite.
+\input{chapter20/fjord/regions}
+
+The SciMark2 successive over-relaxation (SOR) loop makes two
+sweeps over a \(32\times32\) grid. Of 27,941 retirements, 5,523
+are floating-point loads and 1,800 are floating-point stores.
+Group the intervals between retirements by the instruction that
+starts each interval. Include one clock for the final retirement.
+In Harbor10 the two transfer classes account for 42,131 and 7,200
+of 106,510 clocks. This partition identifies a place to investigate.
+Waiting for a different operand can occupy the same interval.
+\input{chapter20/fjord/interpretation}
