@@ -390,3 +390,5 @@ if __name__=='__main__':
     from guests.steps import verify as verify_steps
     verify_guests()
     verify_steps()
+    from pooled.report import verify as verify_pooled
+    verify_pooled()
