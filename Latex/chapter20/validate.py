@@ -382,3 +382,5 @@ if __name__=='__main__':
     verify_fjord()
     from cairn.report import verify as verify_cairn
     verify_cairn()
+    from intervals.report import verify as verify_intervals
+    verify_intervals()

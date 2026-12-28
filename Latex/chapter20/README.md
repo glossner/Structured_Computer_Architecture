@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[The two GU100 intervals](intervals/README.md) in v1.55.0 measure the
+training rule on both full CoreMark guests.
+
 [Cairn10](cairn/README.md) in v1.54.0 compares two ways to choose
 which retiring branch trains each history predictor.
 
