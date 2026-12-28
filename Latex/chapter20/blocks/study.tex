@@ -1,0 +1,108 @@
+% Isolate physical paths without assigning a clock to the processor.
+\subsection{Which part of a wide queue sets its speed?}
+\label{sec:summit-blocks}
+\index{issue width!physical cost}
+\index{static timing analysis!queue allocation}
+Suppose a design can take sixteen new instructions and decode ten
+on one edge. Would ten complicated instruction decoders be the first
+place to look for a long path? We can answer this for the generated
+Cairn10 front end by locating the launching and capturing registers.
+
+The timing laboratory at revision \texttt{54c1459}%
+\footnote{See \url{https://github.com/Ypologist/KryptoNyte/pull/147}.}
+takes twelve modules from one elaboration. Map each separately with
+Yosys and run clocked static timing analysis with OpenSTA.
+Use ASAP7 RVT at the typical corner, \(0.70\) V and \(25\,^{\circ}\)C.
+Constrain an ideal 1,000 ps clock, 50 ps input transitions,
+zero external delays and 2 fF per output. All the modules miss
+this trial period. Keep the original constraint so that changing
+the target does not change the mapping between rows.
+
+\begin{center}\small
+\input{chapter20/blocks/paths}
+\end{center}
+
+Area is the sum of cell areas in \(\mu\mathrm{m}^2\).
+Depth counts combinational cells on the longest register path.
+R2R gives its required period in ps, including launch and setup.
+The last column admits paths involving input or output ports too.
+H, S and D denote half, single and double precision. The shared
+long and short units contain arithmetic blocks measured above them.
+Adding these rows would count some hardware twice.
+
+\paragraph{Trace a queue write.}
+The route lookup starts its limiting path at a bit of the number
+of pending routes. This count selects either the current fetch PC or
+a saved cursor. A table supplies the next cursor on a full PC match.
+Seven buffers along this path account for 462.8415 ps of the
+1,109.1741 ps logic delay. Buffering also contributes to the much
+longer path in the shared decode unit. But follow the endpoints
+of that path. A bit of hart 1's occupancy mask launches it.
+Bit 9 of record 44 captures it. This path chooses a place to
+\emph{write} a record. The general decoders read from the other
+side of the queue.
+
+\begin{center}\small
+\begin{tabular}{@{}lclcl@{}}\hline
+Launch & & Choose and write a slot & & Capture\\
+47.9574 ps & \(\longrightarrow\) & 6,871.8578 ps &
+\(\longrightarrow\) & 20.9762 ps\\\hline
+\end{tabular}
+\end{center}
+
+Form a 48-bit free mask by excluding both harts' occupied
+positions. Hart 0 searches from one end and hart 1 from the other.
+A shared credit calculation prevents the two lists from overlapping.
+Each step selects one free position and removes it from the mask
+for the next step. A short loop in Chisel constructs sixteen
+dependent selections for each search. The whole chain has to settle
+before a record can be written on this edge. This is an example of
+a throughput feature that adds combinational depth.
+
+\summitquestion{If the queue holds 44 records from hart 0 and four from hart 1, and they consume
+six and four records, respectively, can the producer use those ten
+places immediately?}
+{No. The producer sees the old occupancy. The ten places count
+toward admission on the next edge. Using them immediately would
+make admission depend on the consumer's decision. In contrast,
+an arriving record can bypass the array to a decoder when the
+older records ahead of it leave. These are two different directions
+of data flow.}
+
+To test a faster allocator, keep two reference lists in program
+order. Append arrivals, check what each hart can see, then remove
+the consumed prefix. A precise request supplies a single checked
+instruction on a flushing hart. Clear its list and continue checking
+the peer. On the original circuit this test checked 40,828 decoder
+presentations in 4,088 driven edges, including 2,165 arrivals
+consumed immediately and 31 precise substitutions. An unconsumed
+instruction may appear again. Counting these presentations as
+retirements would exaggerate throughput.
+
+\paragraph{A second boundary can become limiting.}
+For short operations the longest register path starts with a delayed
+width selector. The longer input path starts at bit 65 of the late
+addend and reaches the high double-precision element. The difference
+is \(4{,}024.2087-3{,}710.9167=313.2920\) ps. These paths involve
+different operands and destinations. Their difference cannot tell
+us the delay of an upstream bypass.
+
+\summitquestion{Does the double-precision divider have the shorter
+register path because it traverses only 97 logic cells, compared
+with 129 for double arithmetic?}
+{No. The divider's logic takes 3,816.7046 ps, compared with
+3,183.7065 ps for arithmetic. Each trial digit depends on an earlier
+remainder. Gate functions, transition times and loads matter.
+A pipeline cut might reduce the work done per edge while adding
+an edge to a dependent chain. It need not create an independently
+schedulable operation.}
+
+\paragraph{What is still missing?}
+A complete flattened synthesis attempt reached the configured memory
+limit during resource sharing. A second attempt reached it while
+checking memory write priorities. Neither produced a processor
+clock. The isolated maps use flip-flops and logic for local arrays.
+They exclude external cache storage, physical routing and clock
+distribution. Surrounding logic and synthesis across a boundary
+can change the paths. Multiplying the CoreMark clock count by
+6,940.79 ps would therefore give an unsupported running time.

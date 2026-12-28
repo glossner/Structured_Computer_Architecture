@@ -384,3 +384,5 @@ if __name__=='__main__':
     verify_cairn()
     from intervals.report import verify as verify_intervals
     verify_intervals()
+    from blocks.report import verify as verify_blocks
+    verify_blocks()
