@@ -71,3 +71,11 @@ A mapping alone does not qualify a design for the paired timing table.
 Adding a row requires the complete workload set for its cohort, successful
 hardware checks, the matched timing receipt and the original observation
 for every compared field.
+
+## Earlier simulation ports
+
+The [small-core lab](legacy/README.md) separates the original and
+regenerated inputs for ZeroNyte, cached ZeroNyte, TetraNyte and
+OctoNyte. It includes the comparison at the mapped logic boundary.
+These adapters expose clock and signature checks. Their Spike counts
+are reference observations. They do not enter the retirement suites.
