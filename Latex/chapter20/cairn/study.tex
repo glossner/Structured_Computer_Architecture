@@ -1,0 +1,101 @@
+% Cairn10
+\section{Which branch gets to teach the predictor?}
+\label{sec:summit-cairn}
+\index{SummitNyte!Cairn}\index{branch prediction!training priority}
+A ten-wide machine can retire several branches on one clock.
+Recall the history tables in Section~\ref{sec:summit-grove}.
+Fjord10 advances each hart's committed history through every
+retiring conditional, but only one of them can train that hart's
+tagged predictor. The oldest wins even when it was right and a
+younger branch was wrong. Which prediction should the hardware
+spend its one update on?
+
+\subsection{Select an example and its history together}
+Cairn10 keeps both choices in one implementation. \emph{First}
+selects the oldest retiring conditional. \emph{Miss} selects the
+oldest retiring conditional with a wrong direction if one exists.
+Otherwise it uses First. Neither rule trains a branch that merely
+resolved and was later squashed. The local direction control keeps
+its original rule. The TAGE and TAGE-SC choices use the same tables,
+history lengths and correction thresholds as before.
+
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}\hline
+Age order & Predicted & Actual & History before branch\\ \hline
+\(A\), oldest & Taken & Taken & \(H\)\\
+\(B\) & Taken & Fall through & \(H\,1\)\\
+\hline\end{tabular}
+\end{center}
+Here \(H\,1\) means shift a one into the fixed-length history.
+The example assumes the two branches retire together.
+First chooses \(A\) and its prefix \(H\). Miss chooses \(B\) and
+its prefix \(H\,1\). Both machines finish with \(H\,1\,0\).
+Training \(B\) with \(H\) would look up a different context.
+The assertion in \texttt{PackedWindow} checks the selected snapshot
+by stepping through the actual older outcomes in retirement order.
+The trainer reads the current table state at that address. The grant
+counts an opportunity to learn, even if no new entry is allocated.
+
+\paragraph{Check the example against a trace.}
+A two-hart test uses an earlier divide to hold several branches
+back. On hart zero with delayed cache service and plain TAGE, the
+First run has 75 clocks with one retiring conditional, 171 with
+two and 25 with three. The runner compares each hart with Spike
+until the barrier. A store on a discarded path must leave a guard
+word intact and the following illegal encoding must cause no trap.
+
+\summitquestion{How can 492 conditional branches produce only
+271 opportunities to train?}
+{Count instructions with \(75+2(171)+3(25)=492\). Count occupied
+clocks with \(75+171+25=271\). Only one position can win each
+clock. Of the 15 clocks with an error, the first conditional
+was wrong on just two. The other 13 would be candidates for a
+different grant in this trace.}
+
+\subsection{Run each policy with live predictions}
+Use the same guest and cache settings in each pair. The query
+covers 1,975,797 retirements between the same
+markers as before. The short CoreMark and FIR cases use the entire
+guest, with 405,020 and 36,696 retirements respectively. Each
+program matches its Spike stream. Clocks use these stated intervals.
+All three event counts at the right cover the entire guest, including
+setup and checking. \emph{Errors} counts wrong conditional directions.
+\emph{Error edges} counts clocks containing at least one such error.
+\emph{Moved} counts grants to a later conditional in the same group.
+
+\begin{center}\small
+\input{chapter20/cairn/panels}
+\end{center}
+
+\summitquestion{Did the rule move the training write 74,430
+times in the second plain TAGE run of the graph query?}
+{No. In the original guest \(76{,}465-2{,}035=74{,}430\) clocks
+had a wrong direction while the oldest conditional was correct.
+Those are potential changes if one freezes that execution.
+With the new policy, groups and predictions change. Only
+\(2{,}932-2{,}124=808\) grants move in the new guest.}
+
+Plain TAGE takes 289,958 fewer clocks in the query, a reduction
+of \(45.1\%\). Yet its new result is just 127 clocks shorter than
+the old local predictor result of 353,466. The original problem
+was sensitive to which outcomes reached the training port.
+This test does not establish an advantage on an arbitrary graph.
+
+\paragraph{The corrector can also change roles.}
+With First, the statistical corrector fixed 266 mistakes and
+introduced 18,070 in the complete graph guest. With Miss, it fixed
+357 and introduced 92. In that run, the underlying TAGE decisions
+were wrong \(3{,}171\) times. The final count is
+\(3{,}171-357+92=2{,}906\). Compare these decisions within their
+own run. A separate execution using plain TAGE gets different
+training data.
+
+\summitquestion{The TAGE-SC run of the short CoreMark program
+falls from 89,190 to 78,875 clocks. Can we use this difference
+as the saving on the timed 100-iteration workload?}
+{No. It saves 10,315 clocks on the complete one-iteration guest.
+Multiplying that difference by 100 would repeat initialization
+and assume a predictor that never learns across iterations.
+The FIR control also illustrates a limit. It has one fewer
+direction error with the new rule, but its clock count is unchanged.
+Estimating execution time also requires a period for the new logic.}

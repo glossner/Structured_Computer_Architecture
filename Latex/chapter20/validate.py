@@ -380,3 +380,5 @@ if __name__=='__main__':
     verify_suite()
     from fjord.report import verify as verify_fjord
     verify_fjord()
+    from cairn.report import verify as verify_cairn
+    verify_cairn()
