@@ -10,6 +10,7 @@ import re
 import statistics
 
 import replay_legacy
+import replay_fp
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "replay"
@@ -197,7 +198,8 @@ def render():
                    f"{r['replay_ps']:,.2f} & {D(r['all_ps']):,.2f} & "
                    f"{r['prior_ms']:,.2f} & {r['replay_ms']:,.2f} " + r"\\")
     out.append("}")
-    return {**replay_legacy.render(BASE, rows, csv_text),
+    return {**replay_fp.render(BASE, rows, csv_text),
+            **replay_legacy.render(BASE, rows, csv_text),
             "paired.csv": csv_text(list(summary.values())), "times.csv": csv_text(programs),
             "width_rows.tex": "\n".join(out) + "\n"}
 

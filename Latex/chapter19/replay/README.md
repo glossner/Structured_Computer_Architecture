@@ -79,3 +79,37 @@ regenerated inputs for ZeroNyte, cached ZeroNyte, TetraNyte and
 OctoNyte. It includes the comparison at the mapped logic boundary.
 These adapters expose clock and signature checks. Their Spike counts
 are reference observations. They do not enter the retirement suites.
+
+## Recheck the floating-point machine
+
+[fp.json](fp.json) links the simulator, execution records and mapped
+circuit at [2850f23](https://github.com/Ypologist/KryptoNyte/tree/2850f2387c207ae0b472536f61483b6eb2c71631)
+to [the original results](../deepfp/README.md). Use the later
+[exporter](https://github.com/Ypologist/KryptoNyte/blob/ea1e7d13c75ae8ad53a772d4e12bcd21f79cd2b1/tests/sim/replay_build.py)
+for this revision so the source filters and HardFloat selection apply
+to the entire design. Start at the exported CPU root, set `HARD_FLOAT`
+to the pinned dependency and run
+`bash tests/sim/deepfp/check.sh "$OUT/gate"` in a fresh scratch area.
+Keep `tests/sim/build/deepfp_sim` as `SIM`. Map the `DeepNyteFp` top from
+`rtl/DeepNyte/rv32i/generated/fp` with the common core flow.
+
+For each of the twelve original H runs, place `code.bin` and `code.elf`
+in a fresh working directory. Set `CHECK` to the absolute path of
+`tests/sim/deepfp/check_trace.py`. Set `PROGRAM` to the workload name.
+
+~~~bash
+set -eo pipefail
+options=()
+if [[ "$PROGRAM" == sor ]]; then options+=(--trace roi.trace); fi
+"$SIM" --bin code.bin --tohost 0x80040000 --log rtl.log \
+    --max-cycles 160000000 "${options[@]}" > rtl.raw
+python3 -B "$CHECK" "$PWD"
+sha256sum code.bin code.elf verified.json rtl.raw
+~~~
+
+Each run reproduced its archived `hardware.csv` full trace and its
+Spike-checked summary. The two SOR records also reproduce the interval
+between the two markers, inclusive. [fp_times.csv](fp_times.csv)
+uses this interval only for SOR. The five-program totals exclude it.
+The rerun measures DeepNyteFp against itself. The paired software
+comparison in `deepfp/times.csv` retains its original periods.
