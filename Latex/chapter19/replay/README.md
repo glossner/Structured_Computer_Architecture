@@ -113,3 +113,35 @@ between the two markers, inclusive. [fp_times.csv](fp_times.csv)
 uses this interval only for SOR. The five-program totals exclude it.
 The rerun measures DeepNyteFp against itself. The paired software
 comparison in `deepfp/times.csv` retains its original periods.
+
+## Repeat the 29 short multiply comparisons
+
+Use the [reviewed source](https://github.com/Ypologist/KryptoNyte/tree/0023171fbbd33b09d96406afdda796a14cf42303)
+with the `current` build export and the [product inputs](../scalar_zmmul/README.md).
+Set `K` to that export, `RUN` to a new results directory and `IMAGES`
+to the original image directory. In `Latex/chapter19` run
+
+~~~sh
+export K RUN IMAGES
+for key in issue1 issuestaged issuecycle issue2 issue3 issue4 reorder \
+           specu unified early combined balanced pair32 quad32 quad64 \
+           deep retimed tag scout simul1 simul2 simul4 solo1 solo2 solo4
+do
+    for step in control product o1
+    do
+        bash scalar_zmmul/replay.sh "$step" "$key" || exit 1
+    done
+    case "$key" in
+        issue1|issuecycle|issue4|tag) bash scalar_zmmul/replay.sh o3 "$key" || exit 1 ;;
+    esac
+done
+python3 -B recheck_short.py "$K" "$RUN"
+~~~
+
+[The checker](../recheck_short.py) opens both control and extended
+runs, hashes single-hart retirement records and checks the simultaneous
+runs' per-hart statistics and digests. It uses the original collector's
+field order. The second 87-row capture reproduces
+[short.csv](../scalar_zmmul/short.csv) exactly, including the identity
+of the last finisher. These observations cover setup and exit. Keep
+the 100-iteration timing intervals and each design's STA separate.

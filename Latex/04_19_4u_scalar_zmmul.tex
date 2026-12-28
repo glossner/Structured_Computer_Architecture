@@ -114,6 +114,21 @@ the four product programs and a dependency test against Spike
 at two memory settings. This covers 33 hart configurations,
 including different simultaneous instruction streams.
 
+\paragraph{Count the work once per hart.}
+The repeat with the tools in Section~\ref{sec:rv32_mapper_replay}
+matched all 87 short runs. Each of the 25 configurations ran the
+three-way comparison at O1. Four also ran it at O3. The tests
+reused just four program images. We checked the finish time of
+each hart as well as the retirement digests.
+
+\RVWorked{On Solo with four harts the O1 product image finishes
+at clocks 1,158,600 through 1,158,603, one hart per clock. What
+is the aggregate IPC?}
+{Each hart retires 357,505 instructions. The four jobs overlap,
+so the last finish sets the duration.
+$4\times357{,}505/1{,}158{,}603=1.2343$ instructions per clock.
+Adding the four durations would count most clocks four times.}
+
 \clearpage
 \subsection{Hold the entire retirement stream fixed}
 \label{sec:scalar_product_long}
