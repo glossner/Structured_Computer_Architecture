@@ -1,0 +1,95 @@
+% Compare complete one-hart guests under one training policy change.
+\section{Which changes survive a hundred iterations?}
+\label{sec:summit-intervals}
+\index{CoreMark!predictor training}
+Run the same pair of RV64GC guests as in the product experiment.
+Each process starts with cold caches. Setup warms the machine before
+the timing calls. The program performs 100 CoreMark iterations on
+2,000 bytes. Neither its inputs nor the loop bounds change between
+rows. The performance seed set (P) retires 34,359,338 instructions
+during the measurement. The validation set (V) retires 34,352,963.
+The final checksums are \texttt{988c} and \texttt{844d}, respectively.
+The application stream for each guest also agrees with Spike.
+
+\paragraph{Isolate the training decision.}
+Start with Harbor10. Check that the cumulative Cairn10 machine
+reproduces it with the oldest conditional winning the write
+(\emph{First}). Then change only the training priority in the
+same Cairn10 simulator (\emph{Miss}). All use plain TAGE, the
+live fetch path and one active hart. Their shared ten-wide
+configuration permits two integer product starts per clock.
+Neither guest executes a floating-point memory operation on
+the new Fjord path.
+
+\begin{center}
+\small
+\input{chapter20/intervals/results}
+\end{center}
+
+Errors count wrong directions among 5,233,995 timed conditional
+branches in P and 5,253,443 in V. Errors/kI divides by thousands of
+\emph{all} timed instructions. Indirect target errors and other
+causes of recovery have different counters.
+
+\summitquestion{Under Miss, is the direction error rate for P
+about \(0.94\%\)?}
+{There are \(32{,}130/5{,}233{,}995=0.614\%\) wrong conditional
+directions. Dividing instead by \(34{,}359{,}338/1000\)
+gives \(0.935\) errors per thousand instructions. Both
+measurements use the same 32,130 events.}
+
+\paragraph{An exact comparison.}
+Miss saves 783,437 clocks on P and 707,387 on V.
+The reductions are \(12.19\%\) and \(11.13\%\), respectively.
+The timed runs avoid 114,228 and 98,985 wrong directions.
+In P, the mean number of live instructions grows from
+125.96 to 146.70. A fuller window here accompanies
+\emph{higher} throughput. The predictor makes fewer direction errors.
+
+\summitquestion{Would a ten percent longer clock period erase
+the gain on the performance input?}
+{No. The same work takes \(6{,}429{,}299\) clocks with First
+and \(5{,}645{,}862\) with Miss. Multiplying the second count by
+\(1.10\) gives the equivalent of about 6,210,448 original clocks.
+The break-even period ratio is
+\(6{,}429{,}299/5{,}645{,}862=1.13876\).
+This is a sensitivity calculation. Both policies were selected
+at run time on the same hardware description.}
+
+\paragraph{An update can affect later groups.}
+Over the \emph{whole} P run with Miss there are 2,754,830
+training opportunities. On 30,882 of these clocks a retiring
+conditional is wrong. On 14,512 of them the first one is wrong.
+The grant thus moves on 16,370 clocks, only \(0.59\%\) of
+all training opportunities. The state written by one grant can
+influence several later predictions. It can also change which
+branches reach retirement together. Dividing the clock saving
+by the number of moved grants would give a poor estimate of the
+latency of a single branch.
+
+\paragraph{Which window counter should we trust?}
+Consider the same P run. Its live window holds an average of
+\(828{,}274{,}146/5{,}645{,}862=146.70\) instructions during the
+timed interval. The window has 160 positions. Now consider two
+other readings from the log.
+
+\summitquestion{How can a window be full on \(56.01\%\) of clocks
+and also on fewer than \(1\%\)?}
+{The whole-guest \texttt{robFull} test asks whether a running
+window has fewer than ten free entries. It fires on 3,167,176 of
+5,655,133 clocks. A window holding 153 instructions passes this
+test but can still take seven more if the other resources permit.
+The timed occupancy meter counts exactly 160 live entries on
+54,969 of 5,645,862 clocks, or \(0.97\%\). The predicates and
+sampling intervals both differ. Neither count measures clocks lost.}
+
+We can count empty retirement slots without guessing the reason.
+Over the whole P run, the core has \(10(5{,}655{,}133)\) slots.
+It uses 34,373,590. The 97,621 clocks without retirement account
+for 976,210 unused slots. Partly occupied groups leave another
+21,201,530. The identity is exact. Adding a separate charge for
+each redirect, retry or dependency would count some of these
+slots more than once. These are simulated clocks. A time comparison
+requires a clock period for each implementation.
+
+\input{chapter20/intervals/storage}

@@ -1,0 +1,80 @@
+% Keep the physical question separate from measurements of retirement.
+\subsection{Does a read connection need a port?}
+\label{sec:summit-storage}
+\index{register file!read selection}
+The training rule changed without adding a predictor write port.
+Now look at the other storage in the same machine. An access
+in Chisel says which value is needed. How that value reaches its
+consumer depends on what is known about its address.
+
+The storage laboratory at revision \texttt{5395f06}%
+\footnote{See \url{https://github.com/Ypologist/KryptoNyte/pull/146}.}
+regenerates both cores from one revision and counts the memories
+after Yosys lowers the processes. The hierarchy still identifies
+the parent module for each array. Count both contexts, even when
+only one runs the benchmark. These figures omit the external
+cache slices and state expressed as individual registers.
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}\hline
+Inferred storage and connections & Confluence & Cairn10\\\hline
+Memories, including internal tables & 40 & 105\\
+Bits in these memories & 1,170,688 & 2,105,024\\
+Read connections on array modules & 624 & 1,764\\
+\quad Fixed indices & 256 & 320\\
+\quad Distinct variable expressions & 366 & 1,342\\
+Write connections on array modules & 274 & 622\\
+\quad Distinct variable expressions & 274 & 602\\\hline
+\end{tabular}
+\end{center}
+
+The Cairn10 connection list contains 73 array instances and
+1,973,952 bits. Two round units each contain another 16 internal
+tables with 65,536 bits per unit. That brings the total to
+\(73+2(16)=105\) memories and
+\(1{,}973{,}952+2(65{,}536)=2{,}105{,}024\) bits.
+The internal tables have no separate array-module address pins.
+
+For each array count identical address expressions only once,
+then add the results across instances. Two reads with different
+enables can name the same word. Conversely, two expressions can
+differ and still yield the same index on a particular clock.
+The counts describe the connections before flattening. Confluence
+and Cairn10 also differ in more than width.
+
+\paragraph{One address from the other hart.}
+When a store commits, the sibling must notice an overlap with
+a load that has completed but has yet to retire. In
+\texttt{PackedWindow.scala}, the \texttt{stale} calculation
+examines the saved word address at each fixed position. The
+result is qualified by the live, completed and load masks.
+Once set, the stale indication survives a second write that
+restores the original data. A later check can therefore
+distinguish an untouched word from one that changed twice.
+
+\summitquestion{Each Cairn10 window has 180 read connections
+to the array of saved addresses. How many different variable
+indices did the inventory find?}
+{Of the 180 connections, 160 select fixed positions. The other
+20 use ten indices twice each. Thus only ten distinct variable
+address expressions appear. The fixed reads still require data
+distribution and comparison. Dropping those comparisons without
+a replacement would lose the peer-store check.}
+
+\paragraph{Why the register map also matters.}
+A full recovery snapshot names 32 integer, 32 floating-point
+and 32 vector registers. Each physical name needs eight bits
+in a pool of 256. There is space for a snapshot at each of
+160 positions. Thus \(96\times8\times160=122{,}880\) bits
+are reserved per hart. The map has ten write connections, but
+only control instructions need snapshots. Compressing the state
+would change the work required to recover after a redirect.
+
+\summitquestion{Is one full snapshot array smaller than the
+physical register data it describes?}
+{Here each hart has a low and an upper array, each
+\(256\times64\) bits. Their combined 32,768 bits are only
+\(32{,}768/122{,}880\), or about \(26.7\%\), of the snapshot
+bits. A bit ratio is a poor area estimate. The low word alone
+has 66 distinct variable read expressions and 40 for writes.
+Selection, distribution and timing require their own measurements.}
