@@ -1,5 +1,9 @@
 # SummitNyte laboratory
 
+[The single-hart comparison](guests/README.md) in v1.57.0 checks the
+training rule across 22 whole programs and compares the published
+one-hart CoreMark intervals on identical executables.
+
 [The isolated timing lab](blocks/README.md) in v1.56.0 follows the
 register and port paths in twelve modules of the same Cairn10 build.
 

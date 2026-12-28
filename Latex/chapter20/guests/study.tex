@@ -1,0 +1,93 @@
+% Use only the verified cold, whole-guest comparison.
+\section{Can a better-trained predictor cost clocks?}
+\label{sec:summit-guest-programs}
+Use one active hart of Cairn10. Compare training the predictor
+on the first retiring conditional (\emph{First}) with giving
+priority to the first mispredicted one (\emph{Miss}).
+When the group has no error, Miss trains the first conditional.
+Run the same 22 complete
+programs used for the width comparison. Start each in a new
+simulator with cold caches. Check the complete retirement stream
+against Spike. Even the initialization and exit count here.
+In particular the short CoreMark guest runs one functional
+iteration. Keep it separate from either 100-iteration interval.
+
+First and Miss give clocks. Saved subtracts Miss from First, so a
+negative value is a regression. The final column counts clocks
+in the Miss run on which a different conditional received the
+write than first-in-group priority would have selected on that
+same edge.
+
+\begin{center}\small
+\input{chapter20/guests/whole}
+\end{center}
+
+Fourteen programs take fewer clocks, four tie and four take
+more. With the same 54,836,398 instructions, Miss saves 231,680
+of 11,117,056 clocks (\(2.08\%\)). The ratio of total retirements
+to total clocks rises from 4.9326 to 5.0376. This statistic gives
+more weight to longer runs. The geometric mean gives each program
+equal weight and rises from 3.8732 to 3.9581.
+
+\summitquestion{Does the one-hart CoreMark performance result
+predict the total saving on these 22 programs?}
+{No. Retaining one writer and changing its priority saves
+\(12.19\%\) over the 100-iteration performance interval, but
+the whole-program set includes very different amounts of
+conditional work. Here the three largest reductions, matmult-int,
+slre and cubic, save \(88{,}567+48{,}474+35{,}900=172{,}941\)
+clocks. That accounts for \(74.65\%\) of the net saving.
+The four regressions together cost 8,401 clocks.}
+
+\summitquestion{Can a core issue ten operations much more often
+and still issue fewer operations in total?}
+{Yes. On matmult-int, only 3,854 of 767,438 clocks have ten grants
+with First (\(0.50\%\)). With Miss, 141,250 of 678,871 clocks do
+(\(20.81\%\)). Yet the total falls from 5,667,678 to 5,530,611
+grants. Both runs retire 4,748,667 instructions. The mean number
+of live instructions rises from 103.32 to 151.68 out of 160.
+A larger fraction of useful work can fit in each group even as
+the number of groups falls. Grants also count work that may be
+retried or discarded.}
+
+On this input, 527 training grants move under Miss. The number
+of wrong directions falls from 19,980 to 1,189. Of the 88,567
+clocks saved, \(137{,}012-54{,}989=82{,}023\) come from a reduction
+in clocks with no retirement. The remaining 6,544 come from
+using fewer clocks with at least one retirement. This accounting
+uses mutually exclusive categories. It does not assign a fixed
+penalty to every incorrect prediction.
+
+\summitquestion{Would counting the grants that moved have
+identified which program benefited more, nsichneu or wikisort?}
+{No. On nsichneu just 227 grants move. Wrong directions fall
+from 15,298 to 362, and the run saves
+\(343{,}630-313{,}723=29{,}907\) clocks.
+On wikisort 1,056 grants move, but wrong directions rise from
+4,930 to 5,092 and the run costs 722 extra clocks. The two
+training policies create different future histories. Even a
+corrective update can displace information that another branch
+needs later. The counts alone do not tell us which entries
+were displaced.}
+
+\summitquestion{Can one fewer error have no effect at all on
+the measured clock count?}
+{Yes. Both FIR runs take 17,216 clocks for 36,696 retirements,
+although the error count changes from 55 to 54. For example,
+a corrected path can arrive while older instructions still block
+retirement. To attribute this particular tie to that cause we
+would also need a trace.}
+
+\summitquestion{On huffbench, Miss makes 681 fewer direction
+errors and takes 306 fewer redirects. Does that guarantee an
+earlier finish?}
+{No. The same 3,195,681 retirements take 601,041 clocks
+instead of 595,596. At ten slots per clock this leaves
+\(10(601{,}041-595{,}596)=54{,}450\) additional unused slots.
+Empty retirement clocks rise from 56,428 to 58,766, accounting
+for 23,380 slots. Partly filled groups account for the remaining
+31,070. This partitions the cost. The 24,935 extra issue grants
+and 5,012 extra retries measure activity that may overlap the same
+clocks. They cannot be added to that cost.}
+
+\input{chapter20/guests/history}
