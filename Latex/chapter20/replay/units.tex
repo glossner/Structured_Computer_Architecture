@@ -1,0 +1,42 @@
+\input{chapter20/replay/unit_rows}
+\subsection{Which side of a register did we measure?}
+\label{sec:summit-unit-replay}
+
+Repeat the six mappings with the tools from
+Section~\ref{sec:rv32_mapper_replay}. Keep the original source for
+each circuit, the 126-cell library and the timing constraints fixed.
+Look across the FP lane row. The two measures of delay move in
+opposite directions.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{R2R (ps)} & \multicolumn{2}{c}{All paths (ps)}
+& \multicolumn{2}{c}{Area ($\mu\mathrm{m}^2$)}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Unit & First & Replay & First & Replay & First & Replay\\
+\midrule
+\SummitUnitReplayRows
+\bottomrule
+\end{tabular}
+\caption{Two mappings of each isolated circuit. A dash identifies an
+ALU with no register pair. A virtual reference clock constrains its
+inputs and outputs.}
+\label{tab:summit-unit-replay}
+\end{table}
+
+The replay's longest internal FP path runs from a ready register
+to a significand register in the double-precision divide and square
+root circuit. The longest unrestricted path instead runs from
+instruction bit 28 to result bit 17. A change in the logic for one
+path need not have the same effect on the other.
+
+\summitquestion{Would the replayed FP lane satisfy a 1,200\,ps
+budget if the caller registers its inputs and samples the result
+one clock later?}
+{The internal path fits with $1{,}200-1{,}076.78=123.22$\,ps to spare.
+The input-to-output path alone needs $6{,}403.54$\,ps. The caller
+still has to pay for launch and setup. Follow the full path between
+the caller's registers before promising that latency.}

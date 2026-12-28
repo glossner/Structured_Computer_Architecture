@@ -1,0 +1,61 @@
+import unittest
+import compare_tools as ct
+
+
+class Replay(unittest.TestCase):
+    def setUp(self):
+        self.guests = ct.by(ct.read(ct.HERE / "guests.csv"), "program")
+        self.checks = ct.by(ct.read(ct.HERE / "checks.csv"), "name")
+
+    def test_public_tables(self):
+        for file, content in ct.generate().items():
+            self.assertEqual(content, (ct.HERE / file).read_text())
+
+    def test_boundaries(self):
+        aggregate, times = ct.comparison(self.checks, self.guests)
+        for design in aggregate:
+            programs = [r for r in times if r["name"] == design["name"]]
+            self.assertEqual(len(programs), 22)
+            for label in ("prior", "replay", "prior_all", "replay_all"):
+                self.assertEqual(sum(p[label + "_us"] for p in programs),
+                                 design[label + "_ms"] * 1000)
+        self.assertEqual(self.guests["coremark"]["retired"], "405020")
+
+    def test_stale_reference(self):
+        self.guests["st"]["reference"] = "a" * 64
+        with self.assertRaisesRegex(ValueError, "Spike log"):
+            ct.comparison(self.checks, self.guests)
+
+    def test_old_coremark(self):
+        self.guests["coremark"]["retired"] = "403643"
+        with self.assertRaisesRegex(ValueError, "coremark"):
+            ct.comparison(self.checks, self.guests)
+
+    def test_counter_drift(self):
+        self.checks["Control"]["runs_sha256"] = "f" * 64
+        with self.assertRaisesRegex(ValueError, "counters"):
+            ct.comparison(self.checks, self.guests)
+
+    def test_missing_wait(self):
+        self.checks["Control"]["signatures"] = "159"
+        with self.assertRaisesRegex(ValueError, "wait settings"):
+            ct.comparison(self.checks, self.guests)
+
+    def test_illegal_interface(self):
+        self.checks["Control"]["interface_ps"] = "99999"
+        with self.assertRaisesRegex(ValueError, "Unrestricted"):
+            ct.comparison(self.checks, self.guests)
+
+    def test_combinational_block(self):
+        blocks = ct.by(ct.read(ct.HERE / "units.csv"), "name")
+        blocks["IntegerLane"]["r2r_ps"] = "500"
+        with self.assertRaisesRegex(ValueError, "register boundary"):
+            ct.units(blocks)
+
+    def test_conflicting_boundaries(self):
+        blocks = ct.by(ct.read(ct.HERE / "units.csv"), "name")
+        old = ct.by(ct.read(ct.BASE / "units.csv"), "name")
+        self.assertGreater(ct.D(blocks["FloatingLane"]["r2r_ps"]),
+                           ct.D(old["FloatingLane"]["r2r_ps"]))
+        self.assertLess(ct.D(blocks["FloatingLane"]["all_ps"]),
+                        ct.D(old["FloatingLane"]["all_ps"]))

@@ -1,0 +1,178 @@
+"""Check the early RV64 whole-program comparison and regenerate the paired tables."""
+import argparse
+import csv
+from decimal import Decimal as D
+from hashlib import sha256
+from io import StringIO
+import json
+from pathlib import Path
+import re
+
+HERE = Path(__file__).resolve().parent
+BASE = HERE.parent
+GUESTS = 22
+RETIREMENTS = 54_836_398
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def read(path):
+    with path.open(newline="") as src:
+        return list(csv.DictReader(src))
+
+
+def csv_text(rows):
+    buf = StringIO()
+    writer = csv.DictWriter(buf, fieldnames=list(rows[0]), lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    return buf.getvalue()
+
+
+def by(rows, key):
+    result = {row[key]: row for row in rows}
+    require(len(rows) == len(result), f"Repeated {key}")
+    return result
+
+
+def pins():
+    config = json.loads((HERE / "pins.json").read_text())
+    tools = json.loads((BASE.parent / "chapter19/replay/inputs.json").read_text())
+    for key in ("tool_lock", "mapped_inputs"):
+        require(tools[key] == config[key], f"Different Chapter 19 and 20 {key}")
+    for file in ("runs.csv", "summary.csv", "mapping.csv"):
+        require(sha256((BASE / file).read_bytes()).hexdigest() == config["inputs"][file],
+                f"Changed original {file}")
+    return config
+
+
+def check_trace(check, guests, runs):
+    programs = by(runs, "program")
+    name = check["name"]
+    require(len(guests) == GUESTS and programs.keys() == guests.keys(), f"{name} cohort")
+    for key, row in programs.items():
+        ref = guests[key]
+        require(row["elf_sha256"] == ref["image"] and row["retired"] == ref["retired"],
+                f"Wrong image or retirement count for {key}")
+        require(ref["reference"] == ref["old_reference"] and
+                re.fullmatch("[a-f0-9]{64}", ref["reference"]), f"Spike log for {key}")
+    ordered = [programs[k] for k in sorted(programs)]
+    require(sha256(csv_text(ordered).encode()).hexdigest() == check["runs_sha256"],
+            f"{name} counters")
+    retired = sum(int(row["retired"]) for row in runs)
+    cycles = sum(int(row["cycles"]) for row in runs)
+    require(retired == RETIREMENTS == int(check["retired"]) and cycles == int(check["cycles"]),
+            f"Wrong {name} totals")
+    return retired, cycles
+
+
+def verify_gate(check, control):
+    for key in ("act_sha256", "gate_sha256", "previous_rtl", "rtl_sha256",
+                "netlist_sha256", "runs_sha256"):
+        require(re.fullmatch("[a-f0-9]{64}", check[key]), key)
+    require(int(check["signatures"]) == 2 * 159 and
+            all(check[k] == control[k] for k in ("act_sha256", "gate_sha256")),
+            "Architectural cases or wait settings differ")
+    for boundary in ("r2r", "all"):
+        period = D(check[boundary + "_ps"])
+        require(period > 0 and abs(D(check[boundary + "_MHz"]) - 10**6 / period)
+                <= D("0.000001"), f"{boundary} period and frequency")
+        endpoints = json.loads(check[boundary + "_path"])
+        require(len(endpoints) == 2 and all(endpoints), f"Missing {boundary} endpoints")
+    require(D(check["all_ps"]) == max(D(check["r2r_ps"]), D(check["interface_ps"])),
+            "Unrestricted timing")
+
+
+def comparison(checks, guests):
+    previous = by(read(BASE / "mapping.csv"), "name")
+    summary = by(read(BASE / "summary.csv"), "name")
+    original = read(BASE / "runs.csv")
+    rows, times = [], []
+    require("Control" in checks, "Missing single-issue control")
+    for name, check in checks.items():
+        point = previous[name]
+        require(point["revision"] == check["revision"] and point["r2r_ps"],
+                f"{name} source or boundary")
+        verify_gate(check, checks["Control"])
+        inputs = [r for r in original if r["name"] == name]
+        n, clocks = check_trace(check, guests, inputs)
+        require(int(summary[name]["cycles"]) == clocks and int(summary[name]["retired"]) == n,
+                f"{name} published totals")
+        limits = dict(prior=D(point["r2r_ps"]), replay=D(check["r2r_ps"]),
+                      prior_all=D(point["all_ps"]), replay_all=D(check["all_ps"]))
+        r = dict(name=name, retired=n, cycles=clocks, ipc=f"{D(n)/clocks:.8f}",
+                 prior_um2=point["area_um2"], replay_um2=check["area_um2"])
+        for label, ps in limits.items():
+            r[label + "_ps"] = ps
+            r[label + "_MHz"] = f"{10**6 / ps:.6f}"
+            r[label + "_ms"] = ps * clocks / 10**9
+        rows.append(r)
+        for item in inputs:
+            c = int(item["cycles"])
+            times.append(dict(name=name, program=item["program"], cycles=c,
+                              **{k + "_us": ps * c / 10**6 for k, ps in limits.items()}))
+    return rows, times
+
+
+def units(now):
+    labels = dict(IntegerLane="Integer ALU", ProductLane="Multiply",
+                  QuotientLane="Divide", FloatingLane="FP lane",
+                  FmaPipe="FP multiply-add", Sv39="Sv39")
+    original = by(read(BASE / "units.csv"), "name")
+    require(original.keys() == now.keys() == labels.keys(), "Unit inventory")
+    tex = ["% Generated by compare_tools.py"]
+    for name, label in labels.items():
+        a, b = original[name], now[name]
+        require(a["revision"] == b["revision"] and b["prior_rtl"] == b["normalized"],
+                f"Different unit {name}")
+        for key in ("rtl_sha256", "prior_rtl", "netlist_sha256"):
+            require(re.fullmatch(r"[0-9a-f]{64}", b[key]), key)
+        for point in (a, b):
+            require(bool(point["r2r_ps"]) == (name != "IntegerLane"),
+                    f"{name} register boundary")
+            require(D(point["all_ps"]) >= D(point["r2r_ps"] or "0") and
+                    D(point["all_ps"]) > 0 and D(point["area_um2"]) > 0, name)
+        if b["r2r_ps"]:
+            require(max(D(b["r2r_ps"]), D(b["interface_ps"])) == D(b["all_ps"]),
+                    f"{name} all paths")
+
+        def show(r, key):
+            return f"{D(r[key]):,.2f}" if r[key] else "---"
+
+        values = [show(point, key) for key in ("r2r_ps", "all_ps", "area_um2")
+                  for point in (a, b)]
+        tex.append(" & ".join([label] + values) + r"\\")
+    return row_macro("Unit", tex)
+
+
+def row_macro(name, tex):
+    return "\n".join([tex[0], r"\newcommand{\Summit" + name + "ReplayRows}{%",
+                      *tex[1:], "}", ""])
+
+
+def generate():
+    pins()
+    rows, times = comparison(by(read(HERE / "checks.csv"), "name"),
+                             by(read(HERE / "guests.csv"), "program"))
+    tex = ["% Generated by compare_tools.py"]
+    for r in rows:
+        tex.append(f"{r['name']} & {r['cycles']:,} & {D(r['ipc']):.3f} & "
+                   f"{r['prior_ps']:,.2f} & {r['replay_ps']:,.2f} & "
+                   f"{r['prior_ms']:,.2f} & {r['replay_ms']:,.2f} " + r"\\")
+    return {"unit_rows.tex": units(by(read(HERE / "units.csv"), "name")),
+            "paired.csv": csv_text(rows), "times.csv": csv_text(times),
+            "comparison_rows.tex": row_macro("Serial", tex)}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    for name, content in generate().items():
+        if args.check:
+            require((HERE / name).read_text() == content, f"Regenerate {name}")
+        else:
+            (HERE / name).write_text(content)
