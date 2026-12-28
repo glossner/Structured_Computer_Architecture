@@ -25,6 +25,19 @@ class ReplayTests(unittest.TestCase):
         for key in rt.WIDTH:
             self.assertEqual(summary[key]["replay_ps"], D(summary[key]["all_ps"]))
 
+    def test_window_tradeoff(self):
+        summary, _ = rt.pair(self.mapping, self.runs)
+        small, large = (summary[k] for k in ("quad32", "quad64"))
+        self.assertEqual(large["retired"], small["retired"])
+        self.assertEqual(small["cycles"] - large["cycles"], 672598)
+        self.assertEqual(round(small["replay_ms"] * 10**9 / large["cycles"], 2),
+                         D("2715.18"))
+        for key in ("prior_ms", "replay_ms", "replay_all_ms"):
+            self.assertGreater(large[key], small[key])
+        self.assertGreater(large["replay_ps"], small["replay_ps"])
+        for key in ("pair32", "quad32", "quad64"):
+            self.assertGreater(D(summary[key]["all_ps"]), summary[key]["replay_ps"])
+
     def test_unrestricted_time(self):
         summary, programs = rt.pair(self.mapping, self.runs)
         for key, aggregate in summary.items():
