@@ -63,7 +63,8 @@ def comparison(current, reports, witness):
         cells = [label, f"{q['n']:,}", f"{D(b['um2']):,.1f}"]
         cells += [f"{D(r[k]):,.2f}" for k in ("r2r_ps", "overall_ps") for r in (a, b)]
         lines.append(" & ".join(cells) + r"\\")
-    return "\n".join(lines) + "\n"
+    return "\n".join([lines[0], r"\newcommand{\CairnReplayRows}{%",
+                        *lines[1:], "}", ""])
 
 
 def panel(read, by):

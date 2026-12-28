@@ -86,4 +86,5 @@ def render(base, read, csv_text):
     rows, tex = compare(proof, index(read(src / "hardware.csv")),
                         index([r for r in read(src / "times.csv") if r["core"] == "fp1"]),
                         period, meta)
-    return {"fp_times.csv": csv_text(rows), "fp_rows.tex": "\n".join(tex) + "\n"}
+    return {"fp_times.csv": csv_text(rows), "fp_rows.tex": "\n".join([tex[0], r"\newcommand{\FpReplayRows}{%",
+                        *tex[1:], "}", ""])}

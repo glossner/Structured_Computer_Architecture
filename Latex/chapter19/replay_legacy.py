@@ -113,4 +113,5 @@ def render(base, read, csv_text):
             lines.append(f"{LABELS[c]} & {clocks:,} & {D(old['r2r']):,.2f} & {fixed_ps} & "
                          f"{D(fresh['r2r_ps']):,.2f} & {D(fresh['all_ps']):,.2f} & "
                          f"{D(fresh['area_um2']):,.1f} & {row['fresh_r2r_ns']:,.2f} " + r"\\")
-    return {"legacy/times.csv": csv_text(times), "legacy/rows.tex": "\n".join(lines) + "\n"}
+    return {"legacy/times.csv": csv_text(times), "legacy/rows.tex": "\n".join([lines[0], r"\newcommand{\LegacyReplayRows}{%",
+                        *lines[1:], "}", ""])}
