@@ -1,5 +1,9 @@
 # SummitNyte laboratory
 
+[The two-hart comparison](pooled/README.md) in v1.58.0 measures
+elapsed clocks and individual progress for two copies of the
+same 100-iteration workload.
+
 [The single-hart comparison](guests/README.md) in v1.57.0 checks the
 training rule across 22 whole programs and compares the published
 one-hart CoreMark intervals on identical executables.

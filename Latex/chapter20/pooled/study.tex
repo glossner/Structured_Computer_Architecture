@@ -1,0 +1,99 @@
+% Crowded and empty machines need different timing denominators.
+\section{When does sharing help both jobs together?}
+\label{sec:summit-pooled}
+\index{simultaneous multithreading!elapsed clocks}
+Run two copies of the same 100-iteration CoreMark guest on one
+physical core. Each hart has its own registers, branch history and
+retirement order. The two harts compete for the ten shared issue
+positions. They can issue on the same edge. Run the experiment once
+with the two performance inputs (P) and again with the two validation
+inputs (V). Both copies must pass the checksum test and match their
+own Spike application stream. The polling after a result is ready
+can differ. A run starts with cold caches, just as it did for one
+active hart.
+
+\paragraph{Use a common clock.}
+Let \(b_i,e_i\) be the first and last clock inside the interval on
+hart \(i\), including both ends. For an instruction count \(N_i\),
+the individual IPC is \(N_i/(e_i-b_i+1)\). The elapsed span \(S\)
+and throughput of the pair are
+\[
+ S=\max(e_0,e_1)-\min(b_0,b_1)+1,\qquad
+ \mathrm{IPC}_{\rm pair}=(N_0+N_1)/S .
+\]
+Speedup compares the same amount of work. Divide twice the
+one-hart interval by \(S\), holding the input and predictor policy
+fixed. First selects the oldest retiring conditional for training.
+Miss gives priority to the first wrong conditional in that group.
+Both use plain TAGE in the same Cairn10 implementation.
+
+\begin{center}\small
+\input{chapter20/pooled/pairs}
+\end{center}
+
+\summitquestion{On P with Miss, which hart determines
+the measured span?}
+{Hart 0 starts at clock 10,309 and finishes at 9,800,792. Hart 1
+starts at 10,582 and finishes at 9,797,456. Hart 0 determines
+both ends of the measurement. The pair retires
+\(2(34{,}359{,}338)=68{,}718{,}676\) instructions in 9,790,484
+clocks, or 7.0189 per clock. Adding the two individual rates
+would give 7.0202 because the intervals differ.}
+
+\paragraph{Throughput, latency and fairness.}
+Two sequential P intervals with Miss would take
+\(2(5{,}645{,}862)=11{,}291{,}724\) clocks. Sharing saves
+1,501,240 clocks against that comparison. Yet each hart waits
+about \(1.73\) times as long for its own result as it did alone.
+The two finishes are 3,336 clocks apart. For the two individual
+rates \(x_0,x_1\), Jain's fairness index
+\((x_0+x_1)^2/[2(x_0^2+x_1^2)]\) is above 0.9999 for this pair.
+This means that the two rates are nearly equal. It cannot
+guarantee low latency or fairness for dissimilar workloads.
+
+Check the shared hardware too. On 9,263,462 of the 9,803,442
+clocks in the \emph{whole} P run with Miss, both harts receive
+issue grants. This includes startup and synchronization. The
+machine is doing more than alternating harts. A grant can still
+be discarded or retried before architectural retirement.
+
+\summitquestion{How can Miss give more throughput on P but a
+smaller speedup from sharing?}
+{Miss shortens the paired interval by
+\(10{,}026{,}633-9{,}790{,}484=236{,}149\) clocks, or \(2.36\%\).
+On its own, one job already saves \(12.19\%\) with Miss. There
+is less unused capacity for a second job to exploit. The speedup
+relative to each policy's own sequential baseline falls from
+1.2824 to 1.1533.}
+
+\paragraph{Look for a counterexample.}
+On V the two harts together retire 68,705,926 timed instructions.
+Wrong directions in the two measured intervals fall from
+\(34{,}014+44{,}251=78{,}265\) to
+\(28{,}058+29{,}043=57{,}101\).
+The elapsed span nevertheless grows by 8,953 clocks.
+Use the whole-run counters to locate a change in retirement.
+Keep the whole run separate from the timed span.
+
+\summitquestion{Were there more clocks when neither hart retired?}
+{No. Empty clocks fall from 410,548 to 408,214. Whole-run
+clocks rise from 10,389,270 to 10,398,294. Thus the number
+of clocks with at least one retirement grows by
+\(9{,}024+2{,}334=11{,}358\). That is consistent with work
+spread over more nonempty groups. This partition alone cannot
+identify a resource that caused the change.}
+
+\paragraph{The two-hart controls.}
+Every row uses identical paired images for a given seed set.
+The table reports elapsed clocks and aggregate architectural IPC.
+Twin has two fixed groups of four with a different window and
+write-through cache. Confluence pools eight slots. Its two rows
+change only the memory system. Relay8 enables value prediction and memory renaming
+on the cached core. The last three rows share ten positions and
+the same cache settings. Harbor and Cairn First agree on both
+inputs. Only the last pair isolates the writer choice. The table
+cannot establish time in seconds without matching core periods.
+
+\begin{center}\small
+\input{chapter20/pooled/timeline}
+\end{center}
