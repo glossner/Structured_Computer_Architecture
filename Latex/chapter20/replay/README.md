@@ -169,3 +169,53 @@ outputs. It checks those constants too. [Digests and counts](short/witness.json)
 refer to this bounded comparison. Arithmetic ISA conformance,
 universal equivalence, timing and full-processor performance are
 different questions.
+
+
+## Count dependent reads on Terrace
+
+Use the [sbt 2 exporter](https://github.com/Ypologist/KryptoNyte/tree/fbcb192f801185bb037d712be5fa687af3b193d0/tests/sim)
+and its locked environment. Export the original [Terrace study](https://github.com/Ypologist/KryptoNyte/tree/580fdf7446f491fddb43e4117d42081ca532bf67).
+Keep the HardFloat checkout at `269c45fb57d39e6f9ffa9470b649a4cab978736e`.
+Start in KryptoNyte. Choose fresh output directories and set `CHAPTER`
+to the absolute path of `Latex/chapter20`.
+
+~~~bash
+set -euo pipefail
+rev=580fdf7446f491fddb43e4117d42081ca532bf67
+python3 -B tests/sim/replay_build.py "$rev" "$scratch/terrace"
+export KRYPTONYTE_REPO_ROOT="$scratch/terrace" JOBS=2
+cd "$KRYPTONYTE_REPO_ROOT"
+bash tests/sim/summit/check-walk.sh
+~~~
+
+The translation test ran four walks concurrently in both modes.
+The direct path completed 200 walks with 598 PTE transfers and two
+accessed or dirty updates. The cache path completed 202 with 604
+transfers and four updates. Both recorded five L2 TLB hits.
+These counts describe the test with four clients.
+
+For the independent cache experiment follow the [bank commands](https://github.com/Ypologist/KryptoNyte/blob/580fdf7446f491fddb43e4117d42081ca532bf67/tests/sim/summit/TERRACE.md#bank-controls).
+Run the six shapes in [probes.csv](../terrace/probes.csv). Use
+the exact [log layout and case list](../terrace/README.md) and
+save the bank logs under `$runs`. In particular the small shape
+includes 1,024 KiB. The half-line and three-way controls use only
+32, 96, 128 and 512 KiB. The stride test and the dependent chain
+have different address sequences.
+
+~~~bash
+cd "$CHAPTER"
+for group in probes stride walk; do
+    python3 -B terrace/collect.py "$runs" "$scratch/counts" --group "$group"
+    cmp "$scratch/counts/$group.csv" "terrace/$group.csv"
+done
+python3 -B replay/test_terrace_replay.py
+~~~
+
+The three comparisons matched byte for byte. The tests retain the
+replay digests and reconcile the 88 dependent traversals of 44 rings.
+In [the port driver](https://github.com/Ypologist/KryptoNyte/blob/580fdf7446f491fddb43e4117d42081ca532bf67/tests/sim/summit/terrace.h#L166-L169)
+the data-tag counter advances before `available` decides whether the
+operation can finish. In [the dependent test](https://github.com/Ypologist/KryptoNyte/blob/580fdf7446f491fddb43e4117d42081ca532bf67/tests/sim/summit/terrace-probe.cpp#L130-L146)
+every recheck occupies a clock. The equation `clocks = nodes + retries`
+applies to that single chain. Several independent ports can retry or
+complete on the same clock.

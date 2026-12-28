@@ -204,6 +204,27 @@ idle-bank next-line prefetcher instead. Adding two clocks of
 hit delay at the pins raised the default to 24,576. A single
 regular stride can strongly favor a replacement rule.
 
+\paragraph{Count requests at the boundary where they finish.}
+We repeated all six cache shapes with the tools from
+Section~\ref{sec:rv32_mapper_replay}. The 10 pressure and port trials,
+12 stride measurements and 88 traversals reproduced the original
+counter tables. In the dependent chain, the driver presents one
+request each clock until the response arrives. The next address
+comes from that response. Each clock therefore contributes either
+one completed link or one retry.
+
+\summitquestion{The delayed interface reports 6,144 L1 data hits
+on the second pass over 2,048 links. Did we complete three loads
+per clock?}
+{No. The driver counts a matching tag before checking whether
+the data can leave the port. With a three-clock delay it sees
+each matching tag three times. The chain still completes just
+2,048 loads in $2{,}048+22{,}528=24{,}576$ clocks, or one load
+every 12 clocks. The one-clock interface recorded 18,432 retries.
+The extra $22{,}528-18{,}432=4{,}096$ clocks are exactly two
+per link. This test measures dependent latency. Use the independent
+port test to measure bandwidth.}
+
 \subsection{Does the same footprint behave like an application?}
 
 The next test runs RV64GC instructions on one protected hart with
