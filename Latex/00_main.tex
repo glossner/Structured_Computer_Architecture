@@ -175,9 +175,13 @@
 \makeindex
 %%%%%%%%%%%
 
-%%%%%%%%%%%%%%%%%%%%%%%%
-% DOCUMENT
-%%%%%%%%%%%%%%%%%%%%%%%%
+% Load after natbib and the TOC packages so both text and page numbers link.
+\usepackage[hidelinks,linktoc=all,bookmarksnumbered=true]{hyperref}
+\usepackage{bookmark}
+\pdfstringdefDisableCommands{%
+  \def\({}\def\){}\def\mathbb#1{#1}%
+  \def\land{∧}\def\lor{∨}\def\neg{¬}%
+}
 \begin{document}
 \pagestyle{fancy}
 \sloppy
@@ -210,9 +214,9 @@ An Order-Based Approach}}
 }
 
 
-
+\hypersetup{pageanchor=false} % The title page has no printed page number.
 \maketitle
-
+\hypersetup{pageanchor=true}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % Front matter
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
