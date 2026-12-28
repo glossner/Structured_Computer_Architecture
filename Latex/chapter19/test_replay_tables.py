@@ -36,6 +36,20 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(min(keys, key=lambda k: summary[k][field]), "unified")
         self.assertEqual(min(keys, key=lambda k: summary[k]["cycles"]), "combined")
 
+    def test_balancing_changes_the_timing_result(self):
+        summary, _ = rt.pair(self.mapping, self.runs)
+        def captures(name):
+            return {r['program']: (r['image_sha256'], r['retired'], r['cycles'], r['trace'])
+                    for r in self.runs if r['processor'] == name}
+        self.assertEqual(len(captures('balanced')), 22)
+        self.assertEqual(captures('balanced'), captures('combined'))
+        b, u = summary['balanced'], summary['unified']
+        for field in ('prior_ms', 'replay_ms'):
+            self.assertLess(b[field], summary['combined'][field])
+        self.assertEqual(round(b['prior_ms'] - u['prior_ms'], 2), D('10.51'))
+        self.assertEqual(round(u['replay_ms'] - b['replay_ms'], 2), D('7.23'))
+        self.assertEqual(self.mapping['balanced']['comparison'], 'age subtraction checked')
+
     def test_window_tradeoff(self):
         summary, _ = rt.pair(self.mapping, self.runs)
         small, large = (summary[k] for k in ("quad32", "quad64"))

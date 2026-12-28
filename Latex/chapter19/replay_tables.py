@@ -192,7 +192,7 @@ def render():
                    f"{t2:.2f} & {t3:.2f} & {winner} " + r"\\")
     for label, designs in [
         ("Window", ("pair32", "quad32", "quad64")),
-        ("Control", ("specu", "unified", "early", "combined")),
+        ("Control", ("specu", "unified", "early", "combined", "balanced")),
     ]:
         out.extend(["}", r"\newcommand{\Replay" + label + "Rows}{%"])
         for key in designs:

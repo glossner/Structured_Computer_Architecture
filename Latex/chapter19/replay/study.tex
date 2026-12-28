@@ -135,10 +135,11 @@ therefore rises by 40.6\%, despite the higher IPC.}
 
 \paragraph{Does the earlier redirect pay for itself?}
 Return to the 22 programs in Table~\ref{tab:control_cycles}.
-The first two designs recover at retirement. The last two
+The first two designs recover at retirement. The next two
 recover at execution. Within each pair, the second design can
-choose either ready instruction from a shared pool. The new runs
-reproduce the complete retirement streams and all four cycle totals.
+select both instructions from a shared pool. The fifth design
+moves part of the recovery calculation into register read.
+All five reproduced their cycle counts and retirement streams.
 
 \begin{center}\small
 \setlength{\tabcolsep}{3.5pt}
@@ -159,8 +160,23 @@ period be for earlier recovery to pay off?}
 clocks. To tie the replay of \texttt{unified}, multiply its
 $1{,}611.2842$\,ps period by the ratio of these two cycle totals.
 The limit is $1{,}778.57$\,ps. The combined design needs
-$3{,}053.27$\,ps in this map. Both toolchains favor
-\texttt{unified} for elapsed time.}
+$3{,}053.27$\,ps in this map. The shared selector with late
+recovery beats \texttt{combined} in both comparisons.}
+
+\paragraph{Move the work, then repeat the comparison.}
+In Section~\ref{sec:balanced_recovery} we prepared a mask
+for each possible redirect before the branch outcome was known.
+The move from \texttt{combined} to \texttt{balanced} left every
+program's cycle count unchanged. The new limiting register path
+runs from completion storage to the physical register file.
+
+\RVWorked{After moving the mask calculation, does early
+recovery beat \texttt{unified}?}
+{The replay period of $1{,}758.78$\,ps clears the
+$1{,}778.57$\,ps budget. The estimate falls from 650.11 to
+642.88\,ms. The first maps gave the opposite order, 638.29
+versus 648.81\,ms. Both maps reward moving the mask. Which
+recovery policy wins by a few percent depends on the map.}
 
 Here we divide total instructions by total clocks and estimate time
 from the register paths. The earlier budget in

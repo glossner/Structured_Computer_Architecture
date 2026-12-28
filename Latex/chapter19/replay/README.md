@@ -145,3 +145,21 @@ field order. The second 87-row capture reproduces
 [short.csv](../scalar_zmmul/short.csv) exactly, including the identity
 of the last finisher. These observations cover setup and exit. Keep
 the 100-iteration timing intervals and each design's STA separate.
+
+## Why the balanced recovery manifest changed
+
+At [0d9c8ed](https://github.com/Ypologist/KryptoNyte/tree/0d9c8ed47efcd3dd569a5c15def31fdcacfe028f),
+`balanced` uses two circular age masks. The two generated designs
+differ beyond the firtool header. One computes a four-bit unsigned
+subtraction. The other keeps the low four bits of a five-bit subtraction
+with zero-extended operands. For each output bit i, only input bits
+0 through i can affect that bit. Comparing these bits at the two
+mask registers resolved the difference in the state-input graphs.
+
+The structural check compared 53 ports, 11,963 register bits in 496
+state vectors and 27,046 combinational cells per design. We also
+checked every combination of the 16 head, 16 slot and 16 age-limit
+values. A deliberately changed bit failed the check for each mask.
+The [table tests](../test_replay_tables.py) independently compare
+all 22 images, retirements and clocks with `combined`, before
+estimating the suite time at each map's register period.
