@@ -1,0 +1,34 @@
+The SOR guest retires 85,587 instructions. All its scalar floating-point
+transfers occur inside the 27,941-instruction region. The count from
+the instruction trace agrees with the two whole-guest counters in
+Fjord10's window. The corresponding intervals now
+sum to 16,139 clocks after floating-point loads, zero after
+floating-point stores and 35,421 after the remaining instructions.
+A store and its successor can retire together. A zero gap does
+not mean the memory performed a store instantaneously.
+
+\summitquestion{Could we have predicted the SOR change by deleting
+the intervals that followed the loads and stores?}
+{That would remove \(42{,}131+7{,}200=49{,}331\) clocks.
+The measured reduction is \(106{,}510-51{,}560=54{,}950\).
+The shortcut removes some gaps that still exist and misses changes
+in the schedule of other instructions. Measure a second execution
+with the same data and check the complete reference.}
+
+\paragraph{Where did the time go in \texttt{nbody}?}
+The total fell from 339,547 to 34,263 clocks. The window retired
+26,169 floating-point loads and 6,030 stores, with 6,020 observations
+of forwarding. The share of clocks retiring ten instructions rose
+from \(801/339{,}547\) to \(9{,}643/34{,}263\). Yet 18,599 clocks
+still retired nothing. In 15,153 of them the head was waiting
+for a long result. A faster transfer path can expose an arithmetic
+dependency.
+
+\summitquestion{Did eliminating empty retirement clocks account for
+the entire improvement in \texttt{nbody}?}
+{Of \(339{,}547-34{,}263=305{,}284\) clocks saved,
+\(269{,}600-18{,}599=251{,}001\) came from the decrease in empty
+clocks. The remaining 54,283 came from a change in active clocks,
+from 69,947 to 15,664. The same 117,044 instructions retired in
+larger groups. Dividing clocks gives a factor of 9.91. A time
+comparison also requires a period for each design.}

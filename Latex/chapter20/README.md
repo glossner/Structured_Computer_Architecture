@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Fjord10](fjord/README.md) in v1.53.0 follows scalar floating-point
+loads and stores from dispatch through forwarding and retirement.
+
 [The 22-image comparison](suite/README.md) in v1.52.0 reconciles the
 retirement slots on two cumulative configurations.
 
