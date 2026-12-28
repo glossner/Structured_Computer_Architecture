@@ -1,0 +1,75 @@
+"""Exercise the matched rerun and deliberately break links to the reference."""
+import unittest
+from decimal import Decimal as D
+import replay_tables as rt
+
+
+class ReplayTests(unittest.TestCase):
+    def setUp(self):
+        self.pins = rt.check_inputs()
+        self.factors = rt.unique(rt.rows(rt.DATA / "factors.csv"), "id")
+        self.mapping = rt.unique(rt.rows(rt.DATA / "mapping.csv"), "processor")
+        self.runs = rt.rows(rt.DATA / "runs.csv")
+        self.crossed = rt.rows(rt.DATA / "widths.csv")
+
+    def test_paired_decision(self):
+        summary, _ = rt.pair(self.mapping, self.runs)
+        narrow, wide = summary["issue2"], summary["issue3"]
+        self.assertEqual(narrow["retired"], wide["retired"])
+        self.assertLess(wide["cycles"], narrow["cycles"])
+        self.assertLess(wide["prior_ms"], narrow["prior_ms"])
+        self.assertGreater(wide["replay_ms"], narrow["replay_ms"])
+        self.assertEqual(round(narrow["replay_ms"] * 10**9 / wide["cycles"], 2),
+                         D("2107.34"))
+        self.assertNotIn("zmul", summary)
+        for key in rt.WIDTH:
+            self.assertEqual(summary[key]["replay_ps"], D(summary[key]["all_ps"]))
+
+    def test_unrestricted_time(self):
+        summary, programs = rt.pair(self.mapping, self.runs)
+        for key, aggregate in summary.items():
+            group = [r for r in programs if r["processor"] == key]
+            for prefix in ("prior", "replay"):
+                total_us = sum(r[prefix + "_all_us"] for r in group)
+                self.assertEqual(total_us, aggregate[prefix + "_all_ms"] * 1000)
+                self.assertGreaterEqual(total_us, aggregate[prefix + "_ms"] * 1000)
+        self.assertGreater(summary["fe"]["replay_all_ms"], summary["fe"]["replay_ms"])
+
+    def test_shorter_period_can_lose(self):
+        text = rt.render()["width_rows.tex"]
+        row = next(line for line in text.splitlines() if line.startswith("0.72 & 0.52"))
+        values = row.split(" & ")
+        self.assertLess(D(values[2]), D(values[3]))
+        self.assertEqual(values[4:6], ["515.68", "499.32"])
+        self.assertEqual(values[-1].strip(), r"3 \\")
+
+    def test_evidence(self):
+        for name, data in rt.render().items():
+            self.assertEqual((rt.DATA / name).read_text(), data, name)
+
+    def test_reject_extra_variable(self):
+        self.factors["y72r"]["yosys-abc"] = self.pins["abc"]
+        with self.assertRaisesRegex(ValueError, "Extra change"):
+            rt.check_factors(self.factors, self.crossed, self.mapping, self.pins)
+
+    def test_no_missing_pair(self):
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            rt.check_factors(self.factors, self.crossed[:-1], self.mapping, self.pins)
+
+    def test_reject_changed_run(self):
+        for field in ("cycles", "trace", "image_sha256", "retired", "result"):
+            with self.subTest(field=field):
+                records = [dict(r) for r in self.runs]
+                entry = next(r for r in records if r["processor"] == "issue2")
+                entry[field] = "0"
+                with self.assertRaises(ValueError):
+                    rt.pair(self.mapping, records)
+
+    def test_preserve_timeout(self):
+        next(r for r in self.runs if r["processor"] == "zmul")["cycles"] = "500000"
+        with self.assertRaisesRegex(ValueError, "timeout"):
+            rt.pair(self.mapping, self.runs)
+
+
+if __name__ == "__main__":
+    unittest.main()
