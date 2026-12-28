@@ -96,3 +96,76 @@ checks PC, instruction encoding and the corresponding write or store.
 
 No cache frequency or benchmark speedup is inferred from this
 check. Use the original executable for program measurements.
+
+## Twelve isolated Cairn10 blocks
+
+Use the [original timing laboratory](../blocks/README.md) and retain
+its original 99 generated inputs. For the second run use the
+[matched generator](https://github.com/Ypologist/KryptoNyte/tree/ea1e7d13c75ae8ad53a772d4e12bcd21f79cd2b1/tests/sim)
+to export the CPU revision `54c145921222b6938016a8adc598b291c247d5b2`.
+Keep the same HardFloat source and top names. From the exported
+`rtl/SummitNyte/rv64gc` run the following commands with the environment
+from that laboratory. Set `S` to the exported `tests/sim/summit` and
+`PD` to the matched `physical_design/asap7` scripts. Use absolute
+scratch paths without spaces for the map. Keep both original and
+replayed netlists.
+
+~~~bash
+set -eo pipefail
+export LC_ALL=C
+python3 prepare.py
+sbt 'runMain scabook.riscv.GenerateSummit cairn10'
+SV="$PWD/generated/cairn10"
+JOBS=1 bash "$S/check-intake.sh" "$SV" "$WORK/queue"
+rtl=$(cd "$SV" && LC_ALL=C sha256sum *.sv | LC_ALL=C sort -k2 | sha256sum | cut -d' ' -f1)
+while IFS=, read -r name top rest; do
+    if [[ "$name" == name ]]; then continue; fi
+    python3 -B "$PD/replay_point.py" "$name" "$top" "$SV" \
+        --sha256 "$rtl" --lef "$LEF"
+done < "$BOOK/Latex/chapter20/blocks/modules.csv"
+~~~
+
+[blocks.csv](blocks.csv) uses the units and endpoint fields of
+[modules.csv](../blocks/modules.csv). The [report hashes](block_reports.csv)
+bind each row to the new RTL, mapped circuit and two setup reports.
+The timing parser accounts for the new Yosys statistics layout and
+excludes hierarchy markers from physical cell counts. [The checker](compare_blocks.py)
+uses the original launch, logic, setup and path-group consistency tests.
+No sum over nested blocks represents chip area. The intake driver again
+checked 40,828 presentations in 4,088 edges, including 31 precise
+substitutions. These counts belong to the decoder test.
+
+### The 188-flop difference
+
+Repeat just the `short` map with the old RTL, a fresh output name and
+its archived manifest hash. The resulting netlist and DFF dump were
+byte-identical to the current map of regenerated RTL. Both synthesis
+logs already differ in generic positive-edge flip-flops before
+`dfflibmap` and ABC. The 1,176 other flops at that step take the
+totals from 4,599 and 4,411 to 5,775 and 5,587. Mapped and STA
+inventories agree within each build. Signal names can move across
+hierarchical boundaries during flattening.
+
+To test the mapped logic, set `FIRST` and `FRESH` to the two absolute
+`netlist.v` paths for `InletShort`. With the matched Verilator, Yosys,
+Python and `ASAP7_LIB`, run
+
+~~~bash
+bash "$BOOK/Latex/chapter20/replay/short/verify.sh" \
+    "$SV" "$FIRST" "$FRESH" "$WORK/short-test"
+~~~
+
+The [driver](short/drive.cpp) samples the Verilated module after
+each rising edge. [Stimuli](short/stimulus.py) use seed `0x1e7`,
+three element widths, scalar and vector operations, rounding modes,
+tails and delayed addends. The test resets the valid pipeline at
+the start and again inside each sequence. [The comparison](short/check.py)
+uses bit-parallel simulation of single-clock AND-inverter graphs made
+from the Liberty functions and each mapped netlist. It checks the valid
+signal on every port every cycle and gates data, tags and flags with
+the reference valid signal. It uses the full symbol table because
+the sidecar port map omits the three constant divide-by-zero flag
+outputs. It checks those constants too. [Digests and counts](short/witness.json)
+refer to this bounded comparison. Arithmetic ISA conformance,
+universal equivalence, timing and full-processor performance are
+different questions.

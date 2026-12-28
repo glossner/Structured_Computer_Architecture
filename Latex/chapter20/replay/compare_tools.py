@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import re
 
+import compare_blocks
+
 HERE = Path(__file__).resolve().parent
 BASE = HERE.parent
 GUESTS = 22
@@ -221,7 +223,8 @@ def generate():
         tex.append(f"{r['name']} & {r['cycles']:,} & {D(r['ipc']):.3f} & "
                    f"{r['prior_ps']:,.2f} & {r['replay_ps']:,.2f} & "
                    f"{r['prior_ms']:,.2f} & {r['replay_ms']:,.2f} " + r"\\")
-    return {"window_rows.tex": windows(rows, read(BASE / "runs.csv")),
+    return {"block_rows.tex": compare_blocks.panel(read, by),
+            "window_rows.tex": windows(rows, read(BASE / "runs.csv")),
             "unit_rows.tex": units(by(read(HERE / "units.csv"), "name")),
             "paired.csv": csv_text(rows), "times.csv": csv_text(times),
             "comparison_rows.tex": row_macro("Serial", tex)}
