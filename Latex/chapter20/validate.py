@@ -386,3 +386,7 @@ if __name__=='__main__':
     verify_intervals()
     from blocks.report import verify as verify_blocks
     verify_blocks()
+    from guests.report import verify as verify_guests
+    from guests.steps import verify as verify_steps
+    verify_guests()
+    verify_steps()
