@@ -1,5 +1,8 @@
 # SummitNyte laboratory
 
+[Cairn10](cairn/README.md) in v1.54.0 compares two ways to choose
+which retiring branch trains each history predictor.
+
 [Fjord10](fjord/README.md) in v1.53.0 follows scalar floating-point
 loads and stores from dispatch through forwarding and retirement.
 
