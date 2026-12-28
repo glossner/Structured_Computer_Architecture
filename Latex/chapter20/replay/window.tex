@@ -1,0 +1,34 @@
+\input{chapter20/replay/window_rows}
+\paragraph{Put a price on the extra space.}
+We repeated the comparison with the tool versions from
+Section~\ref{sec:rv32_mapper_replay}. Check the programs one by one.
+Every program took the same number of cycles on the two machines.
+In particular, equal suite totals did not hide gains on some programs
+and losses on others.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& Full & Replay area & \multicolumn{2}{c}{Period (ps)}
+& \multicolumn{2}{c}{Suite time (ms)}\\
+\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Window & cycles & ($\mu$m$^2$) & First & Replay & First & Replay\\
+\midrule
+\SummitWindowReplayRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+The periods come from mapped ASAP7 TT paths before placement.
+Allowing paths through ports gives the same limits here. Both
+repeat paths start at an instruction register and end in the
+floating-point register file. The larger window and its result
+storage cost about 40 percent more mapped area.
+
+\summitquestion{How many clocks would W320 have to save to pay
+for its longer period?}
+{For a faster run W320 needs fewer than
+$43{,}319{,}944\times 7{,}750.9756/7{,}766.1240$ clocks.
+It would have to save at least 84,499. Removing a full-window
+indication alone saved none.}

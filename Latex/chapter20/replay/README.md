@@ -37,6 +37,11 @@ A physical replay requires the tools and generated circuits below.
    from the [exported design](https://github.com/Ypologist/KryptoNyte/blob/ab2616ddac0c43d09dc37c78735ab0850028b095/tests/sim/REPLAY.md).
    Cut uses `piped` in place of the later preset hardcoded in that
    revision's protected build script. Capture uses `flight-hart`.
+   W160 and W320 use the wide-system build with presets `small`
+   and `wide`. Check the per-program cycle counts as well as the
+   totals. The hardware changes the result storage along with the
+   reorder window. `window_rows.tex` uses only repeat maps whose
+   unrestricted and register limits coincide.
    Each comparison checks 159 architectural programs with added waits
    of zero and five. Twelve Zcb cases lie outside the specified ISA.
    The signature gate does not establish Linux or system-level coverage.

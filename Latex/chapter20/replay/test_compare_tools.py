@@ -11,6 +11,21 @@ class Replay(unittest.TestCase):
         for file, content in ct.generate().items():
             self.assertEqual(content, (ct.HERE / file).read_text())
 
+    def test_per_program_window_cycles(self):
+        results, _ = ct.comparison(self.checks, self.guests)
+        jobs = ct.read(ct.BASE / "runs.csv")
+        pair = [r for r in jobs if r["name"] == "W320"]
+        for item, delta in zip(pair, (1, -1)):
+            item["cycles"] = str(int(item["cycles"]) + delta)
+        with self.assertRaisesRegex(ValueError, "Window program cycles"):
+            ct.windows(results, jobs)
+
+    def test_unmatched_window_boundary(self):
+        results, _ = ct.comparison(self.checks, self.guests)
+        next(r for r in results if r["name"] == "W160")["replay_all_ps"] += 1
+        with self.assertRaisesRegex(ValueError, "Interface limits"):
+            ct.windows(results, ct.read(ct.BASE / "runs.csv"))
+
     def test_boundaries(self):
         aggregate, times = ct.comparison(self.checks, self.guests)
         for design in aggregate:
