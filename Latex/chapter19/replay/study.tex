@@ -133,6 +133,41 @@ below 2,715.18\,ps to win. The available margin is about 4.75\,ps.
 Its mapped period is 3,817.19\,ps. The estimated execution time
 therefore rises by 40.6\%, despite the higher IPC.}
 
+\paragraph{Does the earlier redirect pay for itself?}
+Return to the 22 programs in Table~\ref{tab:control_cycles}.
+The first two designs recover at retirement. The last two
+recover at execution. Within each pair, the second design can
+choose either ready instruction from a shared pool. The new runs
+reproduce the complete retirement streams and all four cycle totals.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& & & \multicolumn{2}{c}{Replay period (ps)} & \multicolumn{2}{c}{Suite time (ms)}\\
+\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Build & Cycles & IPC & R2R & All paths & First & Replay\\
+\midrule
+\ReplayControlRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Keep the shared selector. How short must the clock
+period be for earlier recovery to pay off?}
+{The change saves $403{,}473{,}905-365{,}525{,}529=37{,}948{,}376$
+clocks. To tie the replay of \texttt{unified}, multiply its
+$1{,}611.2842$\,ps period by the ratio of these two cycle totals.
+The limit is $1{,}778.57$\,ps. The combined design needs
+$3{,}053.27$\,ps in this map. Both toolchains favor
+\texttt{unified} for elapsed time.}
+
+Here we divide total instructions by total clocks and estimate time
+from the register paths. The earlier budget in
+Section~\ref{sec:issue_recovery} starts from the banked selector
+and compares geometric means. Changing the reference or the
+workload weights changes the break-even period.
+
 The \href{https://github.com/Ypologist/KryptoNyte/blob/ab2616ddac0c43d09dc37c78735ab0850028b095/tests/sim/REPLAY.md}{replay procedure}
 records the source revision and tool versions. The companion files in
 \texttt{chapter19/replay} pair the two estimates with each completed

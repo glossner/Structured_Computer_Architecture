@@ -25,6 +25,17 @@ class ReplayTests(unittest.TestCase):
         for key in rt.WIDTH:
             self.assertEqual(summary[key]["replay_ps"], D(summary[key]["all_ps"]))
 
+    def test_early_redirect_budget(self):
+        summary, _ = rt.pair(self.mapping, self.runs)
+        keys = ("specu", "unified", "early", "combined")
+        self.assertEqual({summary[k]["retired"] for k in keys}, {236802283})
+        a, b = summary["unified"], summary["combined"]
+        self.assertEqual(a["cycles"] - b["cycles"], 37948376)
+        self.assertEqual(round(a["replay_ms"] * 10**9 / b["cycles"], 2), D("1778.57"))
+        for field in ("prior_ms", "replay_ms"):
+            self.assertEqual(min(keys, key=lambda k: summary[k][field]), "unified")
+        self.assertEqual(min(keys, key=lambda k: summary[k]["cycles"]), "combined")
+
     def test_window_tradeoff(self):
         summary, _ = rt.pair(self.mapping, self.runs)
         small, large = (summary[k] for k in ("quad32", "quad64"))

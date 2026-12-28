@@ -190,13 +190,17 @@ def render():
         winner = 2 if t2 < t3 else (3 if t2 > t3 else "tie")
         out.append(f"{ver[build[0]]} & {ver[build[1]]} & {a:.2f} & {b:.2f} & "
                    f"{t2:.2f} & {t3:.2f} & {winner} " + r"\\")
-    out.extend(["}", r"\newcommand{\ReplayWindowRows}{%"])
-    for key in ("pair32", "quad32", "quad64"):
-        r = summary[key]
-        out.append(r"\texttt{" + key + "} & " +
-                   f"{r['cycles']:,} & {D(r['total_ipc']):.4f} & "
-                   f"{r['replay_ps']:,.2f} & {D(r['all_ps']):,.2f} & "
-                   f"{r['prior_ms']:,.2f} & {r['replay_ms']:,.2f} " + r"\\")
+    for label, designs in [
+        ("Window", ("pair32", "quad32", "quad64")),
+        ("Control", ("specu", "unified", "early", "combined")),
+    ]:
+        out.extend(["}", r"\newcommand{\Replay" + label + "Rows}{%"])
+        for key in designs:
+            r = summary[key]
+            out.append(r"\texttt{" + key + "} & " +
+                       f"{r['cycles']:,} & {D(r['total_ipc']):.4f} & "
+                       f"{r['replay_ps']:,.2f} & {D(r['all_ps']):,.2f} & "
+                       f"{r['prior_ms']:,.2f} & {r['replay_ms']:,.2f} " + r"\\")
     out.append("}")
     return {**replay_fp.render(BASE, rows, csv_text),
             **replay_legacy.render(BASE, rows, csv_text),
