@@ -62,3 +62,32 @@ A physical replay requires the tools and generated circuits below.
    has a virtual clock and no register pair. These units have no
    whole-program times. Neither a single unit nor a different cache
    configuration supplies the period for another design.
+
+## Signature observation on the two cache controls
+
+The [bank observer and reproduction instructions](https://github.com/Ypologist/KryptoNyte/blob/b20398619c5118f6df58f708b37079b24b0273cc/tests/sim/REPLAY.md)
+apply only to these two early single-hart designs. Use each source revision
+and target in [observer.csv](observer.csv) with the original
+`tests/sim/summit/build-spatial.sh` and the archived ACT3 corpus.
+The top is `Spatial` in both builds. In a separate directory relink the
+observer to the same generated objects. Keep the simulator and archive
+digests before and after. The file records the raw regenerated RTL and the
+earlier manifest after checking every source file up to the firtool banner.
+
+Each row counts passing signatures at one wait setting. The original driver
+rejected 316 runs per core for effects after the host store. The intermediate
+exit-loop check ran only on Cache. A blank cell marks the unrun comparison.
+The final five bins count additional clocks from mailbox visibility to the
+last acknowledged write. They come from the observer log on each test,
+including zero. The set of passing cases and the input manifest match the
+serial gate. The two event counts sum the verified exit retirements over
+159 logs per setting, starting with the mailbox store. To check the
+epilogue, use the [Spike log reader](https://github.com/Ypologist/KryptoNyte/blob/b20398619c5118f6df58f708b37079b24b0273cc/tests/sim/replay_spatial.py)
+and compare the digest of its `records.sha256` with `loop_manifest`.
+Both observer trials used the same 159 records. After the first store,
+the expected sequence repeats a jump, AUIPC and a store. In 33 programs
+the jump is compressed. The [event matcher](https://github.com/Ypologist/KryptoNyte/blob/b20398619c5118f6df58f708b37079b24b0273cc/tests/sim/replay_exit.inc)
+checks PC, instruction encoding and the corresponding write or store.
+
+No cache frequency or benchmark speedup is inferred from this
+check. Use the original executable for program measurements.

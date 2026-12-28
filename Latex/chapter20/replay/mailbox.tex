@@ -1,0 +1,33 @@
+\subsection{When can the simulator read the answer?}
+\label{sec:summit-signature-drain}
+
+Consider two stores, first to the answer buffer in bank~A, then
+to the completion mailbox in bank~B. The processor retires them in
+order. Bank~B can finish first. A simulator that reads backing memory
+at that instant may still see the old value in bank~A.
+
+We encountered this problem while replaying 159 architecture tests
+with two memory wait settings on each of Cache and ReadPair. The
+original driver accepted just 2 of 318 runs on each design. It rejected
+effects after the first mailbox store. The test program itself can
+repeat that store in its exit loop while the banks drain.
+
+For Cache we first checked each subsequent retirement against that
+program's exact exit loop in Spike. This brought the count to 309.
+Nine signatures still differed. A second observer also tracked each
+bank's pending write through the handshake at backing memory. It checked
+the address and data, allowed the normal clock to run until all writes
+completed and then read the signature. On the same processor objects
+all 318 signatures matched on each design. Only the observer changed.
+
+\summitquestion{Could a fixed delay of one clock after the mailbox
+write replace the drain check?}
+{No. At the longer wait, 150 of 159 cases needed no extra clocks
+and six needed one. The other three needed two, three and four clocks
+respectively. A one-clock delay would still leave three cases too
+early. Test completion depends on which writes have finished.
+The benchmark runs keep their original driver and timing boundary.}
+
+The signature test checks the final answers and the exit sequence.
+It does not compare every earlier instruction or establish that
+software may use an ordinary store as a general memory fence.

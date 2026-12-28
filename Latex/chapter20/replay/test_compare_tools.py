@@ -41,6 +41,18 @@ class Replay(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "wait settings"):
             ct.comparison(self.checks, self.guests)
 
+    def test_hidden_bank_delay(self):
+        rows = ct.read(ct.HERE / "observer.csv")
+        rows[1].update(delay0="159", delay1="0", delay2="0", delay3="0", delay4="0")
+        with self.assertRaisesRegex(ValueError, "Bank drain"):
+            ct.observer(rows, self.checks["Control"])
+
+    def test_missing_is_not_zero(self):
+        rows = ct.read(ct.HERE / "observer.csv")
+        rows[-1]["loop_only"] = "0"
+        with self.assertRaisesRegex(ValueError, "exit comparison"):
+            ct.observer(rows, self.checks["Control"])
+
     def test_illegal_interface(self):
         self.checks["Control"]["interface_ps"] = "99999"
         with self.assertRaisesRegex(ValueError, "Unrestricted"):
