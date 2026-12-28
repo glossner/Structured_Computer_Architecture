@@ -219,3 +219,44 @@ operation can finish. In [the dependent test](https://github.com/Ypologist/Krypt
 every recheck occupies a clock. The equation `clocks = nodes + retries`
 applies to that single chain. Several independent ports can retry or
 complete on the same clock.
+
+## Check memory ordering on five two-hart implementations
+
+The [ordering test](test_ordering_replay.py) reconstructs the two raw
+`outcomes.csv` files from [the original rows](../litmus.csv) and checks
+their SHA-256 digests against the repeats. Compare each result to the
+permitted set with `validate.py --herd` as above. Equal digests show
+that these particular schedules repeated. Another permitted schedule
+can produce a different digest.
+
+Use the same 36 BASIC_2_THREAD tests and herd log at
+[08728edcd99c](https://github.com/litmus-tests/litmus-tests-riscv/tree/08728edcd99c).
+The runner uses each executable basename as the column label. Supply
+these paths in order, using symbolic links if necessary.
+
+| Executable | KryptoNyte source | Preset |
+| --- | --- | --- |
+| Protected | 9956a4ead737edaa7ad197d7a5984d5fde47fcaa | protected |
+| Spatial | c11783fcdd6eb72a4bc4a819ee4813cddd94a36a | spatial |
+| Twin | 3a1bf6b0390c412bac5d9581ebaf633749129cfc | twin |
+| GuardedTwin | bbb7d561fb5ee3aee912112df6c1dee695219df7 | guarded-twin |
+| read-pair-twin-1 | 87e26066acb7f774dfd22bded9b1ce9056361222 | read-pair-twin |
+
+Use the [first runner](https://github.com/Ypologist/KryptoNyte/blob/3a1bf6b0390c412bac5d9581ebaf633749129cfc/tests/sim/summit/litmus.py)
+with the first four executables. Use the
+[port runner](https://github.com/Ypologist/KryptoNyte/blob/87e26066acb7f774dfd22bded9b1ce9056361222/tests/sim/summit/litmus.py)
+with the fifth. The Twin implementation here is the later tested
+snapshot. Its hardware matches `6e3976f`, which also records the paired
+stream and FP tests. The revision of the earliest local Twin build
+was not recorded.
+
+~~~sh
+python3 -B "$FIRST/litmus.py" "$LITMUS" "$OUT/four" \
+  "$BIN/Protected" "$BIN/Spatial" "$BIN/Twin" "$BIN/GuardedTwin"
+python3 -B "$PORT/litmus.py" "$LITMUS" "$OUT/port" "$BIN/read-pair-twin-1"
+sha256sum "$OUT"/{four,port}/outcomes.csv
+~~~
+
+Each invocation also runs Spike once per test. Check the 36 common
+observations before counting them once. The total is 612 + 180 − 36
+= 756 observations, including 36 × 5 × 4 hardware schedules.

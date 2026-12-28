@@ -220,6 +220,18 @@ extensions exercised only previously observed states. Across all
 pairs in the logs.
 Spike supplied another 36 observations. This experiment neither
 enumerates all interleavings nor proves memory-model compliance.
+The second toolchain reproduced all 720 hardware observations
+and the 36 Spike observations, each under its own test and wait
+schedule.
+
+\summitquestion{In the unfenced store-buffering test, with no added
+wait, Spike read $(0,1)$ and Protected read $(1,1)$. Should we reject
+the hardware result?}
+{No. Each hart stores 1 to its own word and loads the other word
+into \texttt{x7}. Both stores can become visible before either
+load. That gives $(1,1)$, one of four outcomes allowed for this
+test. Comparing with a single execution of Spike would reject
+that legal ordering.}
 
 \section{Booting a system is a separate experiment}
 \label{sec:summit-linux}
