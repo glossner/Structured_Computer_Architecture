@@ -62,6 +62,30 @@ class ReplayTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     rt.replay_paths.check(trial, mapping)
 
+    def test_linked_fusion_controls(self):
+        table, _ = rt.pair(self.mapping, self.runs)
+        records = rt.rows(rt.DATA / "pairs.csv")
+        controls = {k: rt.rows(rt.BASE / k / "controls.csv") for k in ("calls", "indexed")}
+        times = rt.replay_pairs.check(records, controls, table)
+        self.assertEqual(len(times), 30)
+        for k in ("fusion", "fusion2"):
+            self.assertEqual(table[k]["cycles"], table["drain"]["cycles"])
+            self.assertGreater(table[k]["replay_ms"], table["drain"]["replay_ms"])
+        for link in ("no-relax", "relax"):
+            loop = {t["core"]: t["repeat_us"] for t in times if
+                    t["image"] == link and t["wait"] == "0"}
+            self.assertLess(loop["fusion2"], loop["drain"])
+            self.assertLess(loop["drain"], loop["fusion"])
+        a, b = table["drain"], table["indexed"]
+        self.assertEqual(a["replay_ps"], b["replay_ps"])
+        self.assertEqual(a["cycles"] - b["cycles"], 1793993)
+        self.assertEqual(round(a["replay_ms"] - b["replay_ms"], 3), D("1.179"))
+        for key in ("fields", "observed", "sig", "binary", "core"):
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                trial = [dict(r) for r in records]
+                trial[0][key] = "0" * 64
+                rt.replay_pairs.check(trial, controls, table)
+
     def test_bypass_break_even(self):
         rows, _ = rt.pair(self.mapping, self.runs)
         s0, s1, s2, s3 = (rows[k] for k in ("staged", "cycle1", "cycle2", "cycle"))

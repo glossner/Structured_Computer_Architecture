@@ -297,3 +297,28 @@ for the ideal clock. D5 and D6 have identical ordered cell records,
 including the individual loads and fanouts. Their netlist hashes
 differ. Keep the first maps in [the trial data](../trials.tex)
 separate from this comparison.
+
+## Two fusion experiments with the same D7 control
+
+Use the hashes from [calls](../calls/controls.csv) and
+[indexed loads](../indexed/controls.csv) to select all six linked
+ELFs. The new runs used D7's verified generated input with each
+experiment's observer. Follow [check_calls.sh](https://github.com/Ypologist/KryptoNyte/blob/135ffda3d12060430cae7f12e077cece6c5cf15d/tests/sim/check_calls.sh)
+and [check_indexed.sh](https://github.com/Ypologist/KryptoNyte/blob/604564f28a0675ea3872e3ddcc3b45924fcb0adf/tests/sim/check_indexed.sh)
+for the two memory settings and the per-instruction Spike checks.
+Four initial GNU links produced different ELF hashes despite
+identical `objcopy -O binary` output. Their file symbols included
+object names. For the recorded comparisons we reran the simulator
+on the exact archived ELF files. Both Clang links already matched.
+All 30 signatures, cycle logs, retirement and execution files
+matched the original bytes for the same core, link and wait setting.
+
+[pairs.csv](pairs.csv) hashes each raw file and the counters from
+the two directed study readers. The observation is compact,
+sorted JSON with integers for counts. [pair_times.csv](pair_times.csv)
+recomputes all times in microseconds. Keep these controls separate
+from the 22 whole programs. For those, `fusion` and `fusion2`
+use the call observer and `indexed` the indexed observer with
+`D7_CALL_COUNTS=1` and the corresponding `window.py` entry point.
+All three repeated the 40 architectural cases with and without
+memory waits. Their clocks use the same mapping lock as D7.

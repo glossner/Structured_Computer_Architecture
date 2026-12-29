@@ -12,6 +12,7 @@ import statistics
 import replay_multiply
 import replay_legacy
 import replay_fp
+import replay_pairs
 import replay_paths
 
 BASE = Path(__file__).resolve().parent
@@ -220,6 +221,7 @@ def render():
                    f"{r['replay_ms']:,.3f} " + r"\\")
     out.append("}")
     return {**replay_fp.render(BASE, rows, csv_text),
+            **replay_pairs.render(BASE, rows, csv_text, summary),
             **replay_multiply.render(BASE, rows, csv_text),
             **replay_legacy.render(BASE, rows, csv_text),
             "paired.csv": csv_text(list(summary.values())), "times.csv": csv_text(programs),

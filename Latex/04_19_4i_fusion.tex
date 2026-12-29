@@ -233,6 +233,18 @@ estimated time there. Keep D7 for that workload.}
 Even in the dense loop, cycle savings of 9.24\% and 7.67\% leave
 F1 slower at its own clock.
 
+\paragraph{Repeat the decision with a second mapping.}
+All 18 directed comparisons and the 22 programs per design
+reproduced the first cycle counts. The repeat gives D7, F1 and F2
+register periods of 657.3441, 759.4496 and 678.8445\,ps. The
+unrestricted periods agree. F1 still waits on the target adder.
+In F2 the path from the ROB count to completion storage now
+sets the limit. Without relaxation or added memory waits,
+F2 takes an estimated $30{,}271\times678.8445/10^6=20.5493$\,$\mu$s
+against 21.9231\,$\mu$s for D7. On the suite it still
+loses, 336.624 versus 325.962\,ms. The gap shrinks to 3.27\%
+even though the opportunities for fusion have not changed.
+
 The proposed source in PR \#71, revision \texttt{b4cf8f09a1ac},
 includes \texttt{FusionPrecisionSpec}. Each core passed the 40 Spike
 comparisons at both memory settings and all 22 retirement digests.

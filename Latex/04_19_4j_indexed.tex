@@ -185,6 +185,22 @@ of Section~\ref{sec:cpu_cumulative}. The extra 1,814 flops and
 logic cost 7.02\% in area for 1.178\,ms of estimated time saved. We keep D7 as the
 control. The next experiment also leaves fusion disabled.
 
+\paragraph{What survives the repeat?}
+All 12 directed comparisons and all 22 program runs reproduced
+their original counts. The repeated maps put D7 and Index on
+the same issue path at 657.3441\,ps. Each also meets that period
+when we include the interfaces. Index needs 7.07\% more mapped
+area.
+
+\RVWorked{Should we multiply the 736,475 folds by the clock
+period to estimate the saving?}
+{Use the measured cycle difference. A saved issue slot need not
+advance retirement, while an earlier result can shorten several
+dependent waits. The repeat gives
+$(495{,}877{,}773-494{,}083{,}780)\times657.3441/10^9
+=1.179$\,ms. This compares 325.962 with 324.783\,ms of
+estimated time on the same work.}
+
 Proposed PR \#72, revision \texttt{a370ba8563f4}, passed 40 Spike comparisons
 per core at both memory settings, all 22 retirement digests and
 12 directed kernel runs.
