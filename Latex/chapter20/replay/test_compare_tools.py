@@ -59,7 +59,10 @@ class Replay(unittest.TestCase):
     def test_repeat_whole_core_budgets(self):
         rows, times = ct.comparison(self.checks, self.guests)
         self.assertEqual(len(times), 11 * 22)
-        self.assertEqual(len(ct.system_rows(rows).splitlines()), 12)
+        table = ct.system_rows(rows).splitlines()
+        self.assertEqual(table[1], r"\newcommand{\SummitReplaySystemRows}{%")
+        self.assertEqual(table[-1], "}")
+        self.assertEqual(sum(line.endswith(r"\\") for line in table), 11)
         with self.assertRaisesRegex(ValueError, "coverage"):
             ct.system_rows(rows[:-1])
         points = ct.by(rows, "name")
