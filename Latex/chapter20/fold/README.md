@@ -22,6 +22,41 @@ python3 -B report.py
 python3 -B -m unittest test_fold.py
 ~~~
 
+## Repeat the recovery check
+
+Use the [matched tools](../replay/README.md) with CPU revision
+`9a3ac79`. The only file changed since `dbf8ad3` is
+`tests/sim/summit/fold.py`. From that CPU tree run the following with
+`OUT` set to a new absolute output directory.
+
+~~~sh
+S=tests/sim/summit
+bash "$S/build-terrace.sh" fold terrace
+SIM="$PWD/rtl/SummitNyte/rv64gc/build/fold/terrace/VConfluence"
+python3 -B "$S/fold.py" "$SIM" "$OUT/direct" --direct
+python3 -B "$S/fold.py" "$SIM" "$OUT/cached"
+~~~
+
+From the textbook's `chapter20/fold` folder, keep both paths in
+the same comparison. The checked table includes every counter and
+the retirement fingerprints for each wait and switch setting.
+
+~~~sh
+python3 -B - "$OUT" <<'PY'
+from pathlib import Path
+import sys
+from collect import directed
+out = Path(sys.argv[1])
+directed(out / "direct", out / "cached", out)
+PY
+cmp "$OUT/directed.csv" directed.csv
+~~~
+
+The repeat also compared the original and new raw trace and counter
+files byte for byte, including retirement clocks. These clocks are
+excluded from the stream hash to permit comparisons across memory
+paths. A matching hash alone would miss a timing change.
+
 ## Rebuild the tables from local receipts
 
 Run the CPU build, directed tests and GU100 launches in the CPU instructions. Preserve the original `duet.py` output layout and create a `pass.rc` containing 0 in each launch directory only after the command exits successfully. Use subdirectories `r0-f0/1-gzu`, `r0-f1/1-gzu` and so on, with one subdirectory per measured switch setting and image. Include `r2-f3` for both inputs. The application directory contains the two prior image subdirectories with their unchanged `code.elf` files.
