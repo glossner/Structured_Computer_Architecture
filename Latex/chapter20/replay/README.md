@@ -289,3 +289,49 @@ basic Linux boot record that are independent of the new simulator
 binary's identity. The firmware, kernel, device tree and initramfs
 digests must still match. The reset-to-shell counter is separate from
 the user-mode intervals.
+
+## Replay the two 100-iteration inputs on direct memory
+
+Use the binaries and timer boundaries in the [Crest experiment](../crest/README.md).
+The [build exporter](https://github.com/Ypologist/KryptoNyte/blob/927da0a6c5ba2f06cdcf294dc7d52cb5a32979f0/tests/sim/replay_build.py)
+prepared the source at each revision with the current profile. Use
+[Paired](https://github.com/Ypologist/KryptoNyte/tree/9bf31ad4eb6bc3d2032db4a9740f17674a7cf1c1)
+for the FIFO control and [7758a3c](https://github.com/Ypologist/KryptoNyte/tree/7758a3c4e75cb6e66d2c84fa255861e4b6d05ccc)
+for Crest4, Crest8 and the common timer driver. The Paired version in the
+22-program mapping experiment has different fetch logic. Its period
+does not belong to this run.
+
+Set `FIFO` and `CREST` to those two prepared trees and `RESULTS` to a
+fresh directory. Follow the CoreMark build instructions above to
+place each exact `code.elf` under the corresponding core and input.
+Use the same pinned HardFloat checkout and Chisel tool settings.
+
+~~~sh
+for core in paired crest4 crest8
+do
+    tree="$CREST"
+    if [ "$core" = paired ]; then tree="$FIFO"; fi
+    (cd "$tree" && bash tests/sim/summit/build-wide.sh "$core") || exit 1
+    for key in gzu gzu-validation
+    do
+        python3 -B "$CREST/tests/sim/summit/gu100.py" \
+          --sim "$tree/rtl/SummitNyte/rv64gc/build/$core/VSummitSystem" \
+          --out "$RESULTS/$core" --case "$key" || exit 1
+    done
+done
+python3 -B replay/check_crest.py "$RESULTS"
+~~~
+
+The last command runs in `Latex/chapter20`. It checks both images, all 42
+direct fields per run and 20 additional fields per Crest run against
+the original tables. The timer excludes setup and validation. The
+stream comparison includes them. Changing one issue loss to a
+different category fails even if the total and the timer stay fixed.
+
+[The six receipts](crest_runs.csv) identify each source, ELF, generated
+file list, executable, timer log, counter log and observation. The
+observation digest covers the two collected dictionaries in key
+order, with a null slot record for Paired. Use `--exact` to compare
+both log files byte for byte. Host paths and compiler options may
+change the simulator hash on another machine. Record that hash
+separately when repeating the exercise.
