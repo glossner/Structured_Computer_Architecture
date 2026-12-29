@@ -30,6 +30,38 @@ class ReplayTests(unittest.TestCase):
         self.assertGreater(rows["staged"]["replay_ps"], 1000)
         self.assertLess(rows["retimed"]["replay_ms"], rows["deep"]["replay_ms"])
 
+    def test_issue_budget_replay(self):
+        results, _ = rt.pair(self.mapping, self.runs)
+        d5, d6, d7 = [results[k] for k in rt.replay_paths.KEYS[1:]]
+        self.assertEqual(d5["replay_ms"], d6["replay_ms"])
+        self.assertEqual(d6["replay_ps"] - d7["replay_ps"], D("0.0814"))
+        self.assertEqual(round(1000 * (d6["replay_ms"] - d7["replay_ms"]), 2), D("40.36"))
+        self.assertEqual(D(d7["replay_um2"]) - D(d6["replay_um2"]), D("18.99774"))
+        self.assertEqual(int(self.mapping["drain"]["flops"]) -
+                         int(self.mapping["drain6"]["flops"]), 7)
+        self.assertEqual({results[k]["cycles"] for k in rt.replay_paths.KEYS}, {495877773})
+        for k in rt.replay_paths.KEYS:
+            def items(key):
+                return {(r["program"], r["cycles"], r["retired"], r["trace"], r["image_sha256"])
+                        for r in self.runs if r["processor"] == key}
+            self.assertEqual(items(k), items("drain"))
+
+    def test_break_issue_path_links(self):
+        records = rt.rows(rt.DATA / "issue_paths.csv")
+        for field in ("r2r_ps", "r2r_path", "netlist_sha256", "measurements_sha256",
+                      "delay_ps", "fanout", "slew_ps", "load_ff"):
+            with self.subTest(field=field):
+                mapping = {k: dict(v) for k, v in self.mapping.items()}
+                trial = [dict(r) for r in records]
+                if field == "netlist_sha256":
+                    mapping["drain6"][field] = mapping["drain5"][field]
+                elif field in mapping["drain6"]:
+                    mapping["drain6"][field] = "0"
+                else:
+                    next(r for r in trial if r["processor"] == "drain6")[field] = "777"
+                with self.assertRaises(ValueError):
+                    rt.replay_paths.check(trial, mapping)
+
     def test_bypass_break_even(self):
         rows, _ = rt.pair(self.mapping, self.runs)
         s0, s1, s2, s3 = (rows[k] for k in ("staged", "cycle1", "cycle2", "cycle"))

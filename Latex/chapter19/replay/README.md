@@ -278,3 +278,22 @@ object name in the ELF string table. Its load segments agreed.
 We also ran all 18 cases with the exact archived ELF files,
 checked by adding `--exact`. The two runs matched the earlier
 signature, retirement trace, execution log and counter log in every case.
+
+## Where the issue path becomes critical
+
+In [mapping.csv](mapping.csv) the keys `drain1` through `drain6`
+and `drain` denote D1 through D7. For the last four designs the
+fresh `measurements_sha256` agrees across all 40 raw fields for
+each of 22 programs. The full objects are keyed by program and
+hashed as sorted, compact JSON. The [cycle and trace rows](runs.csv)
+allow independent per-image checks of the published subset.
+
+To recover [issue_paths.csv](issue_paths.csv) from those four map
+directories, run `python3 -B replay_paths.py "$MAP_ROOT"` in
+`Latex/chapter19`. The reader checks the exact mapped netlists
+and endpoints against the receipt table. The first arc includes
+clock-to-Q. The last arrival plus library setup gives the period
+for the ideal clock. D5 and D6 have identical ordered cell records,
+including the individual loads and fanouts. Their netlist hashes
+differ. Keep the first maps in [the trial data](../trials.tex)
+separate from this comparison.
