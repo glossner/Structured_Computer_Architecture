@@ -12,6 +12,26 @@ class Replay(unittest.TestCase):
         for file, content in ct.generate().items():
             self.assertEqual(content, (ct.HERE / file).read_text())
 
+    def test_second_port_accepts_and_clock_savings(self):
+        receipts = ct.by(ct.read(ct.HERE / "cache_guests.csv"), "name")
+        obs = ct.read(ct.HERE / "observer.csv")
+        runs = ct.read(ct.BASE / "runs.csv")
+        changes = ct.cache_comparison(receipts, obs, self.guests, runs)
+        self.assertEqual(changes["matmult-int"], (44227, 44227))
+        self.assertEqual(changes["wikisort"], (49246, 1209))
+        self.assertEqual(sum(n > 0 for _, n in changes.values()), 15)
+        self.assertEqual(sum(n == 0 for _, n in changes.values()), 7)
+        self.assertEqual(tuple(map(sum, zip(*changes.values()))), (594322, 304854))
+        for key, message in (("sim", "simulator"), ("beat_clocks", "setup"),
+                             ("runs_sha256", "counters")):
+            with self.subTest(field=key), self.assertRaisesRegex(ValueError, message):
+                trial = {k: dict(v) for k, v in receipts.items()}
+                trial["ReadPair"][key] = "0"
+                ct.cache_comparison(trial, obs, self.guests, runs)
+        next(r for r in runs if r["name"] == "ReadPair")["secondaryHits"] = "123"
+        with self.assertRaisesRegex(ValueError, "counters"):
+            ct.cache_comparison(receipts, obs, self.guests, runs)
+
     def test_fetch_timing_boundaries(self):
         summary, _ = ct.comparison(self.checks, self.guests)
         result = {row["name"]: row for row in summary}

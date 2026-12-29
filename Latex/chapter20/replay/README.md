@@ -102,6 +102,25 @@ checks PC, instruction encoding and the corresponding write or store.
 No cache frequency or benchmark speedup is inferred from this
 check. Use the original executable for program measurements.
 
+## Cache bandwidth with a fixed backing beat
+
+[cache_guests.csv](cache_guests.csv) links the two executable hashes
+in [observer.csv](observer.csv) to a separate set of 44 program runs.
+Use the original Spatial executable for each configuration, one hart
+and eight clocks per backing beat. Run each of the 22 [images](guests.csv)
+with `--harts 1 --latency 8 --elf code.elf --spike ref --cycles 500000000`.
+Use [evidence.py](../evidence.py) to extract the counters. Filter
+[runs.csv](../runs.csv) by design, sort by program and include the
+header and LF terminators when computing the receipt hash. Every
+field, including blanks, matched in the repeat. The executable
+hash links the observer and program trials on the same build
+machine. It need not be portable across build directories.
+
+For the [ReadPair source](https://github.com/Ypologist/KryptoNyte/tree/c6e588b799e3e8bd6ed3a1efadb1f8d1115a52a2/rtl/SummitNyte)
+inspect `Hierarchy.scala`. `io.stats.extra` counts accepted second
+lookups. Subtract the two total clock counts independently for
+each ELF. Neither of these caches has a matched whole-core map.
+
 ## Twelve isolated Cairn10 blocks
 
 Use the [original timing laboratory](../blocks/README.md) and retain

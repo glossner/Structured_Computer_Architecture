@@ -271,6 +271,22 @@ seven. The largest saving, 82,031 clocks, occurs in
 \texttt{nettle-aes}. These results describe an eight-clock
 backing beat, the shared miss records and this particular layout.
 
+The repeat used the same two simulator builds as the signature
+experiment in Section~\ref{sec:summit-signature-drain}. All 44 runs
+matched the original cycle counts and event counters program by
+program. A second hit counts an accepted load on the extra port.
+It can coincide with a hit or miss on the primary port.
+
+\summitquestion{Which program saves more clocks if \texttt{wikisort}
+uses the extra port 49,246 times and \texttt{matmult-int} uses it
+44,227 times?}
+{The hit counts alone cannot tell us. In the repeat,
+\texttt{wikisort} saves $2{,}618{,}445-2{,}617{,}236=1{,}209$
+clocks. The matrix program saves
+$5{,}841{,}295-5{,}797{,}068=44{,}227$.
+An earlier load can overlap another wait. Even the exact equality in
+the matrix totals cannot tell us which load advanced retirement.}
+
 \summitquestion{How much longer can the cache clock period become
 while preserving a speedup?}
 {The break-even ratio is $64717002/64412148=1.00473$.
