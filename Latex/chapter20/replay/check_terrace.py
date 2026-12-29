@@ -84,6 +84,49 @@ def read(path):
         return list(csv.DictReader(f))
 
 
+def bare(records, observations, root=None):
+    """The two sampler generations differ at one edge after the final retirement."""
+    fields = ("iLookup", "iHit", "dLookup", "dHit", "dAccept", "writes")
+
+    def key(row):
+        return row["width"], row["policy"], row["case"]
+
+    expected = {(w, p, seed)
+                for w, p in (("4", "cold"), ("4", "warm"), ("4", "hit3"),
+                             ("8", "cold"), ("8", "warm"))
+                for seed in ("gzu", "gzu-validation")}
+    index = {key(row): row for row in observations}
+    require(len(records) == len(observations) == 10 and
+            {key(r) for r in records} == set(index) == expected, "bare coverage")
+    for row in records:
+        w, p, seed = key(row)
+        proof = index[key(row)]
+        require(proof["observer"] == "580fdf7446f491fddb43e4117d42081ca532bf67", "timer revision")
+        body = json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
+        require(len(row) == 59 and hashlib.sha256(body).hexdigest() == proof["observation"],
+                "bare timer or collector")
+        require(int(row["clocks"]) == int(row["last"]) - int(row["first"]) + 1
+                and int(row["timed"]) == int(row["end"]) - int(row["begin"]), "bare limits")
+        delta = (1, 1, 1, 1, 1, 1) if w == "4" else (2, 2, 0, 0, 0, 0)
+        if p == "hit3":
+            delta = (0,) * len(fields)
+        require(tuple(int(proof[f]) for f in fields) == delta and
+                proof["hart_label"] == ("" if p == "hit3" else "0") and
+                (proof["first_log"] == proof["repeat_log"]) == (p == "hit3"),
+                "post-stop probes")
+        if root:
+            path = root / f"c{w}-{p}" / seed
+            for f, sha in (("roi.txt", proof["timer"]), ("rtl.log", proof["repeat_log"]),
+                           ("code.elf", row["elf"])):
+                require(hashlib.sha256((path / f).read_bytes()).hexdigest() == sha, f)
+    if root:
+        from runpy import run_path
+        results = run_path(str(ORIGINAL / "collect.py"))["bare"](root)
+        collected = [{k: str(v) for k, v in row.items()} for row in results]
+        require(collected == records, "published cache observations")
+    return index
+
+
 def check(root, measured_boot):
     for log in ("test4/dir", "test8/dir", "testpair/scalar"):
         signature_bank(root / log)
@@ -100,7 +143,10 @@ if __name__ == "__main__":
     cli.add_argument("root", type=Path, help="test directories and five recollected tables")
     cli.add_argument("boot", type=Path, help="boot.csv from the new system run")
     cli.add_argument("--linux", type=Path, help="recollected Linux CoreMark rows")
+    cli.add_argument("--bare", type=Path, help="parent of the ten CoreMark runs")
     args = cli.parse_args()
+    if args.bare:
+        bare(read(ORIGINAL / "bare.csv"), read(Path(__file__).with_name("terrace_bare.csv")), args.bare)
     check(args.root, args.boot)
     if args.linux:
         cases = linux(read(args.linux), read(Path(__file__).with_name("terrace_linux.csv")))

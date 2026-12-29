@@ -119,5 +119,29 @@ class BankReplay(unittest.TestCase):
         self.assertEqual(values["TERRACE_L1=3"], (2048, 6144, 2048, 22528, 24576))
 
 
+class BareTests(unittest.TestCase):
+    def setUp(self):
+        import check_terrace as ct
+        self.check = ct.bare
+        self.rows = ct.read(ct.ORIGINAL / "bare.csv")
+        self.edges = ct.read(Path(__file__).with_name("terrace_bare.csv"))
+
+    def test_both_inputs_at_every_setting(self):
+        cases = self.check(self.rows, self.edges)
+        self.assertEqual(len(cases), 10)
+        self.assertEqual(sum(int(r["dAccept"]) for r in self.edges), 4)
+        self.assertEqual(sum(int(r["iLookup"]) for r in self.edges), 12)
+
+    def test_wrong_stop_edge(self):
+        self.edges[0]["dLookup"] = "0"
+        with self.assertRaisesRegex(ValueError, "post-stop probes"):
+            self.check(self.rows, self.edges)
+
+    def test_wrong_counter_even_when_time_matches(self):
+        self.rows[0]["iHit"] = self.rows[0]["iLookup"]
+        with self.assertRaisesRegex(ValueError, "bare timer or collector"):
+            self.check(self.rows, self.edges)
+
+
 if __name__ == "__main__":
     unittest.main()

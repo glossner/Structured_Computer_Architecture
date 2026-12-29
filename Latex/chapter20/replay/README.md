@@ -428,3 +428,25 @@ Their reproduced timer rows are checked per active hart. For two
 harts, take the interval from the earlier start through the later
 finish, counting both edges. The full-run grant counters have a
 different boundary from that interval.
+
+### Stopping the Terrace counters
+
+For the ten bare-metal runs, append `--bare PATH` to the Terrace
+checker command, with PATH the parent of `c4-cold`, `c4-warm`,
+`c4-hit3`, `c8-cold` and `c8-warm`. The checker runs the original
+collector on the logs. [The receipt](terrace_bare.csv) records SHA-256
+for each pair of raw logs, the unchanged timer record and all 59
+collected CSV fields (compact, sorted-key JSON of strings). It also
+records the precise *first minus repeat* differences in the six
+additional timed counters. Check the cold-address files and both
+ELF digests before comparing warm runs.
+
+The [driver change](https://github.com/Ypologist/KryptoNyte/compare/686c31c4166036f961ecca1f303404fd41d0f2b2...8792ffc924d2c2b1b954afcd0af888ac9f75583b)
+clears the tracking flag after the final edge. In cold and warm
+runs the repeat also names hart zero explicitly. The first run
+counted one more instruction lookup and hit on the four-wide
+system and two on the eight-wide one. The extra data lookup, hit,
+acceptance and write occurred only at width four. These are specific
+differences in the raw `timedHierarchy` line. The same six
+whole-program counters match in both runs. Both `hit3` logs match
+byte for byte. No tolerance is applied to the results.

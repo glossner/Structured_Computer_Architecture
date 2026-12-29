@@ -385,6 +385,23 @@ three. Yet blocked bank requests change only from 249,759 to
 free port. A blocked probe and a port conflict can describe the
 same attempt. Some probes also overlap useful work.
 
+\summithead{When should a counter stop?}
+We repeated all ten runs. Each matched its full Spike comparison
+and all 59 fields in the published record. Yet the cold and warm
+diagnostic logs differ. The first sampler left counting enabled
+through the next probe after the stop edge. At width four it recorded
+one extra instruction hit and one extra data hit on an accepted
+write. At width eight it recorded two extra instruction hits. The
+revised sampler stops after the last measured edge. Both
+\texttt{hit3} runs already used that convention.
+
+\summitquestion{Should we subtract one clock from the earlier
+eight-wide cold total of 7,573,823?}
+{No. Both timers start on clock 9,814 and finish on clock
+7,583,636. Counting both edges gives 7,573,823 clocks. The extra
+probes changed diagnostic hit counters. The published lookup
+counts cover the entire run and agree exactly.}
+
 \summithead{Change hit delay while keeping capacity fixed.}
 In the \texttt{hit3} control, instruction and data hits both require
 three clocks. The simulator delays acceptance at the pins and checks
