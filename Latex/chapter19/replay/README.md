@@ -352,3 +352,18 @@ In [first100_times.csv](first100_times.csv), total_cycles and
 total_retired include the harness. The time columns use timed cycles
 except for full_ms, which uses total_cycles at the repeat register
 period. Check with `python3 -B -m unittest test_replay_coremark`.
+
+### A test assumption exposed by load steering
+
+[Shelter64](https://github.com/Ypologist/KryptoNyte/commit/926372a2605062c9a98bf4d2c997625ba1134d0c)
+reported both ordered addresses (0x80000100, 0x80000104) at
+`PrivateLoadSpec.scala:140`. The expected list contained only the
+second. The [test-only child](https://github.com/Ypologist/KryptoNyte/commit/515e38b0787cc56cb043626a6fe1651b10b3adc3)
+distinguishes consecutive single requests from simultaneous requests.
+Use the child test on the same hardware. Run
+`bash tests/sim/check_window.sh shelter64` with the pinned build
+tools. The repeat passed all nine tests, lint, directed executables
+and 44 reference comparisons at each response setting. The checks
+compare the selected port, relative grant times, ordered reads,
+retirements and register writes. Absolute clocks in the example
+come from the original trace.
