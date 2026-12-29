@@ -36,6 +36,27 @@ class Replay(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Interface limits"):
             ct.windows(results, ct.read(ct.BASE / "runs.csv"))
 
+    def test_fp_paths_and_nbody(self):
+        aggregate, times = ct.comparison(self.checks, self.guests)
+        programs = {(r["name"], r["program"]): r for r in times}
+        changes = {n for n in self.guests if
+                   programs["W320", n]["cycles"] != programs["Six", n]["cycles"]}
+        self.assertEqual(changes, {"cubic", "minver", "nbody", "st", "wikisort"})
+        base, six = (programs[k, "nbody"] for k in ("W320", "Six"))
+        self.assertEqual(int(six["cycles"]) - int(base["cycles"]), 16790)
+        self.assertEqual([f"{x['replay_all_us']/1000:.3f}" for x in (base, six)],
+                         ["5.287", "3.086"])
+        ledger = ct.read(ct.BASE / "runs.csv")
+        row, = [r for r in ledger if (r["name"], r["program"]) == ("Six", "nbody")]
+        hist = list(map(int, row["floating_hist"].split()))
+        self.assertEqual(hist[:2], [675250, 22297])
+        self.assertEqual(sum(hist[2:]), 0)
+        for group in aggregate:
+            if group["name"] in ("W320", "Six"):
+                target = {"W320": "336.43", "Six": "191.46"}[group["name"]]
+                self.assertEqual(group["replay_all_ps"], group["replay_ps"])
+                self.assertEqual(f"{group['replay_all_ms']:.2f}", target)
+
     def test_boundaries(self):
         aggregate, times = ct.comparison(self.checks, self.guests)
         for design in aggregate:

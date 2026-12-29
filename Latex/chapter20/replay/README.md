@@ -42,6 +42,11 @@ A physical replay requires the tools and generated circuits below.
    totals. The hardware changes the result storage along with the
    reorder window. `window_rows.tex` uses only repeat maps whose
    unrestricted and register limits coincide.
+   Select the `six` preset for the FP comparison at the revision in
+   [checks.csv](checks.csv). Inspect the grant histogram in the original
+   [run ledger](../runs.csv) and compare the two [per-program
+   times](times.csv) using the periods of W320 and Six. Each timing
+   estimate uses that program's own clocks on the corresponding design.
    Each comparison checks 159 architectural programs with added waits
    of zero and five. Twelve Zcb cases lie outside the specified ISA.
    The signature gate does not establish Linux or system-level coverage.
