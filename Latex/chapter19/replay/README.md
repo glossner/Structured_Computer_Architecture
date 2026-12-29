@@ -332,3 +332,23 @@ without core and design, keyed by `dsp_bench`, with the missing text
 size as JSON null. See `archived_product_trace()` for types and encoding.
 This single DSP image and the two optimization levels of the 21-program
 source suite have different inputs and separate denominators.
+
+## The first 100-iteration CoreMark comparison
+
+Follow the [CoreMark procedure](../coremark/README.md) with the same
+drivers and image files. The [check record](first100.json) locks the
+observer, reference data, full-stream comparisons and physical design
+points. Compare the generated RTL with the original after accounting
+for the compiler banner. Tag and Scout run the identical C3 image.
+Flow32 uses the Zmmul images. The 14 reference rows cover two input
+sets for each of seven builds. The ten measured intervals cover the
+eight performance rows (C3 on two cores) and two validation runs,
+CU and GU on Flow32.
+
+The per-run digest uses all 53 CSV fields as strings, sorted by key
+with compact JSON separators. The timer uses the difference of the
+retirement indices and the inclusive difference of the cycle numbers.
+In [first100_times.csv](first100_times.csv), total_cycles and
+total_retired include the harness. The time columns use timed cycles
+except for full_ms, which uses total_cycles at the repeat register
+period. Check with `python3 -B -m unittest test_replay_coremark`.
