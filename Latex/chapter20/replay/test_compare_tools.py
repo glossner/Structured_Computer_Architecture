@@ -20,6 +20,16 @@ class Replay(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Window program cycles"):
             ct.windows(results, jobs)
 
+    def test_clock_order_changes_without_an_ipc_gain(self):
+        results, _ = ct.comparison(self.checks, self.guests)
+        windows = {x["name"]: x for x in results if x["name"].startswith("W")}
+        small, large = windows["W160"], windows["W640"]
+        self.assertEqual({int(x["cycles"]) for x in windows.values()}, {43319944})
+        self.assertLess(small["prior_ms"], large["prior_ms"])
+        self.assertEqual(round(small["replay_ms"] - large["replay_ms"], 3), ct.D("0.755"))
+        self.assertEqual(round(ct.D(large["replay_um2"]) / ct.D(small["replay_um2"]), 2),
+                         ct.D("2.21"))
+
     def test_unmatched_window_boundary(self):
         results, _ = ct.comparison(self.checks, self.guests)
         next(r for r in results if r["name"] == "W160")["replay_all_ps"] += 1

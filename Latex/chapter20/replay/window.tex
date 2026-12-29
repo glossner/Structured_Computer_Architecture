@@ -2,7 +2,7 @@
 \paragraph{Put a price on the extra space.}
 We repeated the comparison with the tool versions from
 Section~\ref{sec:rv32_mapper_replay}. Check the programs one by one.
-Every program took the same number of cycles on the two machines.
+Every program took the same number of cycles on all three machines.
 In particular, equal suite totals did not hide gains on some programs
 and losses on others.
 
@@ -21,10 +21,10 @@ Window & cycles & ($\mu$m$^2$) & First & Replay & First & Replay\\
 \end{center}
 
 The periods come from mapped ASAP7 TT paths before placement.
-Allowing paths through ports gives the same limits here. Both
-repeat paths start at an instruction register and end in the
-floating-point register file. The larger window and its result
-storage cost about 40 percent more mapped area.
+Including paths through ports gives the same limits here. All
+three critical paths run from an instruction register to the
+floating-point register file. W160 and W640 even have the same
+endpoints, bit 1 of the instruction and bit 43 of \texttt{f31}.
 
 \summitquestion{How many clocks would W320 have to save to pay
 for its longer period?}
@@ -32,3 +32,12 @@ for its longer period?}
 $43{,}319{,}944\times 7{,}750.9756/7{,}766.1240$ clocks.
 It would have to save at least 84,499. Removing a full-window
 indication alone saved none.}
+
+\summitquestion{W640 has the shortest period in the repeat.
+Did the extra entries expose more parallel work?}
+{No. All three still take 43,319,944 clocks. The difference of
+$7{,}750.9756-7{,}733.5527=17.4229$\,ps per clock saves an
+estimated 0.755\,ms against W160. The first maps put W160
+slightly ahead. W640 and its result storage take $2.21$ times
+the mapped area of W160. A small difference between maps cannot
+establish an IPC benefit.}
