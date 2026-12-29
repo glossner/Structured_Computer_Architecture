@@ -367,3 +367,17 @@ and 44 reference comparisons at each response setting. The checks
 compare the selected port, relative grant times, ordered reads,
 retirements and register writes. Absolute clocks in the example
 come from the original trace.
+
+## Row turnover
+
+Use the D7 control and the Stream and Sustained snapshots with the
+43 images in the retirement experiment. Compare each measured
+dictionary with [suite.csv](../retirement/suite.csv) before computing
+[the 129 time estimates](turnover_times.csv). The Stream and Sustained
+measurement hashes use those CSV fields as strings, sorted by build
+and program name, then encoded as compact JSON with sorted keys.
+The original 22 programs use O1 plus one archived binary. Only the
+other 21 have matching O3 builds. The signature checks cover all 43.
+The independent and dependent controls, first 33 trace clocks and
+ordered memory cases are locked in [turnover.json](turnover.json).
+Their checks are separate from the workload totals.

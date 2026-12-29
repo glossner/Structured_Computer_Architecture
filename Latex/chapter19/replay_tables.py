@@ -15,6 +15,7 @@ import replay_fp
 import replay_pairs
 import replay_paths
 import replay_coremark
+import replay_turnover
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "replay"
@@ -246,6 +247,7 @@ def render():
     out.append("}")
     # The ten 100-iteration timers have a separate measurement interval.
     return {**replay_fp.render(BASE, rows, csv_text),
+            **replay_turnover.render(BASE, rows, csv_text, mapping, summary),
             **replay_coremark.render(BASE, rows, csv_text),
             **replay_pairs.render(BASE, rows, csv_text, summary),
             **replay_multiply.render(BASE, rows, csv_text),
