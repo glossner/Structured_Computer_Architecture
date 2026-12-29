@@ -11,6 +11,7 @@ HOME = Path(__file__).resolve().parents[1] / "terrace"
 
 # Byte-identical results of a second run of the Chisel/Verilator probes.
 REPLAY = {
+    "chase": (7, "261cc7bd309dc99820543203baea85f5a37d23e5e7b7e335ccfd88db53e10866"),
     "streams": (48, "3602e8972700f2cda504cb86acec53eb455c6e58cb92f04927fac4b35a16875b"),
     "probes": (10, "2955ec9cd84465403a0ff442dfde8bc1705bf81ad4e935d32ec7361b9be7e84f"),
     "stride": (12, "41a02cb798cc19a2e04e6b2868538bd0812f9172a304a4d34dbeb0f5c77cbb03"),
@@ -25,6 +26,20 @@ class BankReplay(unittest.TestCase):
                 payload = (HOME / (name + ".csv")).read_bytes()
                 self.assertEqual(hashlib.sha256(payload).hexdigest(), digest)
                 self.assertEqual(len(list(csv.DictReader(payload.decode().splitlines()))), size)
+
+    def test_dirty_list_capacity(self):
+        with (HOME / "chase.csv").open() as f:
+            rows = {int(r["kib"]): r for r in csv.DictReader(f)}
+        self.assertEqual(set(rows), {32, 96, 128, 512, 3072, 6144, 8192})
+        for size in (3072, 6144, 8192):
+            r = rows[size]
+            nodes = size * 1024 // 64
+            rereads = int(r["ramRead"]) - int(r["iAlloc"]) - nodes
+            self.assertEqual(int(r["iAlloc"]), 2)
+            self.assertEqual(nodes - int(r["l3Hit"]), rereads)
+            self.assertEqual(int(r["ramWrite"]), rereads)
+        self.assertEqual([int(rows[k]["ramWrite"]) for k in (3072, 6144, 8192)],
+                         [0, 15, 131072])
 
     def test_ports_against_the_cycle_budget(self):
         with (HOME / "streams.csv").open() as f:

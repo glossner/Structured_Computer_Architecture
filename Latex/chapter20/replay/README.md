@@ -269,15 +269,17 @@ checks use 159 programs at two waits on each of Terrace4, Terrace8 and
 the protected hart. Keep the separate extended 1,272-program gate
 distinct. Save each run's gate.tsv and .sig files under test4/dir,
 test8/dir or testpair/scalar as appropriate. Place the independently
-collected probes.csv, stride.csv, walk.csv and streams.csv beside these
+collected probes.csv, stride.csv, walk.csv, streams.csv and chase.csv beside these
 directories. From chapter20 run the following on the new results.
 
 ~~~sh
 python3 -B replay/check_terrace.py "$RESULTS" "$BOOT/boot.csv"
 ~~~
 
-The check covers all 48 instruction-driven cache trials and the 110
-bank probes and list traversals. It compares the 44 fields in the
+The check covers 48 instruction-driven cache trials, 110 bank probes
+and list traversals, and seven whole-program pointer chains. For the
+last seven the repeat also compared each ELF and its zero-wait
+retirement trace with the original files before collecting the table. It compares the 44 fields in the
 basic Linux boot record that are independent of the new simulator
 binary's identity. The firmware, kernel, device tree and initramfs
 digests must still match. The reset-to-shell counter is separate from

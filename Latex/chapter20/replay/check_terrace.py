@@ -52,17 +52,17 @@ def boot(first, repeat):
 def check(root, measured_boot):
     for log in ("test4/dir", "test8/dir", "testpair/scalar"):
         signature_bank(root / log)
-    for name in ("stride", "walk", "probes", "streams"):
+    for name in ("stride", "walk", "probes", "streams", "chase"):
         f = name + ".csv"
         require((ORIGINAL / f).read_bytes() == (root / f).read_bytes(), f)
     measured = boot(ORIGINAL / "boot.csv", measured_boot)
-    print("Three sets of 318 signatures, 158 cache observations,",
+    print("Three sets of 318 signatures, 165 cache observations,",
           len(measured), "boot fields and", measured["cycles"], "clocks")
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("root", type=Path, help="test directories and four recollected tables")
+    cli.add_argument("root", type=Path, help="test directories and five recollected tables")
     cli.add_argument("boot", type=Path, help="boot.csv from the new system run")
     args = cli.parse_args()
     check(args.root, args.boot)

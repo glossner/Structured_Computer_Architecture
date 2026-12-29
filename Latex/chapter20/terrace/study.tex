@@ -248,7 +248,10 @@ the two-core cache geometry. It initializes the circular list with
 stores and traverses it once. Code and data now compete below L1.
 Each row includes setup, traversal and exit. Reads and writebacks
 are full-line transfers to backing RAM. All retirements through
-the host store matched Spike.
+the host store matched Spike. The replay reproduced all seven
+instruction streams and counter rows. From 3 to 6 to 8 MiB, dirty
+writebacks rose from zero to 15 to 131,072. In the largest case
+each of the 131,072 data lines had to be read again.
 
 \begin{center}\small\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}rrrrrrr@{}}
