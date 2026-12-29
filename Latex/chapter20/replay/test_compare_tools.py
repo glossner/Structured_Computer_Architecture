@@ -56,6 +56,31 @@ class Replay(unittest.TestCase):
         guard = systems["GuardedTwin"]
         self.assertEqual((guard["eight_issue"], guard["fast_fp"]), ("6954", "0"))
 
+    def test_repeat_whole_core_budgets(self):
+        rows, times = ct.comparison(self.checks, self.guests)
+        self.assertEqual(len(times), 11 * 22)
+        self.assertEqual(len(ct.system_rows(rows).splitlines()), 12)
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            ct.system_rows(rows[:-1])
+        points = ct.by(rows, "name")
+        paired, split, flight, guarded = [points[k] for k in ("Paired", "Split", "Flight", "Guarded")]
+        limit = paired["replay_ms"] * 10**9 / split["cycles"]
+        self.assertEqual(round(limit, 2), ct.D("6252.73"))
+        self.assertEqual(round(limit - split["replay_ps"], 2), ct.D("15.96"))
+        self.assertEqual(round(paired["replay_ms"] - split["replay_ms"], 3), ct.D("0.717"))
+        self.assertEqual(round(guarded["replay_ms"] / flight["replay_ms"], 3), ct.D("1.351"))
+        self.assertEqual(round(guarded["replay_all_ms"] / flight["replay_all_ms"], 3),
+                         ct.D("1.060"))
+        groups = {k: ct.by([t for t in times if t["name"] == k], "program") for k in points}
+        a, b = groups["Paired"], groups["Split"]
+        self.assertTrue(all(a[k]["cycles"] < b[k]["cycles"] for k in a))
+        for field, count in (("prior_us", 20), ("replay_us", 15), ("replay_all_us", 17)):
+            self.assertEqual(sum(b[k][field] < a[k][field] for k in a), count)
+        self.assertEqual(round(b["cubic"]["replay_us"] - a["cubic"]["replay_us"], 2),
+                         ct.D("1978.57"))
+        self.assertTrue(all(groups["Guarded"][k]["cycles"] == groups["Flight"][k]["cycles"]
+                            for k in a))
+
     def test_fetch_timing_boundaries(self):
         summary, _ = ct.comparison(self.checks, self.guests)
         result = {row["name"]: row for row in summary}

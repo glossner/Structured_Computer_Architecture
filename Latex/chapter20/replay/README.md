@@ -396,3 +396,21 @@ order, with a null slot record for Paired. Use `--exact` to compare
 both log files byte for byte. Host paths and compiler options may
 change the simulator hash on another machine. Record that hash
 separately when repeating the exercise.
+
+## Eleven complete maps and two cache-only comparisons
+
+[system_rows.tex](system_rows.tex) uses the original design order.
+The simulator and original row hashes cover the 22 reports per design.
+Each repeated whole-core row requires 318 signatures, the input and
+retirement checks and the corresponding timing report. The two
+additional cache controls use the separate receipts above. No mapped
+period is borrowed for either. See [checks.csv](checks.csv) for
+the exact endpoints. All of the 242 individual time comparisons
+use the same workload on the same hardware across the two flows.
+
+To check the Split margin, divide the repeated Paired time in
+picoseconds by the Split cycles. For each program, compare
+`replay_us` within [times.csv](times.csv). Using `replay_all_us`
+on both sides gives Split 17 wins instead of 15. That sensitivity
+comes from Paired's instruction input. The repeated Split register
+path still limits its unrestricted estimate.
