@@ -129,6 +129,44 @@ so the last finish sets the duration.
 $4\times357{,}505/1{,}158{,}603=1.2343$ instructions per clock.
 Adding the four durations would count most clocks four times.}
 
+\subsubsection*{When does the decision change?}
+Use the same O1 binaries and change only the tools that generate
+and map the hardware. The table uses each core's repeated
+register-to-register period. The three times are for the
+original machine, the extended machine running the old binary,
+and the extended machine running the new binary.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Period (ps)}
+ & \multicolumn{3}{c}{Estimated time ($\mu$s)}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-6}
+Core & Original & Extended & Original & Old binary & New binary\\
+\midrule
+\input{chapter19/replay/multiplier_rows}
+\bottomrule
+\end{tabular}
+\end{center}
+
+On one-hart SimulNyte the original core's period rose from
+695.35 to 808.38\,ps. The extended period fell slightly, from
+1,171.95 to 1,164.49\,ps. With the same 1,597,517 and 959,219
+clocks, a small loss becomes a 13.5\% saving. Including the
+interface limit raises the first time to $1{,}373.95\,\mu$s
+and leaves the decision unchanged. Products now save estimated
+time in 24 of 25 O1 and three of four O3 comparisons.
+
+\RVWorked{Why might a compiler writer and a hardware designer
+give different advice about Tag?}
+{On Tag+Z, using products saves $1{,}431.69-949.81=481.88\,\mu$s.
+To beat the original Tag, the extended period must fall below
+$1{,}149{,}899\times697.6048/762{,}863=1{,}051.53$\,ps.
+Operand selection through the partial product takes
+1,245.06\,ps. Compile for the multiplier if it is present.
+For this input, the original Tag still finishes sooner.}
+
 \clearpage
 \subsection{Hold the entire retirement stream fixed}
 \label{sec:scalar_product_long}

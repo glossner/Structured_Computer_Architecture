@@ -13,7 +13,7 @@ From `Latex/chapter19`, with Python 3.12 or later, run
 
 ~~~sh
 python3 -B replay_tables.py --check
-python3 -B -m unittest test_replay_tables
+python3 -B -m unittest test_replay_multiply test_replay_tables
 ~~~
 
 Omit `--check` to regenerate `paired.csv`, `times.csv` and
@@ -145,6 +145,46 @@ field order. The second 87-row capture reproduces
 [short.csv](../scalar_zmmul/short.csv) exactly, including the identity
 of the last finisher. These observations cover setup and exit. Keep
 the 100-iteration timing intervals and each design's STA separate.
+
+The [paired maps](multipliers.json) give the original and extended
+cores separate timing reports. For each key, the `control` design
+runs the software image. The `product` design runs that same image
+and the product image. All three estimates appear in
+[multiplier_times.csv](multiplier_times.csv), once at the limiting
+register path and once at the unrestricted limit. Divide clocks
+times picoseconds by a million for microseconds. Use the slowest
+finishing hart when several share the core.
+
+For a fresh map, use the [ASAP7 scripts](https://github.com/Ypologist/KryptoNyte/tree/ea1e7d13c75ae8ad53a772d4e12bcd21f79cd2b1/physical_design/asap7)
+at `PD` and the [pinned library and tool settings](inputs.json).
+Set `LEF` to the cell LEF, `ASAP7_OUT` to a fresh absolute directory
+and `ASAP7_LIB` and `ASAP7_ABC` to absolute paths. The following
+example runs the two Tag maps from the two generated RTL directories.
+Drop the `if core != "tag"` line to repeat all 50 maps. Keep the
+control and product directory names distinct even when the tops
+have the same name.
+
+~~~sh
+export K PD LEF ASAP7_OUT ASAP7_LIB ASAP7_ABC
+python3 -B - <<'PY'
+import json, os, subprocess, sys
+from pathlib import Path
+
+p = json.loads(Path("replay/multipliers.json").read_text())
+for core, pair in p["measurements"].items():
+    if core != "tag": continue
+    for side in ("control", "product"):
+        point = pair[side]
+        subprocess.run([sys.executable, "-B", Path(os.environ["PD"]) / "replay_point.py",
+                        core + "-" + side, pair["top"], Path(os.environ["K"]) / point["rtl"],
+                        "--sha256", point["rtl_sha256"], "--lef", os.environ["LEF"]], check=True)
+PY
+~~~
+
+After all pairs finish, run `python3 -B replay_multiply.py "$ASAP7_OUT"`.
+It compares the RTL fingerprints, tool inputs, netlists, area, endpoints
+and timing results of all 50 maps. The reported repeat reused four
+exactly matching control maps after checking those inputs again.
 
 ## Why the balanced recovery manifest changed
 
