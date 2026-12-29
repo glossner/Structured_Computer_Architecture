@@ -381,3 +381,60 @@ other 21 have matching O3 builds. The signature checks cover all 43.
 The independent and dependent controls, first 33 trace clocks and
 ordered memory cases are locked in [turnover.json](turnover.json).
 Their checks are separate from the workload totals.
+
+
+## Shared issue and equal work
+
+Keep the [original SMT tables](../smt/) alongside the
+[repeated maps](smt/smt-timing.csv). The [hart](smt/smt-harts.csv),
+[batch](smt/smt-batches.csv) and [work](smt/smt-work.csv) files
+retain 202 jobs, 94 launches and 81 equal-work comparisons. The
+suite at each hart count uses 22 homogeneous batches with weight
+`4/H`. Each workload contributes four copies. Never count the
+mixed batches again in that total. The separate Solo throughput
+experiment changes the issue policy and has its own comparison.
+
+Use [SimulNyte at d247306](https://github.com/Ypologist/KryptoNyte/tree/d24730626f61327635bdbbe1ccb16a15d9a96756/rtl/SimulNyte/rv32i)
+and the D7 control in `mapping.csv`. Run `bash tests/sim/check_simul.sh`
+and the 22-image study with the locked tools. The gate verified 240
+single-active, 480 concurrent and 24 directed hart runs. The measured
+batches used `tests/sim/issue_study/simul.py` and its `--verify-only`
+entry point. Preserve the D7 reference, image manifest, simulator
+binaries and build objects. Only the generated firtool version
+line changes when comparing each hardware file with its earlier
+version. The per-file hashes, map input hashes and netlist hashes
+have different meanings. The [receipts](smt/receipts.json) record
+each identity and both path boundaries.
+
+Map the four designs with `replay_point.py` and the core view
+as above. Use the [stage and activity procedure](https://github.com/Ypologist/KryptoNyte/tree/ab2616ddac0c43d09dc37c78735ab0850028b095/physical_design/asap7/smt)
+for `budget.py` and `smt/pilot.sh`. Run the pilot in a tree containing
+the matching simulator objects and generated RTL. Set `BOOK` to the
+textbook Chisel root. Set `PD` to the pinned mapper directory,
+`BUILD` to the SimulNyte `tests/sim/build` directory, `D7` to
+the generated `drain` directory and `RTL` to the SimulNyte
+`generated` directory containing `simul1`, `simul2` and `simul4`.
+Use fresh paths for the outputs. From `Latex/chapter19` run
+
+~~~sh
+python3 -B replay/measure_smt.py --pd "$PD" --build "$BUILD" \
+  --drain-rtl "$D7" --simul-rtl "$RTL" --results "$scratch/results" \
+  --mapped "$ASAP7_OUT" --budgets "$scratch/budgets" \
+  --liberty "$ASAP7_LIB" --lef "$LEF" --power "$scratch/energy" \
+  --out "$scratch/repeated"
+for table in harts batches work timing stages energy; do
+  cmp "$scratch/repeated/smt-$table.csv" "replay/smt/smt-$table.csv"
+done
+python3 -B -m unittest test_replay_smt
+~~~
+
+[Stage coverage](smt/smt-stages.csv) accounts for every mapped
+register. The [energy pilot](smt/smt-energy.csv) counts one driver
+per cell plus every non-clock primary input. Count the remaining
+pins independently from cell input multiplicities, output ports
+and the clock. Check all sampled output values before using the power
+report. This uses settled transitions and a common 2 ns clock for
+two images only. Leave clock distribution, memory outside the core,
+glitches and wire parasitics out of scope. The offline replay derives
+all rate fields from the original, reverified counters and the new
+maps, then checks the three file digests from the independent run.
