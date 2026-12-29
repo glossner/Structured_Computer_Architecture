@@ -453,6 +453,15 @@ physical cores, including kernel accesses. Read sharing can repeatedly
 transfer the sole data owner. A shared clean state is worth testing
 before interpreting those transfers as a property of the application.
 
+The repeat matched all four intervals, including the physical
+hart, the instruction and clock counts and the translation events.
+The validation run also takes longer with the caches, by
+$86{,}687{,}070-84{,}966{,}713=1{,}720{,}357$ clocks. Yet the
+selected hart makes \emph{fewer} page walks, 131 versus 178.
+Counting walks alone would give the wrong ordering. This check
+uses the user program's five CRCs and its Spike instruction count.
+It does not replay the operating system instruction by instruction.
+
 \paragraph{What does a matching checksum miss?}
 CoreMark can finish with the right answer even if an instruction it
 never executes is faulty. Each of the three cache-backed processors

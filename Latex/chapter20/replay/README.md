@@ -121,6 +121,24 @@ inspect `Hierarchy.scala`. `io.stats.extra` counts accepted second
 lookups. Subtract the two total clock counts independently for
 each ELF. Neither of these caches has a matched whole-core map.
 
+## User-mode CoreMark after the Terrace boots
+
+[The four receipts](terrace_linux.csv) separate a fresh executable
+hash from the 50 fields that repeated exactly. The firmware, device
+tree, kernel, root filesystem, ELF, CRCs and user interval all enter
+that comparison. Keep the CSV fields as strings when hashing the
+sorted compact JSON object without `sim`. QEMU confirmed the same
+CRCs. The Spike wrapper checked the number of user retirements,
+without modeling the Linux scheduler or trap interleaving.
+
+Follow the [original experiment](../terrace/README.md) with the
+[580fdf74 scripts](https://github.com/Ypologist/KryptoNyte/tree/580fdf7446f491fddb43e4117d42081ca532bf67/tests/sim/summit/linux/gu100).
+Use the original verified ELFs. Run the collector for group `linux`
+against the new direct and cached logs. Supply the resulting CSV as
+`--linux path/to/linux.csv` to the `check_terrace.py` command below.
+Report the physical hart selected by each interval even when the user
+process pinned itself to logical CPU zero.
+
 ## Four two-hart Linux replays
 
 [platform.csv](platform.csv) records the generated file manifest,

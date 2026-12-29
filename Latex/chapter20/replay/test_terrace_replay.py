@@ -20,6 +20,24 @@ REPLAY = {
 
 
 class BankReplay(unittest.TestCase):
+    def test_user_work_after_boot(self):
+        from check_terrace import linux, read
+        original = read(HOME / "linux.csv")
+        receipts = read(Path(__file__).with_name("terrace_linux.csv"))
+        results = linux(original, receipts)
+        for case, count, delta in (("gzu", 34359338, 1814473),
+                                  ("gzu-validation", 34352963, 1720357)):
+            cached, direct = (results[case, mode] for mode in ("cached", "direct"))
+            self.assertEqual((cached["hart"], direct["hart"]), ("1", "0"))
+            self.assertEqual({int(r["timed"]) for r in (cached, direct)}, {count})
+            self.assertEqual(int(cached["clocks"]) - int(direct["clocks"]), delta)
+            self.assertEqual(cached["elf"], direct["elf"])
+        for field in ("first", "stop", "hart", "seed", "dtb", "final", "ptw", "roi_peer"):
+            trial = [dict(r) for r in original]
+            trial[0][field] = "123"
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                linux(trial, receipts)
+
     def test_same_tables(self):
         for name, (size, digest) in REPLAY.items():
             with self.subTest(table=name):
