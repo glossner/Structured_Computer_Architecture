@@ -157,6 +157,24 @@ Paired takes $43252151\times6107.0410/10^9=264.14$\,ms.
 The extra target logic lengthens the feedback path that sets the
 clock. Its cost is paid even on programs that never use it.}
 
+\paragraph{Hold the timing boundary fixed.}
+For each design the replay reproduced its original cycle count
+and retirement stream on all 22 images. With the new tools the limiting
+register path on Flight fell to 3,177.89\,ps. The limiting path
+from the instruction input to the fetch PC rose to 4,052.05\,ps.
+For Paired the two periods rose to 6,493.74 and 6,596.24\,ps.
+The second target still costs more time than it saves in either
+comparison.
+
+\summitquestion{Did the new tools make Flight faster?}
+{The answer depends on the boundary. At 43,375,943 cycles the
+register estimate fell from 143.53 to 137.84\,ms. Keeping
+the instruction input in the timing check raises the replay
+estimate to $43{,}375{,}943\times4{,}052.0503/10^9=175.76$\,ms,
+up from 160.58\,ms. The first comparison helps locate work
+inside the core. The second includes the cost of accepting an
+instruction and computing the next address in the same clock.}
+
 \subsection{Can an extra stage rescue the second target?}
 On the same machine with the Split cut, 15,582,457 of
 18,317,125 successor checks hit in the table. There were

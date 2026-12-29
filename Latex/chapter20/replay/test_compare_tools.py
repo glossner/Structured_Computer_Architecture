@@ -1,3 +1,4 @@
+import json
 import unittest
 import compare_tools as ct
 
@@ -10,6 +11,20 @@ class Replay(unittest.TestCase):
     def test_public_tables(self):
         for file, content in ct.generate().items():
             self.assertEqual(content, (ct.HERE / file).read_text())
+
+    def test_fetch_timing_boundaries(self):
+        summary, _ = ct.comparison(self.checks, self.guests)
+        result = {row["name"]: row for row in summary}
+        one, two = (result[k] for k in ("Flight", "Paired"))
+        self.assertEqual(int(one["cycles"]) - int(two["cycles"]), 123792)
+        self.assertEqual(one["retired"], two["retired"])
+        self.assertLess(one["replay_ms"], one["prior_ms"])
+        self.assertGreater(one["replay_all_ms"], one["prior_all_ms"])
+        for boundary in ("prior", "replay", "prior_all", "replay_all"):
+            self.assertLess(one[boundary + "_ms"], two[boundary + "_ms"])
+        for k in ("Flight", "Paired"):
+            self.assertEqual(json.loads(self.checks[k]["all_path"]),
+                             ["wide_fetch_bits[1]", "engine.BlockSupply.pc[63]"])
 
     def test_per_program_window_cycles(self):
         results, _ = ct.comparison(self.checks, self.guests)
