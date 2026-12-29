@@ -32,6 +32,30 @@ class Replay(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "counters"):
             ct.cache_comparison(receipts, obs, self.guests, runs)
 
+    def test_boot_counters_match_within_each_image(self):
+        receipts = ct.by(ct.read(ct.HERE / "platform.csv"), "machine")
+        systems = ct.by(ct.read(ct.BASE / "systems.csv"), "machine")
+        self.assertEqual(systems.keys(), {"Control", "Spatial", "Protected", "GuardedTwin"})
+        self.assertEqual(receipts.keys(), systems.keys())
+        for label, row in systems.items():
+            receipt = receipts[label]
+            source = self.checks["Control"]["revision"] if label == "Control" else row["hardware"]
+            self.assertEqual(receipt["generator"], source)
+            self.assertEqual(row["tick"], "4")
+            self.assertEqual(ct.sha256(ct.csv_text([row]).encode()).hexdigest(),
+                             receipt["row_sha256"])
+        for key in ("rtl_manifest", "simulator", "uart", "harts"):
+            ids = {r[key] for r in receipts.values()}
+            self.assertEqual(len(ids), 4)
+            for d in ids:
+                self.assertRegex(d, r"^[a-f0-9]{64}$")
+        self.assertEqual(receipts["Control"]["rtl_manifest"], self.checks["Control"]["rtl_sha256"])
+        for first, second in [("Control", "Spatial"), ("Protected", "GuardedTwin")]:
+            for key in ("firmware_sha256", "kernel_sha256", "dtb_sha256", "initrd_sha256"):
+                self.assertEqual(systems[first][key], systems[second][key])
+        guard = systems["GuardedTwin"]
+        self.assertEqual((guard["eight_issue"], guard["fast_fp"]), ("6954", "0"))
+
     def test_fetch_timing_boundaries(self):
         summary, _ = ct.comparison(self.checks, self.guests)
         result = {row["name"]: row for row in summary}

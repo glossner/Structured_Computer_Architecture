@@ -121,6 +121,30 @@ inspect `Hierarchy.scala`. `io.stats.extra` counts accepted second
 lookups. Subtract the two total clock counts independently for
 each ELF. Neither of these caches has a matched whole-core map.
 
+## Four two-hart Linux replays
+
+[platform.csv](platform.csv) records the generated file manifest,
+executable, UART and counter log hashes for four fresh boots.
+[systems.csv](../systems.csv) records the hardware origins and the
+exact firmware, kernel, device tree and initial filesystem digests.
+Recreate each row using [boots.py](../boots.py) on the fresh logs,
+including the computed shell answer. The digest of each LF-terminated
+row with its header matches the original. Do not infer a full
+retirement trace comparison from matching these counters.
+
+For Control, the repeated generator and simulator came from
+`0eeb6189cfb19bdd1b9b75f8fbc5edd342db0f0a`. Its hardware sources
+are identical to the `b6555cc` origin. Check the exact scope with
+
+~~~sh
+git diff --exit-code b6555ccfa7218d93666ffd77495fc959b6e3eeca 0eeb6189cfb19bdd1b9b75f8fbc5edd342db0f0a -- rtl/SummitNyte/rv64gc/{src/main,build.sbt,project,prepare.py}
+~~~
+
+Use [the same UART recipe](https://github.com/Ypologist/KryptoNyte/blob/f11dd54826c8f5b752a2d4194eaada95875ecf50/tests/sim/summit/linux/boot.sh)
+for each run, at one timer tick per four simulator clocks. Use the
+basic image for Control and Spatial, the extended image for
+Protected and Guarded Twin. No CPU clock rate enters this check.
+
 ## Twelve isolated Cairn10 blocks
 
 Use the [original timing laboratory](../blocks/README.md) and retain
