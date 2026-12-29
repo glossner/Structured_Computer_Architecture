@@ -10,6 +10,29 @@ else:
 
 
 class CrestReplay(unittest.TestCase):
+    def test_single_and_dual_observation_boundaries(self):
+        ticket = crest.json.loads((crest.HERE / "crest_verification.json").read_bytes())
+        single, left, right = crest.evidence(ticket)
+        self.assertEqual(int(single["clocks"]), 13708668)
+        self.assertEqual(int(right["last"]) - int(left["first"]) + 1, 14756952)
+        self.assertEqual(int(right["first"]) - int(left["first"]), 104)
+        self.assertEqual(int(left["timed"]) + int(right["timed"]), 68718676)
+        self.assertEqual(int(left["mixed"]), 14291148)
+        self.assertLess(int(left["mixed"]), int(left["cycles"]))
+
+    def test_changed_coverage(self):
+        for f, value in (("count", 1272), ("waits", [0]), ("signatures", "0" * 64)):
+            ticket = crest.json.loads((crest.HERE / "crest_verification.json").read_bytes())
+            ticket["checks"]["crest8"]["act"][f] = value
+            with self.assertRaisesRegex(ValueError, "act evidence"):
+                crest.evidence(ticket)
+
+    def test_swapped_twin_image(self):
+        ticket = crest.json.loads((crest.HERE / "crest_verification.json").read_bytes())
+        ticket["twin"]["2"]["both.elf"] = ticket["twin"]["1"]["both.elf"]
+        with self.assertRaisesRegex(ValueError, "Relocated application"):
+            crest.evidence(ticket)
+
     def test_timer_and_outer_trace(self):
         runs = crest.check()
         for key, clocks in (("gzu", [26899101, 10587212, 7487096]),

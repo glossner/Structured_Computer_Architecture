@@ -247,7 +247,13 @@ selection and forwarding fit that budget.}
 \paragraph{Check the build behind a familiar name.}
 The replay matched all six timers and their enclosing instruction
 streams. For each Crest run we also recovered the same dispatch,
-issue and retirement budgets. The Paired control here uses
+issue and retirement budgets. Crest4 and Crest8 also matched every
+byte of the earlier signatures for 159 directed programs and
+1,272 architectural tests at wait bounds zero and five. That gives
+318 and 2,544 comparisons per design. These tests cover the
+selected programs and response schedules.
+
+The Paired control here uses
 \texttt{9bf31ad}. The earlier timing table uses \texttt{07894bd}.
 The two builds generate 70 files each. One of the four differing
 files implements the fetch queue. Its request and acceptance logic
@@ -486,6 +492,15 @@ solo schedule to minimize the latency of the first job, or the
 concurrent one to finish the pair sooner. The two completion clocks
 differ by 1,191. These are identical jobs, so the small gap says
 little about fairness with unlike programs.}
+
+\paragraph{Where did the extra 104 clocks come from?}
+Both runs reproduced every application record in the table.
+With two harts, hart zero enters the timed region on clock 8,983.
+Hart one starts on clock 9,087 and finishes last on 14,765,934.
+Its own interval spans 14,756,848 clocks. The pair takes
+$14{,}765{,}934-8{,}983+1=14{,}756{,}952$ clocks. Taking just the
+larger individual duration would overlook the first 104 clocks
+of useful work on hart zero.
 
 \subsection{An interrupt that would not go away}
 \label{sec:crest_seip}

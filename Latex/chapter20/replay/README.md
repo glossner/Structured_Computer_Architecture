@@ -414,3 +414,17 @@ picoseconds by the Split cycles. For each program, compare
 on both sides gives Split 17 wins instead of 15. That sensitivity
 comes from Paired's instruction input. The repeated Split register
 path still limits its unrestricted estimate.
+
+For the separate Crest4 and Crest8 signature comparison and Twin
+applications, use the same parent directory with
+`python3 -B replay/check_crest.py "$ROOT" --exact --with-suites`.
+[The suite checks](crest_verification.json) bind each timer to the
+same simulator used for the two wait schedules. The aggregate hashes
+cover nonempty signature files in sorted relative-path order, within
+`dir` and `act` separately. The original and repeated files were also
+compared one by one. Preserve `crest-twin/run-1-gzu` and `run-2-gzu`.
+The two shared-application images include different startup code.
+Their reproduced timer rows are checked per active hart. For two
+harts, take the interval from the earlier start through the later
+finish, counting both edges. The full-run grant counters have a
+different boundary from that interval.
