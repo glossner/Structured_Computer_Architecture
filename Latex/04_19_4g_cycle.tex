@@ -92,6 +92,34 @@ holds its value. Three buffers alone take 233.362\,ps on that path.
 The extra boundary costs 312 flops relative to Staged 1. S3 uses
 6.86\% more mapped cell area and completes the suite 22.14\% sooner.
 
+\paragraph{How much delay can a bypass afford?}
+The following replay keeps all 22 images and the instruction
+stream of each program fixed. Each row uses its own cycle count.
+The last two columns estimate the time for the complete suite.
+The replay register and all-path periods agree in each row.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Period (ps)} & \multicolumn{2}{c}{Suite time (ms)}\\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Build & RTL cycles & First & Replay & First & Replay\\
+\midrule
+\ReplayStageRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{S2 has the shortest replay period. How much extra delay
+could S3 tolerate before it lost its advantage?}
+{At equal time, S3 could take
+$605.4919\times529{,}309{,}596/415{,}372{,}446=771.58$\,ps
+per clock. Its mapped period is 613.17\,ps, leaving about
+158.41\,ps before break-even. The bypass shortens the wait
+between dependent instructions. S1 illustrates the reverse
+trade. A shorter clock fails to pay for the extra cycles.}
+
 \paragraph{Precise synchronous exceptions at retirement.}
 \index{exceptions!precise retirement}
 \index{pipeline!exception handling}

@@ -201,6 +201,13 @@ def render():
                        f"{r['cycles']:,} & {D(r['total_ipc']):.4f} & "
                        f"{r['replay_ps']:,.2f} & {D(r['all_ps']):,.2f} & "
                        f"{r['prior_ms']:,.2f} & {r['replay_ms']:,.2f} " + r"\\")
+    out.extend(["}", r"\newcommand{\ReplayStageRows}{%"])
+    for name, key in (("Staged 1", "staged"), ("S1", "cycle1"),
+                      ("S2", "cycle2"), ("S3", "cycle")):
+        r = summary[key]
+        require(r["replay_ps"] == D(r["all_ps"]), f"Interface also limits {key}")
+        out.append(f"{name} & {r['cycles']:,} & {r['prior_ps']:,.2f} & "
+                   f"{r['replay_ps']:,.2f} & {r['prior_ms']:,.2f} & {r['replay_ms']:,.2f} " + r"\\")
     out.append("}")
     return {**replay_fp.render(BASE, rows, csv_text),
             **replay_legacy.render(BASE, rows, csv_text),

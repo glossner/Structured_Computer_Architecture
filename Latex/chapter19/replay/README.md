@@ -163,3 +163,10 @@ values. A deliberately changed bit failed the check for each mask.
 The [table tests](../test_replay_tables.py) independently compare
 all 22 images, retirements and clocks with `combined`, before
 estimating the suite time at each map's register period.
+
+The stage comparison repeats Staged 1 and S1 through S3. The tests
+check each program's image, instruction count and retirement digest,
+then recompute the period at which S3 and S2 tie. DeepNyte and
+Retimed have an additional invariant. They agree on the number of
+clocks for **each** program. A change of mapped execution time in
+that pair comes from the period alone.

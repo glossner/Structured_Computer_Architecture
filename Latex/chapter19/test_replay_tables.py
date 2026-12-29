@@ -12,6 +12,37 @@ class ReplayTests(unittest.TestCase):
         self.runs = rt.rows(rt.DATA / "runs.csv")
         self.crossed = rt.rows(rt.DATA / "widths.csv")
 
+    def test_same_instructions_after_retiming(self):
+        def streams(core):
+            return {r["program"]: (r["image_sha256"], r["trace"], r["retired"])
+                    for r in self.runs if r["processor"] == core}
+
+        base = streams("deep")
+        self.assertEqual(len(base), 22)
+        self.assertTrue(all(image and trace for image, trace, _ in base.values()))
+        for key in ("retimed", "staged", "cycle1", "cycle2", "cycle"):
+            self.assertEqual(streams(key), base)
+        cycles = {(r["processor"], r["program"]): r["cycles"] for r in self.runs}
+        for program in base:
+            self.assertEqual(cycles["deep", program], cycles["retimed", program])
+        rows, _ = rt.pair(self.mapping, self.runs)
+        self.assertLess(rows["staged"]["prior_ps"], 1000)
+        self.assertGreater(rows["staged"]["replay_ps"], 1000)
+        self.assertLess(rows["retimed"]["replay_ms"], rows["deep"]["replay_ms"])
+
+    def test_bypass_break_even(self):
+        rows, _ = rt.pair(self.mapping, self.runs)
+        s0, s1, s2, s3 = (rows[k] for k in ("staged", "cycle1", "cycle2", "cycle"))
+        for view in ("prior", "replay"):
+            period, time = view + "_ps", view + "_ms"
+            self.assertLess(s1[period], s0[period])
+            self.assertGreater(s1[time], s0[time])
+            self.assertGreater(s3[period], s2[period])
+            self.assertLess(s3[time], s2[time])
+        limit = s2["replay_ps"] * s2["cycles"] / s3["cycles"]
+        self.assertEqual(round(limit, 2), D("771.58"))
+        self.assertEqual(round(limit - s3["replay_ps"], 2), D("158.41"))
+
     def test_paired_decision(self):
         summary, _ = rt.pair(self.mapping, self.runs)
         narrow, wide = summary["issue2"], summary["issue3"]

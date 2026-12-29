@@ -110,6 +110,24 @@ of their respective controls across the same 22 images. Estimated
 suite time falls from 572.86 to 327.43\,ms for the scalar and from
 656.97 to 479.04\,ms for DeepNyte.
 
+\paragraph{Can we rely on nine picoseconds?}
+Repeat the two comparisons with the mapping procedure in
+Section~\ref{sec:rv32_mapper_replay}. The scalar path still runs
+from the operand selector to the PC. At $1{,}027.08$\,ps it now
+misses the $1{,}000$\,ps test point by 27\,ps. For DeepNyte the
+limiting path moves from the ROB head to a physical register in
+the original design and from the head to a busy bit in Retimed.
+All 22 programs still have identical cycle counts on the two
+four-wide designs.
+
+\RVWorked{Does the new map change the case for registering the
+physical write?}
+{At 420,067,081 clocks each, we can compare periods directly.
+The reduction is $1-1{,}215.6224/1{,}634.3628=25.62\%$.
+The estimated suite time falls from 686.54 to 510.64\,ms.
+The gain survives a change of mapping tools. A margin of 9\,ps
+on the scalar illustrates a much less stable conclusion.}
+
 Why does four-wide Retimed still average only 0.5844 IPC?
 Its ROB blocks dispatch in 39.00\% of cycles and 15.81\% have
 ready instructions competing for one bank. Each of the 15,053,569
