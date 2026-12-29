@@ -12,6 +12,20 @@ class ReplayTests(unittest.TestCase):
         self.runs = rt.rows(rt.DATA / "runs.csv")
         self.crossed = rt.rows(rt.DATA / "widths.csv")
 
+    def test_product_boundary_and_reference(self):
+        table, _ = rt.pair(self.mapping, self.runs)
+        keys = [row["core"] for row in rt.rows(rt.BASE / "products" / "archive.csv")]
+        self.assertEqual(len(keys), 8)
+        self.assertEqual({table[k]["retired"] for k in keys}, {804})
+        self.assertEqual(min(keys, key=lambda k: table[k]["replay_ms"]), "mul4")
+        self.assertEqual(min(keys, key=lambda k: table[k]["replay_all_ms"]), "mulflow")
+        runs = [dict(row, trace="") if row["processor"] == "mul4" else row for row in self.runs]
+        with self.assertRaisesRegex(ValueError, "retirement trace"):
+            rt.pair(self.mapping, runs)
+        self.mapping["mulflow"]["measurements_sha256"] = self.mapping["mul4"]["measurements_sha256"]
+        with self.assertRaisesRegex(ValueError, "DSP counters"):
+            rt.pair(self.mapping, self.runs)
+
     def test_same_instructions_after_retiming(self):
         def streams(core):
             return {r["program"]: (r["image_sha256"], r["trace"], r["retired"])

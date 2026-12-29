@@ -81,10 +81,21 @@ def check_mapping(row):
             "Unrestricted clock is inconsistent with path groups")
 
 
+def archived_product_trace(key, image, point, archive):
+    """The suite selects the binary. The multiplier study also records the retirements."""
+    fields = {k: (None if v == "" else v if k in {"name", "opt", "isa", "sha256", "trace_sha256"}
+                  else int(v)) for k, v in archive[key].items() if k not in {"core", "design"}}
+    require(all(fields[k] == v for k, v in image.items()), f"{key} DSP reference")
+    payload = json.dumps({"dsp_bench": fields}, sort_keys=True, separators=(",", ":")).encode()
+    require(sha256(payload).hexdigest() == point["measurements_sha256"], f"{key} DSP counters")
+    return dict(image, trace=fields["trace_sha256"])
+
+
 def pair(mapping, runs):
     book = json.loads((BASE / "records.json").read_text())
     profiles = unique(rows(BASE / "processors.csv"), "id")
     require({r["processor"] for r in runs} == set(mapping), "Unpaired results")
+    archive = unique(rows(BASE / "products" / "archive.csv"), "core")
     summary, programs = {}, []
     for key, point in mapping.items():
         check_mapping(point)
@@ -99,7 +110,11 @@ def pair(mapping, runs):
         current_all = D(point["all_ps"])
         require(prior_all >= before and current_all >= after, f"{key} timing boundary")
         for name, row in entries.items():
-            check_run(row, image_set[name], design, profile["source"] == "scalar")
+            image = image_set[name]
+            if profile["source"] == "products":
+                require(name == "dsp_bench" and key in archive, f"{key} archived DSP only")
+                image = archived_product_trace(key, image, point, archive)
+            check_run(row, image, design, profile["source"] == "scalar")
             if row["timeout"]:
                 continue
             cycles = int(row["cycles"])
@@ -219,6 +234,14 @@ def render():
         out.append(f"D{i} & {r['cycles']:,} & {r['prior_ps']:,.4f} & "
                    f"{r['replay_ps']:,.4f} & {r['prior_ms']:,.3f} & "
                    f"{r['replay_ms']:,.3f} " + r"\\")
+    out.extend(["}", r"\newcommand{\ReplayDspRows}{%"])
+    for name, key in (("Shared", "d7mul"), ("Local A", "mul4a"), ("Local B", "mul4b"),
+                      ("Local C", "mul4"), ("Flow", "mulflow"), ("Pair", "muladd"),
+                      ("Flow64", "flow64"), ("Pair64", "pair64")):
+        r = summary[key]
+        out.append(f"{name} & {r['cycles']:,} & {r['prior_ps']:,.2f} & {r['replay_ps']:,.2f} & "
+                   f"{r['all_ps']:,.2f} & {1000*r['replay_ms']:.4f} & "
+                   f"{1000*r['replay_all_ms']:.4f} " + r"\\")
     out.append("}")
     return {**replay_fp.render(BASE, rows, csv_text),
             **replay_pairs.render(BASE, rows, csv_text, summary),

@@ -322,3 +322,13 @@ use the call observer and `indexed` the indexed observer with
 `D7_CALL_COUNTS=1` and the corresponding `window.py` entry point.
 All three repeated the 40 architectural cases with and without
 memory waits. Their clocks use the same mapping lock as D7.
+
+For the eight D7 product rows, join the single Zmmul image in
+`records.json` to `products/archive.csv` by core. The run must match
+the image, every retirement (SHA-256 of the raw record stream), result
+and cycles. Each build ran the 44 architectural cases both with and
+without response waits. For `measurements_sha256` use the archive row
+without core and design, keyed by `dsp_bench`, with the missing text
+size as JSON null. See `archived_product_trace()` for types and encoding.
+This single DSP image and the two optimization levels of the 21-program
+source suite have different inputs and separate denominators.

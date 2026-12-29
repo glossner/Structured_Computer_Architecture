@@ -17,7 +17,7 @@ Hardware multiplication changes the instruction stream, so we
 use a separate archive and pair sources in the compiler study.
 
 \paragraph{One timing boundary.}
-All clocks here are \emph{mapped, pre-layout estimates}.
+All clocks here are \emph{mapped, pre-layout estimates}. In the first study,
 Yosys 0.52 and ABC mapped each core, including its arrays, to
 ASAP7 RVT TT at 0.70\,V and $25\,^\circ$C. OpenSTA 3.1.0 used
 an ideal 1,000\,ps clock, 50\,ps input transitions, zero I/O delays
@@ -69,6 +69,43 @@ windows, 32/80 on Flow and Pair and 32/64 on the others.
 Relative time and speedup are reciprocals. Dashes mark failed results.}
 \label{tab:cumulative_zmmul}
 \end{table}
+
+\paragraph{Which boundary sets the clock?}
+The replay uses the same DSP binary and matches every retirement,
+including 68 multiplies. Local A, B and C take the same 1,973 cycles.
+In the first mapping B and C even have the same register period.
+Remapping separates the two. On C, a path to the pending-event
+output now takes longer than the slowest register path.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{Period (ps)}
+ & \multicolumn{2}{c}{Replay time ($\mu$s)} \\
+\cmidrule(lr){3-5}\cmidrule(l){6-7}
+D7 variant & Cycles & First reg. & Reg. & All & Reg. & All \\
+\midrule
+\ReplayDspRows
+\bottomrule
+\end{tabular}
+\caption{One 804-instruction DSP run per design. First reg. repeats the
+original register period. The last four columns use the matched
+Yosys 0.72 replay. All includes the interface. Times use unrounded
+mapped periods before placement.}
+\label{tab:replay_dsp}
+\end{table}
+
+\RVWorked{Choose between Local C and Flow for this image. Does your
+choice change if the external interface must run at the core clock?}
+{On register paths, Local C takes
+$1{,}973\times655.4972/10^6=1.2933\,\mu$s.
+Flow saves 84 cycles but takes $1.2999\,\mu$s.
+Including the ports raises C's period to $677.212$\,ps and its
+time to $1.3361\,\mu$s. Flow stays at $1.2999\,\mu$s and wins.
+A designer would need to verify the interface contract before
+using the shorter period.}
 
 \clearpage
 \subsection{The same 21 programs with and without hardware multiply}
