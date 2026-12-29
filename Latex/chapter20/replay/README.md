@@ -260,3 +260,25 @@ sha256sum "$OUT"/{four,port}/outcomes.csv
 Each invocation also runs Spike once per test. Check the 36 common
 observations before counting them once. The total is 612 + 180 − 36
 = 756 observations, including 36 × 5 × 4 hardware schedules.
+
+## Request counts and architectural results
+
+The [Terrace procedure](../terrace/README.md) provides the source
+revision, simulations and collector. The first 954 repeated signature
+checks use 159 programs at two waits on each of Terrace4, Terrace8 and
+the protected hart. Keep the separate extended 1,272-program gate
+distinct. Save each run's gate.tsv and .sig files under test4/dir,
+test8/dir or testpair/scalar as appropriate. Place the independently
+collected probes.csv, stride.csv, walk.csv and streams.csv beside these
+directories. From chapter20 run the following on the new results.
+
+~~~sh
+python3 -B replay/check_terrace.py "$RESULTS" "$BOOT/boot.csv"
+~~~
+
+The check covers all 48 instruction-driven cache trials and the 110
+bank probes and list traversals. It compares the 44 fields in the
+basic Linux boot record that are independent of the new simulator
+binary's identity. The firmware, kernel, device tree and initramfs
+digests must still match. The reset-to-shell counter is separate from
+the user-mode intervals.

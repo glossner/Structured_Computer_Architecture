@@ -149,6 +149,22 @@ The denominator for a fraction of \emph{clocks} is 2,789.
 The fraction is $2{,}035/2{,}789=73.0\%$. The port-only test supplies
 no loop branches, cold fetches or exit code.}
 
+We repeated eight instruction tests on three machines at two wait
+settings. Each of the 48 runs reproduced its original table
+row, including the instruction count and the number of clocks
+in every load and store combination. With five added wait
+clocks, Terrace4 took 25,409 clocks for the same port test and
+Terrace8 took 25,251. On Terrace8 the bin for four loads and two
+stores was now empty.
+
+\summitquestion{What did doubling the width buy on these 12,566
+instructions?}
+{At zero wait the cycle ratio is $4{,}830/2{,}789=1.73$.
+With five added waits it is $25{,}409/25{,}251=1.006$.
+The wider machine can use idle ports only when enough requests
+are ready and the banks can accept them. These ratios compare
+clocks. A time comparison also needs a period for each machine.}
+
 \subsection{Why can a tiny working set miss on every access?}
 
 Hold L1D capacity at 96 KiB and use a circular list with 32 KiB
@@ -281,8 +297,11 @@ Boot the same basic OpenSBI and Linux images as the protected
 control, with one precise hart per physical core. After both pinned
 integer and floating-point tests, a BusyBox shell computed
 $6\times7$ and printed the required marker. The run took
-170,002,074 clocks from reset through the marker. Translation
-accounting provides a useful cross-check.
+170,002,074 clocks from reset through the marker. Rebuilding
+the simulator changed its executable digest. All 44 other
+recorded fields matched, including the four input digests,
+the per-hart retirement counts and the time to the shell in
+clocks. Translation accounting provides a useful cross-check.
 
 \begin{center}\small
 \begin{tabular}{@{}lrrr@{}}
@@ -435,8 +454,9 @@ before interpreting those transfers as a property of the application.
 CoreMark can finish with the right answer even if an instruction it
 never executes is faulty. Each of the three cache-backed processors
 also ran 159 architectural test images at zero and five added wait
-clocks, for 318 signature comparisons per processor. The protected
-hart passed a further $1{,}272\times2=2{,}544$ comparisons using the
+clocks, for 318 signature comparisons per processor. We repeated
+these 954 comparisons and checked every signature byte against
+the first run. In the original study the protected hart passed a further $1{,}272\times2=2{,}544$ comparisons using the
 archived ACT3 test set. These checks cover the selected images and
 memory schedules. They do not establish ISA certification.
 
