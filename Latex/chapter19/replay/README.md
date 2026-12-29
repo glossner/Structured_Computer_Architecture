@@ -242,3 +242,39 @@ then recompute the period at which S3 and S2 tie. DeepNyte and
 Retimed have an additional invariant. They agree on the number of
 clocks for **each** program. A change of mapped execution time in
 that pair comes from the period alone.
+
+## Why a reservation can precede a response
+
+For [Jet64, Sprint64 and Trim64](load_retry.csv) the replay used the
+[public two-chain fixture at 694c2bb](https://github.com/Ypologist/KryptoNyte/blob/694c2bb43ff7197509472a9ad234890b7392c25a/tests/sim/issue_study/lsu/retry.sh).
+The CSV identifies each DUT revision. The fixture compares each run
+with Spike and checks grants and retirements on eight loads. In its
+tree set `LSU_BIN` to the absolute directory holding the three rebuilt
+simulators. Set `OUT` to a fresh absolute path.
+
+~~~sh
+for core in jet64 sprint64 trim64
+do
+    LSU_OUT="$OUT/$core" bash tests/sim/issue_study/lsu/retry.sh "$core" || exit 1
+done
+~~~
+
+From `Latex/chapter19` run `python3 -B check_load_retry.py "$OUT"`.
+The check uses the mask on edge *t* to remove a selection on edge
+*t* minus one in that lane. The events digest covers the execution
+log. The stream digest covers each retired PC, instruction, register
+and value in order. The example uses the first dependent load of
+the even chain, at 0x80000028.
+
+The first Sprint64 test at 60ea5fd rejected any early integer
+selection. The [later test fixture at 2070d68](https://github.com/Ypologist/KryptoNyte/blob/2070d68571f918b95151a94b8162fcf544d46ab0/rtl/SpecuNyte/rv32i/src/test/scala/scabook/riscv/SpeculationSpec.scala)
+checks the next register-read cancellation mask lane for lane.
+We substituted only that test source for Sprint64. The generated
+DUT still matched the original after the firtool banner. This
+integer test and the two linked load chains are separate checks.
+
+Rebuilding the fixture changed six characters in a temporary
+object name in the ELF string table. Its load segments agreed.
+We also ran all 18 cases with the exact archived ELF files,
+checked by adding `--exact`. The two runs matched the earlier
+signature, retirement trace, execution log and counter log in every case.
