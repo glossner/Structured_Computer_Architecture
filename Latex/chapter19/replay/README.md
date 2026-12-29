@@ -196,7 +196,16 @@ timer region. The instruction span is `end - begin`, while the
 clock interval includes both edges, `last - first + 1`.
 The repeat checked the entire retirement trace and all 53
 published fields per input per machine, including the issue
-and retirement histograms.
+and retirement histograms. Keep `code.bin`, `rtl.raw` and the full
+`checked.json` produced by the current chapter observers in each
+`gzu` and `gzu-validation` directory. The earliest Flow32 capture
+predates three columns of helper counts. Use the full observer for
+a repeat. From `Latex/chapter19` compare the fresh outputs with all
+columns of the two original tables.
+
+~~~sh
+python3 -B check_repeat_gu.py "$FLOW_RUN" "$TAG_RUN"
+~~~
 
 [The second map](gu_pair.json) uses Flow32 at
 [fb1eb6c](https://github.com/Ypologist/KryptoNyte/tree/fb1eb6c23da6850922701abad6aaea229e0b6487).

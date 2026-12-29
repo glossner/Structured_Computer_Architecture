@@ -65,6 +65,21 @@ class MultiplyReplay(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "tag-product"):
                 lab.verify_receipts(manifest, root)
 
+    def test_repeat_rejects_changed_grant_histogram(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_repeat_gu import check
+
+        table = tables.BASE / "scalar_zmmul/hundred.csv"
+        row = tables.rows(table)[0]
+        with TemporaryDirectory() as tmp:
+            run = Path(tmp) / row["key"]
+            run.mkdir()
+            row["issue0"] = str(int(row["issue0"]) + 1)
+            (run / "checked.json").write_text(json.dumps(row))
+            with self.assertRaisesRegex(ValueError, "issue0"):
+                check(run.parent, table)
+
     def test_matched_long_timers(self):
         rows = lab.hundred(tables.BASE, tables.rows, self.points["tag"]["product"])
         perf, tag, val, tag_val = rows
