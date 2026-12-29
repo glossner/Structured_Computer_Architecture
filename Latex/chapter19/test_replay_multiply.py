@@ -65,6 +65,28 @@ class MultiplyReplay(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "tag-product"):
                 lab.verify_receipts(manifest, root)
 
+    def test_matched_long_timers(self):
+        rows = lab.hundred(tables.BASE, tables.rows, self.points["tag"]["product"])
+        perf, tag, val, tag_val = rows
+        self.assertEqual(perf["cycles"] - tag["cycles"], 15756366)
+        self.assertEqual(perf["empty"] - tag["empty"], 15134585)
+        self.assertEqual(perf["active"] - tag["active"], 621781)
+        for a, b in [(perf, tag), (val, tag_val)]:
+            self.assertEqual(a["retired"], b["retired"])
+            self.assertGreater(a["cycles"], b["cycles"])
+            self.assertLess(a["r2r_ms"], b["r2r_ms"])
+            self.assertLess(a["all_ms"], b["all_ms"])
+
+    def test_long_retirement_histogram(self):
+        def gu(path):
+            return [r for r in tables.rows(tables.BASE / path) if r["key"].startswith("gzu")]
+
+        references, flow, tag = map(gu, ("coremark/references.csv", "coremark/observed.csv",
+                                        "scalar_zmmul/hundred.csv"))
+        flow[0]["retire0"] = "0"
+        with self.assertRaisesRegex(ValueError, "retire"):
+            lab.long_times(references, flow, tag, {})
+
     def test_late_hart(self):
         for r in self.samples:
             if r["core"] == "solo4" and r["variant"] == "hard":

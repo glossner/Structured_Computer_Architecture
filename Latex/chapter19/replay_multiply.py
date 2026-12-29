@@ -67,6 +67,54 @@ def compare(data, runs, first):
     return result
 
 
+def long_times(reference, flow, tag, clocks):
+    """Check the full timed region as well as the inclusive edges of each counter."""
+    inputs = ("gzu", "gzu-validation")
+    require(len(reference) == len(flow) == len(tag) == 2, "Two seed sets")
+    result = []
+    for key in inputs:
+        ref, = [r for r in reference if r["key"] == key]
+        a, = [r for r in flow if r["key"] == key]
+        b, = [r for r in tag if r["key"] == key]
+        require(ref["arch"] == "rv32i_zmmul" and ref["flags"] == "-O3 -funroll-loops",
+                "GU ISA and flags")
+        require(all(ref[k] == a[k] == b[k] for k in ("image", "begin", "end")), "Reference interval")
+        require(all(a[k] == b[k] for k in ("trace", "retired", "products", "controls", "loads", "stores")),
+                "Different architectural streams")
+        for line, machine in ((a, "mulflow"), (b, "tag")):
+            require(line["core"] == machine and len(line) == 53, "Observer")
+            cycles, count = int(line["cycles"]), int(line["retired"])
+            require(count == int(ref["end"]) - int(ref["begin"]) and count > 0, "Retirement count")
+            require(0 < int(line["first"]) <= int(line["last"]) <= int(line["total"])
+                    and cycles == int(line["last"]) - int(line["first"]) + 1, "Timer")
+            for prefix, total in (("issue", int(line["grants"])), ("retire", count)):
+                histogram = [int(line[prefix + str(i)]) for i in range(5)]
+                require(min(histogram) >= 0 and sum(histogram) == cycles
+                        and sum(i * n for i, n in enumerate(histogram)) == total, prefix)
+            period = clocks[machine]
+            result.append(dict(key=key, core=machine, retired=count, cycles=cycles,
+                               empty=int(line["retire0"]), active=cycles - int(line["retire0"]),
+                               ipc=f"{D(count) / cycles:.6f}", r2r_ps=period["r2r_ps"],
+                               all_ps=period["all_ps"], area_um2=period["area_um2"],
+                               r2r_ms=estimate(cycles, period["r2r_ps"]) / 1000,
+                               all_ms=estimate(cycles, period["all_ps"]) / 1000))
+    return result
+
+
+def hundred(base, rows, tag_map):
+    receipt = json.loads((base / "replay/gu_pair.json").read_text())
+    check_map(receipt["flow"])
+    require(receipt["flow_revision"] == "fb1eb6c23da6850922701abad6aaea229e0b6487"
+            and receipt["prior_revision"] == "7ba05d870f50da8f67d5b51426970c86813d23da",
+            "Flow32 revisions")
+    def selected(path):
+        require(sha256((base / path).read_bytes()).hexdigest() == receipt[path], path)
+        return [r for r in rows(base / path) if r["key"] in ("gzu", "gzu-validation")]
+
+    return long_times(selected("coremark/references.csv"), selected("coremark/observed.csv"),
+                      selected("scalar_zmmul/hundred.csv"), dict(mulflow=receipt["flow"], tag=tag_map))
+
+
 def render(base, rows, csv_text):
     original = base / "scalar_zmmul"
     other = base / "replay"
@@ -87,7 +135,8 @@ def render(base, rows, csv_text):
         fields = [D(str(points[k]["r2r_ps"])) for k in ("control", "product")]
         fields.extend(row[k] for k in ("base_us", "soft_us", "hard_us"))
         panel.append(name + " & " + " & ".join(f"{f:,.2f}" for f in fields) + r"\\")
-    return {"multiplier_times.csv": csv_text(times), "multiplier_rows.tex": "\n".join(panel) + "\n"}
+    timed = hundred(base, rows, manifest["measurements"]["tag"]["product"])
+    return {"gu_pair_times.csv": csv_text(timed), "multiplier_times.csv": csv_text(times), "multiplier_rows.tex": "\n".join(panel) + "\n"}
 
 
 def verify_receipts(manifest, directory):

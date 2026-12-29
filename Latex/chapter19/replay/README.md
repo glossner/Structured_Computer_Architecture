@@ -186,6 +186,29 @@ It compares the RTL fingerprints, tool inputs, netlists, area, endpoints
 and timing results of all 50 maps. The reported repeat reused four
 exactly matching control maps after checking those inputs again.
 
+## Where the long runs save clocks
+
+Use the [GU setup](../coremark/README.md) and the
+[Tag+Z observer](../scalar_zmmul/README.md). Keep their output
+directories separate. Check `gzu` and `gzu-validation` against
+the same Spike records and five CRCs. Each has a 100-iteration
+timer region. The instruction span is `end - begin`, while the
+clock interval includes both edges, `last - first + 1`.
+The repeat checked the entire retirement trace and all 53
+published fields per input per machine, including the issue
+and retirement histograms.
+
+[The second map](gu_pair.json) uses Flow32 at
+[fb1eb6c](https://github.com/Ypologist/KryptoNyte/tree/fb1eb6c23da6850922701abad6aaea229e0b6487).
+Its generated RTL matches the [original observer build](https://github.com/Ypologist/KryptoNyte/tree/7ba05d870f50da8f67d5b51426970c86813d23da)
+after removing only the changed firtool version in the first line.
+The other map is `tag.product` in [multipliers.json](multipliers.json).
+The [time table](gu_pair_times.csv) uses the same pre-layout assumptions
+as the short runs. Its rows partition the timer into clocks with zero
+and with one or more retirements. A change in the first group can have
+several causes. It does not by itself isolate the multiplier, branch
+policy or a memory delay.
+
 ## Why the balanced recovery manifest changed
 
 At [0d9c8ed](https://github.com/Ypologist/KryptoNyte/tree/0d9c8ed47efcd3dd569a5c15def31fdcacfe028f),
