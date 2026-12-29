@@ -11,6 +11,36 @@ The CPU study starts at [Grove8](https://github.com/Ypologist/KryptoNyte/tree/c7
 - The 24 directed trials use grove.py with direct or cached service, waits 0 and 5, both resource switches all off or all on, and three direction policies. Hash each ELF and the complete ordered trace excluding only cycle number. A negative fixture showed why next-PC inference alone fails on branches targeting their own successor.
 - The seven short cold whole-program trials have separate results in cold.csv. The single-invocation program is never combined with the timed GU100 counts. Tests use the original code and Spike output for both programs. The litmus ledger contains 36 reference outcomes and 144 two-hart schedules, tested separately with Relay 3, Fold 3, Grove 2. Model membership is checked against the supplied herd log. This is a sample of allowed behaviors.
 
+## Check the branch count as well as the trace
+
+The [repeated build](../replay/README.md) at `c7d4431` gave the
+same [24 directed rows](directed.csv), including all 488 conditions
+and 159 taken outcomes per run. For a fresh comparison use
+`tests/sim/summit/grove.py` with the four combinations above.
+Retain the files from the four memory and shortcut combinations
+under `direct-0`, `direct-3`, `cached-0` and `cached-3`. Set `QA`
+to their parent directory. From `Latex/chapter20/grove` run
+
+~~~sh
+python3 -B - "$QA" <<'PY'
+from pathlib import Path
+from collect import directed, save
+import sys
+root = Path(sys.argv[1])
+save(root, "directed", list(directed(root)))
+PY
+cmp "$QA/directed.csv" directed.csv
+~~~
+
+The two generator file lists were identical. Both Verilator
+dependency records (`VConfluence__verFiles.dat`) name the
+116-bit queue and snapshot modules. Two obsolete 115-bit files
+in the original output directory appear in neither build's inputs.
+The 95 Grove and 18 Terrace RTL files in the fresh build match
+the originals after removing the firtool version line. Compare
+the compiler input list before treating a directory count as
+evidence of a hardware change.
+
 ## Regeneration
 
 Use a new output directory. The collector expects the same original FU and memory controls, all completed checks and the input tree used by duet.py. The relay and fold sections describe the inherited references. Use direct-0, direct-3, cached-0 and cached-3 under QA. FIR files use relay-fold-grove.log as their names. Pilot folders hold rtl.log and the executable/input hashes and switches in config.
