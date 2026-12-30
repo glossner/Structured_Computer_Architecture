@@ -657,3 +657,74 @@ Run the two experiments before collecting. The last command that
 reads external run folders rechecks the saved traces, log counters and totals.
 It cannot substitute for the original simulators and reference checks.
 For example, a successful final store alone cannot establish a correct CRC.
+
+## Throughput, window and the second timing boundary
+
+Use the eight source revisions and presets from [clock_sources.csv](clock_sources.csv).
+The key distinguishes the three revisions named `mul4`. Build each simulation
+separately with the matching top, generated Verilog and original driver.
+The brief names below refer to the keys, even when the preset name differs.
+Use the [product driver](https://github.com/Ypologist/KryptoNyte/tree/5a1b19780fb31c67d67dc67eedb1e6c5d525cb48/tests/sim/issue_study/d7mul)
+at that revision for all comparisons. Follow its build and run instructions
+for the original verified input tree (`SHARED`) with 45 Zmmul cases.
+Do not rebuild one case differently for different cores.
+
+Set `DRIVER` to the product driver directory, `D` to the absolute path of
+`Latex/chapter19`, `BIN` to the directory with the eight simulators named
+by key, and `OUT` to a fresh, writable directory on a filesystem with symlinks.
+Every comparison checks the whole retirement hash. For FIR and the DSP
+image the driver also compares retirements directly against the saved
+Spike log. The pilot selector includes both builds of each C program and
+one archived DSP. Use only these seven cases for each of A and B.
+
+~~~sh
+set -e
+mkdir -p "$OUT/tmp"
+c++ -std=c++17 -O3 -Wall -Wextra "$DRIVER/check.cpp" -o "$OUT/check"
+for key in d7mul mul4a mul4b mul4 mulflow muladd flow64 pair64; do
+  run=(python3 -B "$DRIVER/compare_lanes.py" "$SHARED" "$OUT/$key"
+       "$BIN/$key" "$OUT/check" --tmp "$OUT/tmp" --jobs 1)
+  "${run[@]}" --select dsp coremark dhrystone fir
+  case "$key" in
+    mul4a|mul4b) ;;
+    *) "${run[@]}" --resume ;;
+  esac
+done
+python3 -B "$D/replay_products.py" "$OUT" --save "$OUT/checks.json"
+(cd "$D" && python3 -B -m unittest test_replay_products)
+~~~
+
+Compare `cases` and `digest` in each entry with [product_checks.json](product_checks.json).
+The digest covers the canonical JSON by build and program, including
+architectural and event counters, cycles, program and trace hashes.
+The separate `sim` field identifies the host executable, which can vary
+with a rebuild. Omit `--save` to require all three fields to match.
+[product_programs.csv](product_programs.csv) keeps 284 whole runs and
+16 FIR kernel intervals distinct. [product_batches.csv](product_batches.csv)
+uses each C build of the 21 common benchmark programs once. Multiply
+the indicated period in ps by the RTL clock count and divide by a million
+for microseconds. No pilot contributes to that sum.
+
+## Check the D7 counterfactuals separately
+
+Using `W` from the compiler replay above, keep the original images and
+traces. Build the model in that directory. We first ran the DSP row as
+a separate check, then the other 42 rows. The complete commands are
+
+~~~sh
+cd "$D"
+c++ -O3 -std=c++17 -Wall -Wextra d7audit/d7.cpp -o "$W/d7"
+python3 -B taxonomy/check_direction.py "$W/d7"
+python3 -B d7audit/replay.py "$W"
+python3 -B taxonomy/direction.py "$W" "$W/direction.csv" --jobs 1
+python3 -B taxonomy/direction.py "$W" "$W/joint.csv" --joint --jobs 1
+cmp taxonomy/direction.csv "$W/direction.csv"
+cmp taxonomy/joint.csv "$W/joint.csv"
+~~~
+
+For each of the 43 image and build combinations, the repeat checked
+cycles, retirements and redirects for 38 D7 settings (1,634 records)
+and every emitted counter for the stock setting. The eight direction
+and five joint policies reproduced all 344 and 215 rows respectively.
+These are trace-model checks. Only the RTL measurements supply clock
+counts for physical time comparisons.
