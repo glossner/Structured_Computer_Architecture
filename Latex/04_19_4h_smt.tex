@@ -49,18 +49,15 @@ uses each hart's ROB entries. The private quotas cannot be lent.}
 \label{tab:simul_resources}
 \end{table}
 
-Each hart has its own PC, 32 architectural registers and recovery
-state. Another hart cannot fill its queue. Priority advances on
-service, so an eligible request can lose at most $H-1$ successive
-turns. A turn may last many clocks if a memory request stalls.
-There is no bound in clocks without a bound on response time.
+Each hart owns its PC, 32 architectural registers, recovery state
+and queue. Priority rotates on service. An eligible request can
+lose at most $H-1$ turns. Without a response time bound for memory,
+this gives no bound in clocks.
 
-What becomes scarce? Across the 22 four-copy batches, fetch
-requests lost arbitration on 50.81\% of active hart-cycles and
-commit requests on 21.57\%. A full ROB accounted for 9.38\%,
-down from 23.91\% with one hart. These conditions can overlap.
-Each extra hart adds storage, so this comparison also changes the
-total number of instructions that can wait for execution.
+Across the 22 four-copy batches, fetch lost arbitration on
+50.81\% of active hart-cycles and commit on 21.57\%. The ROB
+was full on 9.38\%, down from 23.91\% with one hart.
+These events can overlap. Adding harts also adds window storage.
 
 \clearpage
 \subsection{Who owns the result?}
