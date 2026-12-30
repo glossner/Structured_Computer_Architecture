@@ -552,3 +552,49 @@ four and 25 more configurations. Together these give 158 distinct
 new netlist hashes. No clock was assigned to the cached pipeline,
 four-thread barrel, Braid64 or Knot64 measurements without a prior
 whole-core map.
+
+## Repeating the stage budgets
+
+Use [capture_summary.csv](capture_summary.csv) to find the limiting
+capture group of each of 35 processors. This comparison uses two sets
+of mapped register timing reports. Every register has one destination
+group in each set. A group is a collection of endpoints and may span
+several RTL stages. We do not add the maxima of unrelated groups.
+
+1. Keep the first ten `stages.csv` tables listed in
+   [replay_budgets.py](../replay_budgets.py). The 214 repeated rows in
+   overlapping studies agree in every field. There are 1,509 distinct
+   design/group pairs on the first maps.
+2. Run the verified [budget report](https://github.com/Ypologist/KryptoNyte/blob/54c145921222b6938016a8adc598b291c247d5b2/physical_design/asap7/budget.py)
+   on each repeated map. Set `ASAP7_LIB` and use the same `sta` and SDC
+   as for the unrestricted report. Run `python3 -B "$PD/budget.py"
+   "$mapped" "$fresh"` and `cmp "$mapped/r2r.rpt" "$fresh/r2r.rpt"`.
+   Check that the destination lists partition the keys of `registers.json`.
+   Prepend each processor key to its `budget.csv` rows. The 422 rows
+   in [cadence](cadence/stages.csv) and 1,083
+   [additional rows](new_stages.csv) cover 1,091,284 flip-flops.
+   The group maxima reproduce the register periods from the unrestricted
+   reports. Eleven processors change limiting groups.
+3. Group names can reflect equivalent RTL names for one net. In four
+   maps the name `atFinish` drops out of the new group list. Both
+   `atFinish` and the first registered product tag sample `x`.
+   In Local C, the old counts for `atFinish`, `partial` and `tags`
+   sum to 84 + 1,256 + 720. The new counts sum to 0 + 980 + 1,080.
+   The processor still has 26,393 mapped flip-flops. Do not treat the
+   missing group as a pipeline cut.
+4. [Product selection](new_select.csv) is an additional diagnostic
+   report. Run the [window query](https://github.com/Ypologist/KryptoNyte/blob/54c145921222b6938016a8adc598b291c247d5b2/tests/sim/issue_study/d7mul/window_paths.py)
+   on Flow32, Flow64, Pair (MUL) and Pair64. For Local C run
+   [product_path.tcl](https://github.com/Ypologist/KryptoNyte/blob/54c145921222b6938016a8adc598b291c247d5b2/tests/sim/issue_study/d7mul/product_path.tcl)
+   from the fresh budget directory with `design` set to the absolute
+   map directory. For Local A and B, use a copy of the query at the
+   same depth and replace `[registers products-chunks.cells] [registers
+   products-carry.cells]` by `[registers products-last.cells]`. Keep
+   `products-high.cells`, `results.cells` and the same constraints.
+   Check all four lanes in each source list. Extract `select.rpt` with
+   `budget.extract`. The selected path cannot exceed the longest
+   path ending in that result group.
+5. Run `python3 -B -m unittest test_replay_budgets` in `Latex/chapter19`.
+   The [FIR pilots](../products/pilots.csv) give whole-program clocks.
+   The [BTB records](../targets/suite.csv) pair each image, retirement
+   digest and cycle count. These are two different experiments.

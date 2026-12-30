@@ -1,0 +1,55 @@
+\input{chapter19/replay/product_cuts}
+\subsection*{When a shorter stage helps the next mapping}
+\label{sec:repeat_product_cuts}
+\index{pipeline balancing!critical path migration}
+
+Cuts B and C originally tied at 658.3029\,ps. Why register the byte
+sums earlier if the core already waits for an operand? Consider how
+close the two paths were. In B the last product stage took 649.38\,ps,
+less than 9\,ps below the operand path. In C it took just
+391.59\,ps. The repeat mapping tests whether the tie survives.
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Cut & M1 & M2 & M3 & M4 & Reg. & All & FIR ($\mu$s)\\
+\midrule
+\RepeatProductCuts
+\bottomrule
+\end{tabular}
+\end{center}
+
+Delays in ps include clock-to-Q and setup on the repeated ASAP7
+RVT TT maps. M4 follows only paths from the last product registers
+to the result registers. Reg.\ allows every register pair. All
+also includes ports. Time uses Reg.\ and the complete O1 FIR
+program, 32,575 instructions in 63,286 clocks on all three cuts.
+The inner loop alone takes 24,874 clocks on C.
+
+\paragraph{Follow the longest path.}
+In B the last byte selection and result logic now take
+$50.15+682.92+18.71 \simeq 751.78$\,ps. This path crosses 25
+logic levels. In C the corresponding path crosses 14 levels
+and takes 399.12\,ps. The slowest path ending anywhere in C's
+result registers takes 498.17\,ps and carries an ALU result to
+the trap-value field. The limiting register pair still supplies
+an operand, at 655.50\,ps.
+
+\RVWorked{How much of the shorter M4 delay can we use in the
+complete program?}
+{The stage saves about 353\,ps. The core saves only
+$751.7762-655.4972=96.2790$\,ps per clock. Across 63,286 clocks,
+that is $6.093\,\mu$s. Shortening M4 again would leave the
+operand path in place.}
+
+\paragraph{A second example from branch prediction.}
+The original BTB-D and BTB-F comparison saved 29.68\,ms by
+moving a lookup. In the repeat, the fetch path still improves
+from 728.89 to 653.98\,ps. But PC bit 2 driving a registered
+target-table tag takes 729.6048\,ps in \emph{both} designs.
+All 43 paired image runs agree on clocks and retirement streams.
+The 22 original images take 471,689,718 clocks, or an estimated
+344.147\,ms on either repeat map. Identify the path that sets
+the clock before assigning a benefit to a local change.

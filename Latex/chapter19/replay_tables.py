@@ -19,6 +19,7 @@ import replay_turnover
 import replay_smt
 import replay_cadence
 import replay_clocks
+import replay_budgets
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "replay"
@@ -249,7 +250,8 @@ def render():
                    f"{1000*r['replay_all_ms']:.4f} " + r"\\")
     out.append("}")
     # The ten 100-iteration timers have a separate measurement interval.
-    return {**replay_clocks.render(BASE, rows, csv_text),
+    return {**replay_budgets.render(BASE, rows, csv_text),
+            **replay_clocks.render(BASE, rows, csv_text),
             **replay_cadence.render(BASE, rows, csv_text),
             **replay_smt.render(BASE, rows, csv_text, mapping["drain"]),
             **replay_fp.render(BASE, rows, csv_text),
