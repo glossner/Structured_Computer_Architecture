@@ -1,17 +1,14 @@
-\clearpage
 \subsection{Does a better prediction rule always help?}
 \label{sec:summit-ten-repeat}
 \index{branch prediction!interaction with training}
-To compare the ten-wide experiments, start each machine cold.
-Keep the same two executables and count the entire run, including
-setup and exit. The first guest retires 405,020 instructions for
-one CoreMark iteration. The second retires 36,696 instructions
-and computes 1,024 FIR outputs. The table shows RTL clocks.
-Both sets of tools gave the same counts.
+Both toolchains gave the following RTL clocks for the same two
+cold starts, including setup and exit. One CoreMark iteration retires
+405,020 instructions. The FIR guest retires 36,696 instructions for
+1,024 outputs.
 
 \input{chapter20/replay/ten_rows}
 \begin{center}
-\small
+\footnotesize
 \begin{tabular}{@{}lrr@{}}
 \toprule
 Configuration & CoreMark & FIR\\
@@ -40,12 +37,11 @@ the corrector by \(3{,}815+121=3{,}936\) clocks. All four runs
 of the filter take 17,216 clocks.}
 
 The repeat checked eleven builds from Basin through Cairn.
-In both Fjord and Cairn the generator renamed 142 temporary
-wires in the instruction window. Thirty-seven new names also occur among
-the old ones. Substituting all the names simultaneously preserves
-which wire each expression reads. Replacing the names one at a
-time can change a connection. The replay checks the resulting
-module text as well as the program outputs.
+In both Fjord and Cairn the generator renamed 142 window wires.
+Thirty-seven new names also appear among the old ones.
+Replacing them one at a time could change a connection.
+The replay substitutes them simultaneously and checks the
+resulting module text as well as the program outputs.
 
 These runs isolate changes in clock counts. Timing one block
 cannot supply the period of the entire machine. The next
