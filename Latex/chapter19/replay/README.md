@@ -598,3 +598,62 @@ several RTL stages. We do not add the maxima of unrelated groups.
    The [FIR pilots](../products/pilots.csv) give whole-program clocks.
    The [BTB records](../targets/suite.csv) pair each image, retirement
    digest and cycle count. These are two different experiments.
+
+## Rechecking compiler settings
+
+The [compiler receipt](compiler.json) covers 64 full image pairs, two
+independent ADDI streams, the fixed FIR report and six short CoreMark
+runs. [compiler_programs.csv](compiler_programs.csv) and
+[compiler_totals.csv](compiler_totals.csv) keep the clock boundaries,
+retired counts, clocks and estimated microseconds together. The printed
+21-program totals convert microseconds to milliseconds. Compare the
+compiler settings within one processor. The RV32I builds share
+instruction streams across the one-wide core, D7 and Tag.
+
+Follow the [ILP instructions](../ilp/README.md) with the new locked
+hardware build. The [one-wide](clock_sources.csv) and `drain` (D7)
+simulators use the regenerated objects. The observer source, including
+the simulator headers, is from
+[a370ba8](https://github.com/Ypologist/KryptoNyte/tree/a370ba8563f48f5fc7e0ff58330d4e63d11dd81c/tests/sim).
+With `ISSUE1` pointing to the rebuilt one-wide simulator and
+`$SIM/build/drain_obj` identifying the rebuilt D7 objects, use a fresh
+`W`. Keep the compiler and workloads fixed. Clang, LLD and llvm-objcopy
+are version 21.1.8. The first unroll trial matches the O3 binaries.
+The U builds are separate. Leave Python assertions enabled.
+
+~~~sh
+# D is the absolute path to Latex/chapter19.
+(cd "$D/ilp" && bash build.sh && python3 -B replay.py --sanity && python3 -B replay.py)
+WORK="$W" python3 -B "$D/d7audit/fir.py"
+cmp "$D/d7audit/fir.csv" "$W/dsp/fir.csv"
+~~~
+
+The runner checks the one-wide trace before the D7 run reuses its
+stream file. Both must match the recorded SHA-256 for that build.
+Spike checks retired count and result. The RV32I interpreter checks
+every architectural record. The D7 observer also checks the issue,
+stall, branch, memory and retirement counters. The archived DSP image
+has no O3 or U counterpart. It and the generated FIR controls stay
+outside the 21-program comparison.
+
+For the six CRC-checked runs use a separate directory `SHORT`.
+Set `SHORT_SIM` to the [weighting experiment's](../ilp/WEIGHTING.md)
+simulator directory with its three original driver file hashes and
+rebuilt Tag and Flow32 binaries. Its collector also prints the hashes
+of the generated modules. These runs use the same one-iteration
+inputs on both processors. The Zmmul images and retirement hashes
+differ from RV32I. Here Spike checks each architectural effect.
+The collector checks arguments at the silent print routine.
+
+~~~sh
+W="$SHORT" SIM="$SHORT_SIM" python3 -B "$D/ilp/coremark.py"
+cmp "$D/ilp/coremark.csv" "$SHORT/coremark.csv"
+python3 -B "$D/replay/measure_compiler.py" "$W" "$SHORT" "$OUT/compiler.json"
+cmp "$D/replay/compiler.json" "$OUT/compiler.json"
+(cd "$D" && python3 -B -m unittest test_replay_compiler)
+~~~
+
+Run the two experiments before collecting. The last command that
+reads external run folders rechecks the saved traces, log counters and totals.
+It cannot substitute for the original simulators and reference checks.
+For example, a successful final store alone cannot establish a correct CRC.

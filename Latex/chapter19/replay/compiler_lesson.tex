@@ -1,0 +1,60 @@
+\input{chapter19/replay/compiler_rows}
+\subsection*{Does the compiler choice survive a rebuild?}
+\label{sec:compiler_repeat}
+\index{loop unrolling!repeat measurements}
+
+Repeat the compiler experiment from Section~\ref{sec:d7_compiler}.
+The two processors agree on the instruction stream within each
+build, including the dependencies created by the compiler. Across
+builds we check the answers and allow the instruction streams to
+differ. All 64 images reproduce their original retirement digests
+and clock counts on both processors. Exclude the one binary-only
+DSP image here, leaving 21 programs at each setting.
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{One-wide in order} & \multicolumn{2}{c}{D7}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Build & Retired & Clocks & ms & Clocks & ms\\
+\midrule
+\CompilerRepeatRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+Times use the repeated ASAP7 RVT TT mapped register periods of
+1,820.0298 and 657.3441\,ps. These are pre-layout estimates. Each
+time covers one pass over all 21 programs, including their validation
+code. Summing clocks gives more weight to the longer programs.
+
+\RVWorked{Which change saves D7 more time, switching from O3 to U
+or shortening every clock by one percent?}
+{U removes 13,764,251 clocks. At 657.3441\,ps that saves
+$9.048\,\mathrm{ms}$. The clock change at O3 would save
+$0.01\times320.769=3.208\,\mathrm{ms}$. U wins even though its
+ratio of total instructions to total clocks falls from 0.477
+to 0.468.}
+
+\paragraph{Would the same setting win for one program?}
+Repeat just the single-iteration CoreMark experiment above. Every
+run reproduced its five CRC fields and matched Spike through the
+result store. For each setting Tag executes the same RV32I stream
+as D7. Flow32 uses a separate Zmmul build.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& Reg.\ (ps) & O1 ($\mu$s) & O3 ($\mu$s) & U ($\mu$s)\\
+\midrule
+\ShortRepeatRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+The build choices survive the remap. O3 still wins on Tag and U
+still wins on Flow32. The clock period scales all three times on
+each fixed processor by the same factor. Changing the processor
+can change the cost of the instructions that unrolling removes
+or introduces. Keep the later 100-iteration timed region separate
+from this startup-to-result measurement.
