@@ -1,0 +1,53 @@
+\subsection*{Which clock changed?}
+\addcontentsline{toc}{subsection}{\protect\numberline{}Which clock changed?}
+\label{sec:rv32_clock_scope}
+\index{static timing analysis!path boundaries}
+
+Rebuild Quay64 without changing the architecture. One engineer reports
+a longer clock period. Another reports a shorter one. Before inspecting
+the logic, ask each engineer where the critical path may start and end.
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Register paths (ps)}
+& \multicolumn{2}{c}{All paths (ps)} & Reg. change\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Processor & First & Repeat & First & Repeat & (\%)\\
+\midrule
+\input{chapter19/replay/clock_rows}
+\bottomrule
+\end{tabular}
+\end{center}
+
+Each row pairs two mappings of the same processor. Both use ASAP7
+RVT TT at 0.70\,V and $25\,^\circ$C, an ideal 1,000\,ps clock, zero
+I/O delay, 50\,ps input transitions and 2\,fF loads. The all-path
+column also admits paths to or from a port. These estimates precede
+placement and routing.
+
+\RVWorked{Did the repeat make Quay64 faster? Assume a fixed number of
+cycles.}
+{The register period grew by $2{,}968.4287-2{,}966.2634 =
+2.1653$\,ps. At the boundary used for program times, that costs
+about $0.07\%$. The original all-path limit came from a queue
+operand tag driving the bypass event output. On the repeat, an internal
+path from fetch to a saved register name sets both limits.
+Including ports, the period fell by $3{,}044.7205-2{,}968.4287 =
+76.2918$\,ps. Switching boundaries halfway through would give a
+misleading speedup.}
+
+For Span64 the critical path still ends in operand readiness. Its
+launch moved from a load ticket to the head pointer. For SpecuNyte,
+the register estimate improved while the path to an allocation
+event output set a longer overall period. Follow the endpoints on the
+new map before deciding which logic to change.
+
+Across the 129 paired maps in \texttt{clock\_pairs.csv}, 39 register
+periods fell and 90 rose. In 23 repeats a port limited the overall
+clock. The four earlier legacy controls and 25 additional multiply
+configurations have separate records. Use the matched cycle counts
+for each workload and one toolchain throughout a comparison. A
+clock estimate alone supplies no evidence that a program ran.

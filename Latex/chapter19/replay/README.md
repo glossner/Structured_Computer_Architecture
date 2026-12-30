@@ -501,3 +501,54 @@ each batch's own launch. A one-context estimate uses the job on
 the corresponding one-context machine, including its own clock.
 See the four-job list and the separate homogeneous copy tests in
 the [chapter](../../04_19_4o_cadence.tex).
+
+## Compare clocks at a fixed boundary
+
+Run `python3 -B replay_tables.py --check` and `python3 -B -m unittest
+test_replay_clocks` from `Latex/chapter19`. Omit `--check` to regenerate
+[clock_pairs.csv](clock_pairs.csv) and the [worked panel](clock_rows.tex).
+A record in this index means that the same configuration has two
+whole-core maps. Use the workload files for retirement and timer evidence.
+
+[clock_sources.csv](clock_sources.csv) selects the first record by
+table and key. For `records` use `designs` in [records.json](../records.json)
+and subtract the reported setup slack from 1,000 ps. For the other nine
+groups use `timing.csv` in that directory. DeepNyteFp's first hashes
+come from [provenance.json](../deepfp/provenance.json). Use the named
+preset at the indicated KryptoNyte source revision except for the
+introductory textbook builds from `ad48cd6` in this repository.
+The corrected one-step multiplier has its own KryptoNyte revision.
+Swift C also needs the recorded [page-selection patch](../lsu/page-select.patch).
+The key `credit64` preserves the retimed control in the register-count
+experiment. It shares a family with the later credit designs.
+
+The repeats reuse the 51 receipts in [mapping.csv](mapping.csv), the
+11 maps in [cadence](cadence/receipts.json) and [DeepNyteFp](fp.json).
+[clock_additions.csv](clock_additions.csv) supplies the remaining 66.
+The checker reconstructs each `receipt.json` using the mapped input
+hashes in [inputs.json](inputs.json), the top, RTL manifest and measured
+fields. It checks the digest of that file, including field order,
+units, both endpoint pairs, hold slack, cell count and area. Preserve
+the source's own manifest convention when verifying earlier hashes.
+The mapped netlist hash identifies a specific output of the toolchain.
+
+The comparison column describes checks made before accepting the new
+RTL. In 118 cases removing the generated compiler banner recovered the
+original logic text. Balanced required a bit-level graph comparison of
+a width change in unsigned subtraction. The low bits depend only on
+operand bits through that position. Carry64 and Launch64 changed local
+wire names. Prefix and seven later controls expanded static bit
+selections. The changes column counts those renamed wires or expanded
+selections, as applicable. Do not infer equivalence for another build
+by deleting arbitrary differences. Digest checks here identify the
+observations. Check new RTL independently.
+
+Among these 129 pairs, only 15 have identical reported register
+launch and capture names on both maps. Different endpoint bits need
+not imply different functional units. Six repeats contain two fewer
+mapped flops. The [legacy comparison](legacy/maps.csv) and the
+[additional multiplier settings](multipliers.json) separately cover
+four and 25 more configurations. Together these give 158 distinct
+new netlist hashes. No clock was assigned to the cached pipeline,
+four-thread barrel, Braid64 or Knot64 measurements without a prior
+whole-core map.
