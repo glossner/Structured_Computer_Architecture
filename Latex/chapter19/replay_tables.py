@@ -23,6 +23,7 @@ import replay_budgets
 import replay_compiler
 import replay_products
 import replay_gu
+import replay_access
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "replay"
@@ -253,7 +254,8 @@ def render():
                    f"{1000*r['replay_all_ms']:.4f} " + r"\\")
     out.append("}")
     # The ten 100-iteration timers have a separate measurement interval.
-    return {**replay_gu.render(BASE, rows, csv_text),
+    return {**replay_access.render(BASE, rows, csv_text),
+            **replay_gu.render(BASE, rows, csv_text),
             **replay_products.render(BASE, rows, csv_text),
             **replay_compiler.render(BASE, rows, csv_text),
             **replay_budgets.render(BASE, rows, csv_text),

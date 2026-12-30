@@ -793,3 +793,53 @@ as zero because they lack the operation. No missing measurements inherit
 a successor's value. The test distinguishes the half-open instruction
 interval from the inclusive first and last clocks. It also checks the
 weighted issue and retirement histograms against grants and timed work.
+
+## Measuring both read ports
+
+Use the [early load experiments](../lsu/README.md) and
+[combined load, store and branch experiments](../ports/README.md)
+with the original [45-image control](../products/flow/flow.csv).
+Build the matching DUT in [clock_sources.csv](clock_sources.csv). Run
+the original full-stream checker before collecting. The six early
+settings compare Rapid B, Swift B and Paced B with their own corrected
+fallbacks. The other nine settings progress from Pstack to Pfinish.
+The external RAM is outside all the reported core maps.
+
+The first Ptag fixture failed in the observer. The earlier monitor
+lacked `rob_block`. The three whole-program pilots had already
+passed. Link the final port driver at
+[13e0c99](https://github.com/Ypologist/KryptoNyte/commit/13e0c991d6ea807145d9cf48bda5e09c4a606e56)
+to the verified RTL as prescribed in the port study. This repeat
+keeps separate `current-driver` directories for Ptag, Plink, Pqueue,
+Ptwin, Pslice and Pburst. All 68 recorded Ptag fields matched on
+the three controls with both observers. For the early B wait tests,
+use the [9d53031 adapter](https://github.com/Ypologist/KryptoNyte/tree/9d53031/tests/sim/issue_study/lsu)
+and the same B RTL. Reuse neither a successor's RTL nor its clock.
+
+For each key `k` put the original [suite](../lsu/README.md) output
+tree (with `checked.json` and `rtl.log` per case) under
+`$R/$k/suite/$k` and the original FIR records under `$R/$k/fir`.
+Put the joint Flow32/B wait result in `$R/wait-tests/micro.csv`.
+Keep the other wait results under `$R/$k/micro` and the nine
+`cumulative.csv` and per-cycle witnesses under `$R/$k/probes/$k`.
+For the six separately linked observers replace the first `$R` in
+the per-key paths by `$R/current-driver`. From `Latex/chapter19` run
+
+~~~sh
+python3 -B replay_access.py "$R" --save "$R/access_checks.json"
+python3 -B replay_tables.py --check
+python3 -B -m unittest test_replay_access
+~~~
+
+Compare `fields` and `fixtures` against [the repeat](access_checks.json).
+Omit `--save` to require the raw file hashes as well. The first
+command checks [the original counters](../ports/hardware.csv),
+reads both physical response signals and reconstructs the eight
+Pfinish trace rows. The 364 fixture rows include multiple views
+of the same runs. They comprise 192 wait rows, 30 numerical FIR
+checks, 108 port probes, 14 filter intervals with port counters,
+12 response summaries and eight individual loads.
+[Programs](access_programs.csv) records each complete run once,
+including DSP and FIR. [Batch estimates](access_totals.csv)
+include only the same 21 programs at each optimization level.
+The two compiler settings have different instruction streams.
