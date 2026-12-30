@@ -728,3 +728,68 @@ and every emitted counter for the stock setting. The eight direction
 and five joint policies reproduced all 344 and 215 rows respectively.
 These are trace-model checks. Only the RTL measurements supply clock
 counts for physical time comparisons.
+
+## Checking the GU timer against the stream
+
+[gu_checks.json](gu_checks.json) retains a digest of each published counter
+row and separate hashes for the rebuilt observer, `verified.json`, `meter`
+and `rtl.log` on that repeat. [gu_intervals.csv](gu_intervals.csv) contains
+the matched cycle counts and estimates for 53 designs. The original
+[GU reference table](../coremark/references.csv) identifies the GCC 14.2
+`-O3 -funroll-loops` images, the two inputs and every CRC. Each whole trace
+has a different length from its measured portion. The performance stream
+contains 27,865,900 architectural records, of which 27,853,338 are timed.
+The validation counts are 27,893,064 and 27,880,413.
+
+Use the revision and preset for each measured case from
+[clock_sources.csv](clock_sources.csv) and its family's source manifest.
+For the two unmapped controls follow [the supply study](../supply64).
+Run the original observer on the rebuilt machine. Set `SIM` to that tree's
+`tests/sim`, `W` to a fresh observer build directory, `GU` to the two
+reference directories and comparator from the original
+[100-iteration study](../coremark), `D` to `Latex/chapter19` and `OUT`
+to a separate result directory. Use the family directory containing
+`observed.csv` and the case's exact key and preset as `family`, `core`
+and `mode`. For example, for Span64 use `packed64`, `span64` and
+`span64` respectively. From the exported processor tree
+
+~~~sh
+set -e
+export SIM W
+mkdir -p "$OUT/$core" "$W"
+case "$family" in
+  ports|lsu|carry64) bash "$D/coremark/observer.sh" "$mode" ;;
+  retime64) bash "$D/packed64/observe.sh" "$mode" ;;
+  *) bash "$D/$family/observe.sh" "$mode" ;;
+esac
+sha256sum "$W/bin/$mode" > "$OUT/$core/driver.sha256"
+for key in gzu gzu-validation; do
+  case "$core/$key" in rapid/gzu-validation|swift/gzu-validation|paced/gzu-validation) continue ;; esac
+  python3 -B "$D/lsu/coremark.py" "$GU" "$OUT" "$core" "$key" --sim "$W/bin/$mode" --stream
+done
+sha256sum --quiet -c "$OUT/$core/driver.sha256"
+~~~
+
+The driver compares the full stream against Spike as the simulator writes
+it, including CRC checks against the saved reference. This avoids keeping
+another full trace. Only after the 103 cases pass, run
+
+~~~sh
+python3 -B "$D/replay_gu.py" "$OUT" --save "$OUT/gu_checks.json"
+(cd "$D" && python3 -B -m unittest test_replay_gu)
+~~~
+
+Compare each `digest` to the recorded one. The `driver` field identifies
+the host executable, which can vary across builds. Omit `--save` for an
+exact comparison including the file and executable hashes.
+
+The first attempt to compare Braid64 looked for the whole-run fields in
+the timer record and stopped. The unchanged run had already passed its
+retirement comparison. Rechecking its saved log with the same observer
+hash and separate field sources recovered it. `whole_` fields come from
+`rtl.log`. Optional port counters absent from the original log stay blank.
+For packed designs before Span64 the original collector defines `linked`
+as zero because they lack the operation. No missing measurements inherit
+a successor's value. The test distinguishes the half-open instruction
+interval from the inclusive first and last clocks. It also checks the
+weighted issue and retirement histograms against grants and timed work.
