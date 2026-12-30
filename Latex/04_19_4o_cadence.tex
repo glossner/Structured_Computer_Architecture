@@ -571,7 +571,7 @@ with one CoreMark copy per hart.}
 \label{tab:cadence_smt}
 \end{table}
 
-Solo 2 takes 5,889,182 clocks for the original list, saving 151,166.
+In the first mapping, Solo 2 takes 5,889,182 clocks for the original list, saving 151,166.
 Yet the time rises. From the snapshot discard bit to the trap value
 register, delay grows from 817.14 to 915.58\,ps. Buffer delay alone
 rises from 318.77 to 390.00\,ps. Solo 4's limiting path instead
@@ -581,6 +581,53 @@ mapping the list finishes 4.7\% sooner at 8.6\% more cell area.
 One placement could change the ordering. The test changes both
 the number of physical names and the exclusive retirement rule.
 It cannot assign the observed gain to either change alone.
+
+\subsection{When the faster design changes with the mapping}
+\label{sec:cadence-remap}
+Keep the four jobs and their launch order in
+Table~\ref{tab:cadence_smt}. Rebuild each machine and repeat the
+experiment. For the two SMT families, all 86 individual runs and
+56 concurrent hart records agree with the original results on the
+published counters and retirement traces. The broader test of
+210 short runs also gives the same grant and retirement histograms,
+including clocks with no work. We can now change the period in
+the calculation while holding each measured schedule fixed.
+
+\input{chapter19/replay/cadence/rows}
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{Repeat period (ps)}&
+\multicolumn{2}{c}{O1 list (ms)}&\multicolumn{2}{c}{O3 list (ms)}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Machine & Register & All & First & Repeat & First & Repeat\\
+\midrule
+\ReplaySoloRows
+\bottomrule
+\end{tabular}
+\caption{Estimated four-job time from the measured makespan and the
+register-to-register period in each mapping. The separate all-path
+limit includes the interface. Both mappings use ASAP7 RVT TT before
+placement.}
+\label{tab:solo-remap}
+\end{table}
+
+In the new two-hart maps, both longest register paths start at
+hart zero's discard bit and end at bit 16 of the same data register
+in that hart. Solo 2 saves the same 151,166 clocks as before.
+This time it also has the shorter register path. The interface
+paths end at different retirement output bits. The all-path
+estimates are 5.876 and 5.679\,ms for Simul 2 and Solo 2 on O1.
+
+\RVWorked{How much longer could Solo 2's clock period be before
+its saved cycles cease to pay for it on the O1 list?}
+{At equal time, the ratio of the periods is
+\(6{,}040{,}348/5{,}889{,}182=1.02567\). Solo 2 can tolerate a
+period about \(2.57\%\) longer. The first ratio
+\(915.58/817.14\) exceeds that limit. The repeat ratio
+\(885.40/893.79\) falls below it. The estimate changes from
+a \(9.24\%\) loss to a \(3.42\%\) saving with exactly the same
+cycle counts.}
 
 \paragraph{Check the architectural boundary.}
 Both D7 trials, Credit, Names 72 and Names 76 each passed 40 RV32I architectural

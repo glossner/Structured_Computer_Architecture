@@ -438,3 +438,66 @@ two images only. Leave clock distribution, memory outside the core,
 glitches and wire parasitics out of scope. The offline replay derives
 all rate fields from the original, reverified counters and the new
 maps, then checks the three file digests from the independent run.
+
+## Repeat the issue and retirement probes
+
+Start with the [original experiment](../throughput/README.md#reproduce-the-experiments)
+and separate, freshly exported current builds. Use the exact source
+revisions from that procedure for the drivers. Run each generator
+as a separate `sbt "runMain …"` invocation. Passing several quoted
+commands to the thin client in this installation passed the rest of
+the line to the first generator. The width-one build succeeded but
+the next Verilator invocation could not find the width-two design.
+A missing design is a build failure, never a zero-cycle result.
+
+Keep the five `checked-*` directories and the two `jobs-*`
+directories. Use the original six cadence cases and include every
+active-hart count from one through the hardware limit. The 210 cases
+yield [252 sampled clocks](../throughput/edges.csv),
+[28 per-hart histograms](../throughput/harts.csv) and
+[126 scalar loss records](../throughput/loss.csv).
+The [collector](measure_cadence.py) reconstructs those files from
+the cycle logs and checks their bytes against the first edition.
+The [receipts](cadence/receipts.json) include hashes for both
+43-program single-hart sets and all 56 shared job records. Each
+single-hart comparison includes the result, image and retirement
+digests, work, clocks, issues, full-window cycles and redirects.
+The wider scalar workload sets are outside this particular check.
+
+For the eleven [maps](cadence/timing.csv), use the specified CPU
+source commit for each entry in `points`. Credit64 is the `retimed`
+control. The others use the entry name as the generator selection.
+Use the chapter's locked map and STA procedure, then run
+`python3 "$PD/budget.py" "$MAPPED/$name" "$BUDGETS/$name"`
+on each netlist with the same Liberty. Save a local JSON object named
+`locations.json` mapping each name to an array containing its source
+commit and the absolute directory with the generated core files.
+From `Latex/chapter19` run the following with an unused output path.
+
+```bash
+python3 -B replay/measure_cadence.py --work "$W" --mapped "$MAPPED" \
+  --locations locations.json --budgets "$BUDGETS" --pd "$PD" \
+  --liberty "$ASAP7_LIB" --lef "$LEF" --out "$OUT"
+for f in timing.csv stages.csv receipts.json; do
+  cmp "$OUT/$f" "replay/cadence/$f"
+done
+python3 -B replay_tables.py --check
+python3 -B -m unittest test_replay_cadence
+```
+
+The comparison reconstructs the first RTL digest after changing
+only the firtool banner in memory. The SMT lab hashes the map's
+file list in its stored order. The cadence lab sorts the same list
+by filename. Check both hashes against their pair on the **same**
+map receipt before comparing the stage budgets. The
+[422 register groups](cadence/stages.csv) partition the flops
+within each map. The per-group maxima are parallel constraints
+and should never be added.
+
+[Batch estimates](cadence/concurrent.csv) count each batch at its
+last completion. Sum batch lengths only across the barrier.
+The [individual service estimates](cadence/service.csv) count from
+each batch's own launch. A one-context estimate uses the job on
+the corresponding one-context machine, including its own clock.
+See the four-job list and the separate homogeneous copy tests in
+the [chapter](../../04_19_4o_cadence.tex).
