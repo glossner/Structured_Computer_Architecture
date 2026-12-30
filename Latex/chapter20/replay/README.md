@@ -450,3 +450,62 @@ acceptance and write occurred only at width four. These are specific
 differences in the raw `timedHierarchy` line. The same six
 whole-program counters match in both runs. Both `hit3` logs match
 byte for byte. No tolerance is applied to the results.
+
+## The ten-wide repeat
+
+[ten.json](ten.json) links each KryptoNyte merge commit and elaboration
+name to its simulator, two RTL inventories (core and metered Terrace
+memory), and matching inventories of the directed test outputs. Use
+`horizonfall` for the revision with fallback, elaborated as `horizon10`.
+Rapids and Cove each have two builds. The 11 build keys are not the
+12 policies printed in the clock comparison. A single executable can
+run multiple policies, and a directed-only control has no guest row.
+
+Use the exact `commit` recorded for the build and the toolchain at
+[KryptoNyte's replay export](https://github.com/Ypologist/KryptoNyte/blob/fbcb192f801185bb037d712be5fa687af3b193d0/tests/sim/replay_build.py).
+Retain HardFloat `269c45fb57d39e6f9ffa9470b649a4cab978736e`. From
+the root of each exported tree use the matching preset, for example
+
+~~~sh
+v=tests/sim/summit
+JOBS=1 THREADS=1 bash "$v/build-terrace.sh" fjord10 terrace-metered
+~~~
+
+Use the original instructions and drivers for the selected study.
+Do not combine logs from different presets or use a rebuilt ELF in
+place of the recorded guest. The two cold guests share the hashes in
+[the Harbor table](../harbor/short.csv). Keep Grove/Fold/Weave at
+1/3/1 for the two Rapids rows. For Cairn, cross `SUMMIT_GROVE` 1 and
+2 with `SUMMIT_PREFER_ERROR` 0 and 1. The two control values select
+First and Miss. There are three images per combination in
+[grants.csv](../cairn/grants.csv). Compare the graph's timed interval
+to the recorded endpoints and the other two guests to complete runs.
+The two short programs have no timer marks. Do not subtract boot or
+other overhead from just one side.
+
+The recorded inventories count regular CSV, ELF, trace, vector and
+log files. For each tree, hash each file and form a sorted list of
+`sha256`, two spaces and the relative name with a leading `./` and
+a newline. The repeat compares the SHA-256 of this list with the one
+from the original run. The generator and the test runs have different
+checks. The RTL files have different version banners, and some internal
+signal names change. The audit verifies the retained paired hashes
+and the documented counts. Supply both generated window modules to
+recheck the exact simultaneous replacement against the file contents.
+
+From `Latex/chapter20/replay`
+
+~~~sh
+python3 -B check_ten.py
+python3 -B -m unittest test_ten
+python3 -B check_ten.py --directed fjord10 "$FJORD_RUNS"
+python3 -B check_ten.py --window fjord10 "$FIRST/PackedWindow.sv" "$REPEAT/PackedWindow.sv"
+~~~
+
+The first two commands use only the published files. The last two
+require the actual directed output tree or modules named above.
+Of the 21 companion tables, 19 were regenerated and compared byte
+by byte. The Fjord transfer table uses fixed demand. The Cairn grants
+table was checked against the policy, reference, output, interval and
+training counters in the raw records. Neither is a new hardware run
+in addition to the underlying measurements.
