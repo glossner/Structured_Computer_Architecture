@@ -135,7 +135,7 @@ def assemble(base, read):
 
 def render(base, read, csv_text):
     pairs = assemble(base, read)
-    lines = []
+    lines = [r"\newcommand{\ReplayClockRows}{%"]
     for key, name in PANEL:
         r = pairs[key]
         periods = [r[run + "_" + group + "_ps"] for group in ("r2r", "all")
@@ -143,5 +143,6 @@ def render(base, read, csv_text):
         delta = 100 * (periods[1] / periods[0] - 1)
         lines.append(name + " & " + " & ".join(f"{x:,.4f}" for x in periods) +
                      f" & {delta:+.2f}" + r"\\")
+    lines.append("}")
     return {"clock_pairs.csv": csv_text(list(pairs.values())),
             "clock_rows.tex": "\n".join(lines) + "\n"}
