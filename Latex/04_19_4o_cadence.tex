@@ -427,9 +427,9 @@ the name-shortage flag falls from 26,715,221 to 9,352,257 clocks.
 The full-ROB flag rises from 163,823,391 to 175,049,597. These flags
 can overlap. Allowing rename to get farther ahead does little for
 the oldest operation. Only 54,084 of 420,067,081 clocks disappear,
-or 0.013\%. Credit loses on estimated time on all 43 images.
-The seven-group gap is real, but fixing it is a poor way to speed
-up this workload.
+or 0.013\%. Credit loses on all 43 images with the first maps.
+The independent stream exposes a shortage that costs this suite
+very few clocks.
 
 \paragraph{What does the extra storage buy?}
 The next two tables keep the same ten stages through completion,
@@ -495,7 +495,7 @@ The independent stream diagnoses a real limit. The program runs
 tell us how little time it costs.
 
 The first bypass experiment, Relay, saves 82,821,821 clocks on the
-original 22 images. Even so, its longer period increases estimated
+original 22 images. On the first maps the longer period increases
 time by 3.8\%. Consider \texttt{nbody} alone. A fall from 54,834,749
 to 43,865,998 clocks accompanies a rise from 36.22 to 37.09\,ms.
 The performance question is how much useful work finishes per unit
@@ -628,6 +628,27 @@ period about \(2.57\%\) longer. The first ratio
 \(885.40/893.79\) falls below it. The estimate changes from
 a \(9.24\%\) loss to a \(3.42\%\) saving with exactly the same
 cycle counts.}
+
+\paragraph{Which decisions survive a second mapping?}
+The repeat ran 16 designs on 22 original and 21 rebuilt images
+each. We checked 688 ordered retirement streams. Ahead, Retimed 64
+and Credit appear in more than one table. The files
+\texttt{branch\_programs.csv} and \texttt{branch\_totals.csv} in
+\texttt{chapter19/replay} count each run once.
+
+\RVWorked{Credit saves only 54,084 clocks on the original suite.
+How can its time estimate now win on all 43 images?}
+{The two new paths run from the ROB head to different busy bits.
+Retimed 64 takes \(420{,}067{,}081\times1{,}215.6224\) ps,
+or 510.643\,ms. Credit takes \(420{,}012{,}997\times1{,}166.6688\) ps,
+or 490.016\,ms. The first maps gave 479.043 and 490.938\,ms.
+The programs still save just \(0.013\%\) of the original clocks.
+The order of the two periods changed.}
+
+The bypass comparison also changes. On the original images,
+Ahead, Relay and Tag now take an estimated 305.572, 298.950
+and 247.795\,ms. Relay and Tag again produced identical counter
+logs. Tag remains the faster of the two at the register boundary.
 
 \paragraph{Check the architectural boundary.}
 Both D7 trials, Credit, Names 72 and Names 76 each passed 40 RV32I architectural

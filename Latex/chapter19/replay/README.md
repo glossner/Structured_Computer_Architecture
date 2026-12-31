@@ -843,3 +843,53 @@ checks, 108 port probes, 14 filter intervals with port counters,
 including DSP and FIR. [Batch estimates](access_totals.csv)
 include only the same 21 programs at each optimization level.
 The two compiler settings have different instruction streams.
+
+## Branch targets, recovery, bypass and physical names
+
+The [per-program repeat](branch_programs.csv) joins five original
+tables on processor, build and program. The [totals](branch_totals.csv)
+use the 22 original images or the 21 O3 rebuilds. Only the former
+has `rv32i_bench`. Each table entry prices the observed cycle count
+at both register and all-path periods in the two mappings. Times in
+the CSVs are microseconds, including the totals. These tests use the
+complete RV32I programs, without the later GU100 timer marks.
+
+* [Target selection](../targets/suite.csv) contains BTB-D (`btb`),
+  BTB-F (`btbif`), Both (`ras`), RAS (`stack`) and Ahead. Fetch
+  timing changes in the BTB pair leave every logged counter equal.
+* [Repair](../repair/suite.csv) counts tentative redirects separately
+  from mistakes on the retiring path. Include canceled repairs in
+  redirect traffic and exclude them from retired misses.
+* [Bypass](../throughput/suite.csv) and [name supply](../names/suite.csv)
+  reuse Ahead, Retimed 64 (`credit64`) and Credit. Require identical
+  shared fields before combining the views. Sum each program only once.
+  Sustained and the SMT controls have separate repeat records.
+* [Blocks](../blocks/suite.csv) keeps preview counts blank where
+  Tandem has no preview logic. Check that no preview event was logged.
+
+Use the CPU revision and simulator preset in [clock_sources.csv](clock_sources.csv)
+for each key. Retimed 64 selects `retimed`. For Prefix use the explicit
+`prefix` preset in `8a8f610`. An initial attempt selected Checkpoint
+and failed the hardware identity check. Equal cycle counts would have
+missed the error. Keep each preset's simulator separate. Use the
+[observer](https://github.com/Ypologist/KryptoNyte/blob/54c145921222b6938016a8adc598b291c247d5b2/tests/sim/issue_study/retirement.py)
+with the original [image and trace manifest](../ilp/observations.csv).
+The observer hashes every 28-byte retirement in order and checks
+the result, stream length and retirement histogram. From `Latex/chapter19`
+use `R` for an empty results directory, `SIM` for the selected executable
+and `IMAGES` for the tree of original O1 and O3 binaries. Run the capture
+once per key `CORE`, then verify the collection.
+
+~~~sh
+PYTHONPATH="$CPU/tests/sim/issue_study" python3 -B replay_branch.py "$R" \
+  --capture "$CORE" "$SIM" "$IMAGES"
+python3 -B replay_branch.py "$R" --save "$R/branch_checks.json"
+python3 -B replay_tables.py --check
+python3 -B -m unittest test_replay_branch
+~~~
+
+Compare `measurements` (all counters and image identities) and `fields`
+(the joined chapter columns) with [the repeat](branch_checks.json).
+Executable hashes can differ across hosts. Without `--save` the checker
+also requires identical executable and log fingerprints. To check the
+published tables alone, use just the last two commands.
