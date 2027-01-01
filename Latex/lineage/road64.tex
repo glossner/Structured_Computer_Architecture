@@ -1,15 +1,78 @@
 \subsection{Following a change through SummitNyte}\label{sec:lineage64}
 \index{SummitNyte!design history}
-These names identify experiments on one architecture. Read down
-the first column to find a variant, then follow its control back
-to the question that motivated it. A plus sign means that a
-technique from the second path also enters the design. For example,
-Crest8 and Crest Twin have similar total window capacity, yet a
-single active thread sees very different issue bandwidth.
-\input{lineage/summit}
+A large window only helps if the scheduler can reach useful work.
+Read down the tables to see how the issue rule, memory system and
+instruction supply change. The small type gives the exact key in
+\texttt{lineage/milestones.csv}. Follow the predecessor before the
+arrow to reproduce a comparison. The section links lead to the
+resource counts and tests. Several changes can travel together.
+The complete design history in \texttt{lineage/chapter20.csv}
+includes branches that have no comparable CoreMark run.
+
+\paragraph{From a serial hart to a window.}
+One RV64GC hart executes the whole one-iteration harness, including
+setup and exit, for 405,020 retirements. Windowed designs allow
+eight starts. Eight queues expose only their heads. The W series
+varies the number of eight-slot reorder rows. As in Chapter~19,
+$\Delta\%$ is the signed percentage change in RTL clocks from the
+named control for the same image and interval. A dash means that
+the corresponding comparison or map is unavailable. Periods and
+estimated times use the repeat ASAP7 typical register-to-register
+map and its unrounded ps. A matching all-path column is available
+in the data file.
+
+\input{lineage/rv64-short}
 
 \summitquestion{Did moving from W160 to W640 speed up the 22 programs?}
 {Each width-eight window takes 43,319,944 clocks for 54,836,398
 instructions, or 1.266 IPC. Adding rows behind the same queue heads
 does not change which instruction can leave first. A comparison with
 Crest8 also changes the scheduling rule and the memory path.}
+
+\paragraph{Keep the timer and change the scheduler.}
+The next two panels use the 100-iteration performance input, or P.
+Both count 34,359,338 architectural retirements inside the CoreMark
+timer. Here we have RTL clocks only. Even Paired needs its own timer
+measurement. The map of the short harness supplies no period for this
+comparison. Crest4 takes DeepNyte's packed allocation, predicted
+blocks and ready selection into the RV64 design. It exposes fewer
+starts than Paired but can choose from many more instructions.
+Terrace adds cold, banked, write-back caches.
+
+\input{lineage/rv64-gu}
+
+\paragraph{Change the launcher and hold one hart active.}
+The shared image brings up one of two contexts. Keep it separate
+even when the clock count happens to agree with the standalone
+image. Twin grants four positions to each hart. Confluence gives
+either hart access to all eight. Each has 128 reorder slots, 192
+physical names and 64 load and 32 store entries. The RAM row is a
+control for the cached row. Subsequent measurements start cold.
+Relay's off switch, Fold's off switch and Grove's local predictor
+all reproduce 7,573,826 clocks. The table uses their individual
+keys for the three branches of the study.
+
+\input{lineage/rv64-shared}
+
+\summitquestion{How many clocks did caches cost with just one hart active?}
+{Compare the two Confluence rows. $7{,}573{,}826-7{,}487{,}096
+=86{,}730$ clocks, or 1.16\%. Twin also changes execution bandwidth,
+window capacity and the store policy. Charging that entire difference
+to caching would confound four changes.}
+
+\paragraph{Where the family branches.}
+After Tide10 the design explores stride and indirect prefetch
+(Brook10), translated aliases (Atlas10), six FP paths (Shoal10),
+shared 128-bit vector execution (Inlet10) and a late FMA addend
+(Estuary10). Basin10 raises the per-hart ring and rename surplus
+to 160. Rapids10 retains that capacity and disables Tide's
+early-load policy in this comparison. Horizon10 studies fetch
+lookahead, Delta10 half precision and Cove10 selected vector
+operations. Fjord10 adds scalar floating-point memory operations
+before Cairn10. The experiments below test those mechanisms on
+their own inputs. A blank GU100 comparison gives no evidence about
+their individual contribution.
+
+The second Cairn10 row changes branch training. It does not predict
+load values. Chapter~\ref{ch:workload-measurement} holds branch
+policy fixed to ask what guessing a load value can save.

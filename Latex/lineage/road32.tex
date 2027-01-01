@@ -1,21 +1,58 @@
 \section{How the processors are related}\label{sec:lineage32}
 \index{DeepNyte!design history}
-To reconstruct a machine, start with the first design in the middle
-column and apply the change at right. A plus sign identifies another
-source of ideas. For example, Flow32 combines the product lanes of
-Local C with the retirement rule of Sustained. A later row can return
-to an earlier control to isolate a different question. An unsuccessful
-trial stays beside its alternatives.
+What changed between two runs of the same program? Start with the
+name of the machine and its experiment key underneath. Follow the
+arrow from the named predecessor. A fork can return to an earlier
+control. The section link leads to the experiment and its tests.
+The companion \texttt{lineage} directory lists every intermediate
+control, including those skipped here.
 
-Use the section numbers for the evidence and the tables that follow
-for matched timings. The companion \texttt{lineage} directory gives
-the configuration keys and before-and-after differences on identical
-images. Crest64 here is a four-wide RV32 design. Crest4, Crest8 and
-Twin in Chapter~\ref{ch:summit} belong to the RV64 experiments.
-\input{lineage/rv32}
+\paragraph{One complete RV32I CoreMark image.}
+Each machine retires 874,891 instructions, including setup and exit.
+A pair such as 32/64 gives reorder slots and physical registers.
+Depth counts the stages specified for that design. The later
+out-of-order designs retire separately. One hart runs throughout.
+For a fixed image, $\Delta\%=100(C-C_0)/C_0$ compares clocks with
+the named control. A negative value saves clocks. A dash marks
+an unavailable comparison or timing measurement.
+
+The last two columns use the repeated ASAP7 typical-corner
+register-to-register map. Multiply RTL clocks by the unrounded
+period in ps and divide by $10^9$ for estimated ms. The clock
+in MHz is $10^6$ divided by that period. The accompanying
+\texttt{milestones.csv} also gives the limiting all-path estimate.
+Earlier tables retain their original maps.
+
+\input{lineage/rv32-short}
+
+\RVWorked{Which snapshot change saves clocks but takes longer?}
+{Stream A takes 1,546,954 clocks rather than D7's 1,597,517.
+Its period rises from about 657 to 824 ps. The estimates are
+1.274 and 1.050 ms respectively. Sustained B keeps consecutive
+row exchanges while cutting the estimate to 1.061 ms.}
+
+\paragraph{A different program image and a different interval.}
+The four-wide DeepNyte family below executes the RV32I plus Zmmul
+GU100 performance image. Count only the 27,853,338 retirements
+between its timer boundaries. Flow32 combines the four pipelined
+multipliers of Local C with Sustained's row exchange. Carry64 later
+brings Flow64's capacity to Pfinish. Its filter probes do not supply
+a GU100 time, so Pulse64 has no percentage against Carry64.
+Crest64 here and the RV64 Crest machines in Chapter~\ref{ch:summit}
+are distinct designs.
+
+\input{lineage/rv32-gu}
 
 \RVWorked{Did doubling Pool64 produce Span64?}
 {No. Pool128 tested capacity. Follow Pool64 through Flight64,
 Harp64 and Turn64 to Span64. That path changes how work is selected,
 predicted and supplied while retaining 64 entries. Attributing the
 final IPC to the larger window would teach the wrong lesson.}
+
+\RVWorked{Can the machine with the highest IPC claim the shortest time?}
+{Knot64 retires the same instructions in 9,048,447 clocks. To beat
+Pivot64's repeated estimate of 22.023 ms, its register-to-register
+period would have to be below about 2,434 ps. This is a design
+budget. The experiment provides no matched map for Knot64.
+Span64 has a map and takes an estimated 66.333 ms despite achieving
+2.6231 IPC.}

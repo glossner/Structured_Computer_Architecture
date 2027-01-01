@@ -41,3 +41,30 @@ cycles times ps divided by one billion. Missing stage or timing cells are
 unreported. See execution.csv in Chapter 19 and runs.csv in Chapter 20 for
 program detail. Keep single-iteration and GU100 intervals separate, as well
 as results using a different ABI, OS, ISA, number of harts or measurement scope.
+
+## Reading the CoreMark panels
+
+Run `python3 -B lineage/milestones.py --check` and
+`python3 -B -m unittest discover -s lineage` from Latex. Omit `--check`
+to regenerate the five printed selections and [150 observations](milestones.csv).
+The longer [RV32](rv32.tex) and [RV64](summit.tex) catalogs remain available
+for following all 208 design keys, including the unprinted forks. The two
+chapter CSV files are authoritative for design ancestry.
+
+Each panel has one hart running. Short rows include startup and completion.
+GU rows count retired instructions only inside the performance timer.
+The standalone and shared RV64 executables have different SHA-256 digests.
+Select the performance seed `gzu`, cold caches where applicable, and one
+active context. The [paired validation values](../chapter20/guests/steps.tex)
+and [RV32 timer files](../chapter19/replay/gu_intervals.csv) retain both seeds.
+A slash suffix specifies a run switch on a design. Confluence compares caches
+against its own RAM mode and Cairn10 compares Miss against First. A parent
+can have no record in the same mode. In that case the difference stays blank.
+The percentage in these panels is the change in clocks, so a negative
+value is a saving. The two repeat clock sources are
+[RV32](../chapter19/replay/clock_pairs.csv) and
+[RV64 short](../chapter20/replay/checks.csv). They contain mapped setup
+estimates without extracted wires. Clock columns for the long RV64 tests
+remain empty. Configuration columns populated from the RV32 summary retain
+its stage conventions. Use the hardware tables linked from the panels for
+families with different issue, memory, assist and retirement boundaries.
