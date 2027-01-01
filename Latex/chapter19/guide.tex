@@ -1,0 +1,70 @@
+% A reading route, with links to the full experimental controls.
+\noindent
+\textbf{Follow CoreMark from one instruction to ten issue positions.}
+What keeps the next instruction waiting? Can we let another one
+pass it? Will the new circuit finish the program sooner? We will
+ask these questions of one benchmark throughout three chapters.
+The answer changes when we change the program image, the clock
+or even the point at which we start counting.
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,>=stealth,
+  family/.style={draw=black!70,rounded corners=2pt,align=center,
+    text width=2.94cm,inner sep=3pt,minimum height=9mm,
+    font=\footnotesize,fill=blue!5},
+  fork/.style={family,fill=orange!10,dashed},
+  wider/.style={family,fill=teal!8},
+  next/.style={->,line width=.65pt,draw=black!80}]
+\node[family] (fe) at (0,0) {\textbf{Fetch/execute (FE)}\\one long cycle};
+\node[family] (pipe) at (3.78,0) {\textbf{Pipeline (Pipe)}\\bypass a result};
+\node[family] (duo) at (7.56,0) {\textbf{In-order issue}\\one to four starts};
+\node[family] (rob) at (11.34,0) {\textbf{ReorderNyte}\\retire in order};
+\node[fork] (bar) at (3.78,-1.27) {\textbf{Barrel}\\rotate threads};
+\node[fork] (smt) at (0,-1.27) {\textbf{SimulNyte}\\share issue slots};
+\node[family] (spec) at (11.34,-2.54) {\textbf{SpecuNyte}\\rename and predict};
+\node[family] (quad) at (7.56,-2.54) {\textbf{QuadReorderNyte}\\four issue banks};
+\node[family] (d7) at (3.78,-2.54) {\textbf{DeepNyte D7}\\balance stages};
+\node[family] (knot) at (0,-2.54) {\textbf{To Knot64}\\fill the four slots};
+\node[wider] (hart) at (0,-4.16) {\textbf{RV64GC control}\\traps and translation};
+\node[wider] (crest) at (3.78,-4.16) {\textbf{Crest4 and Crest8}\\search the window};
+\node[wider] (terrace) at (7.56,-4.16) {\textbf{Terrace}\\bank the caches};
+\node[wider] (pool) at (11.34,-4.16) {\textbf{Confluence}\\pool two contexts};
+\node[wider] (reach) at (11.34,-5.61) {\textbf{Reach and Weave}\\supply and fuse};
+\node[wider] (fjord) at (7.56,-5.61) {\textbf{Harbor and Fjord}\\share the ports};
+\node[wider] (cairn) at (3.78,-5.61) {\textbf{Cairn10}\\choose what to train};
+\node[family,fill=orange!12] (work) at (0,-5.61) {\textbf{Chapter~\ref{ch:workload-measurement}}\\test a load guess};
+\foreach \a/\b in {fe/pipe,pipe/duo,duo/rob,rob/spec,spec/quad,quad/d7,
+  d7/knot,hart/crest,crest/terrace,terrace/pool,pool/reach,reach/fjord,
+  fjord/cairn,cairn/work}
+  \draw[next] (\a) -- (\b);
+\draw[next,dashed] (pipe) -- (bar);
+\draw[next,dashed] (d7.north west) -- (smt.south east);
+\draw[next,dashed] (knot.south) -- ++(0,-.32) -| (crest.north);
+\node[anchor=west,font=\footnotesize\itshape] at (4,-3.36)
+  {Carry the idea across the ISA change.};
+\end{tikzpicture}
+\end{center}
+
+\noindent
+Solid arrows give a reading order. Dashed arrows mark side studies
+or a transfer of ideas. In the labs, a \emph{predecessor} is the
+machine we change or compare against. An \emph{inherited idea} may
+come from another branch. Crest4, for instance, tests ready selection
+against an RV64 queue design using a lesson from four-wide RV32.
+The arrows do not describe source-code ancestry.
+
+\smallskip\noindent
+\textbf{Three ways to read the experiments.}
+Follow a dependence from forwarding (\S\ref{riscvPipelined}) to
+rename (\S\ref{sec:speculative_windows}) and operand links
+(\S\ref{sec:supply_gu}). Compare the barrel machine
+(\S\ref{riscvMultithreading}) with simultaneous issue
+(\S\ref{sec:simulnyte}). For a measured route, use the keys in
+\S\ref{sec:lineage32}, the RV64 continuation in
+\S\ref{sec:lineage64} and the common CoreMark panels in
+\S\ref{sec:common-coremark}.
+
+\medskip\noindent
+\hyperref[riscvIntro]{Start with the RISC-V architecture}\dotfill
+\pageref{riscvIntro}
+\clearpage
