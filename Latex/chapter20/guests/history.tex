@@ -4,9 +4,10 @@
 Each row below used the same pair of one-hart executables, cold
 start policy and CoreMark timer boundaries. P retires 34,359,338
 instructions and V retires 34,352,963. The two-hart experiments
-belong in a separate table. The architectural lineage at the start
-of the chapter identifies each row's predecessor. Several rows
-are alternatives to one another.
+belong in a separate table. The short history at the start of the
+chapter and the accompanying \texttt{lineage/chapter20.csv}
+identify the predecessors. Several rows are alternatives to one
+another.
 
 \begin{center}\small
 \input{chapter20/guests/steps}
@@ -45,3 +46,30 @@ more time per clock. At equal periods the saving is
 \(1{,}927{,}964/7{,}573{,}826=25.46\%\) of the original time.
 The two percentages have different denominators. Neither
 calculation supplies a measured clock period.}
+
+\paragraph{How would we check a second build?}
+Start with one input and one configuration. Compare the linked
+executable, the retirement stream against Spike and the timer report
+before examining IPC. For example, Tide10 repeats P from instruction
+index 11,905 through 34,371,242. The first included retirement occurs
+at clock 8,135 and the last at 7,197,553. This gives
+$7{,}197{,}553-8{,}135+1=7{,}189{,}419$ clocks and 4.7792 IPC.
+Using the full launch's 7,199,145 clocks would change the denominator
+without including the corresponding instructions.
+
+For two harts, use the earlier start and the later finish. Each
+hart's IPC can have a different denominator. With one hart,
+take care over a more subtle boundary. The short test in
+Section~\ref{sec:summit-ten-repeat} includes setup and exit.
+A GU100 interval excludes them. The companion
+\texttt{chapter20/replay} directory separates the repeated timers
+from earlier measurements, including the four-start Rapids10x4
+GU100 control.
+
+\summitquestion{Can we estimate the GU100 saving from a one-iteration run?}
+{Cairn10 Miss saves 6,379 clocks over First on the short complete
+guest. Multiplying by 100 predicts 637,900 clocks. The actual P
+interval saves $6{,}429{,}299-5{,}645{,}862=783{,}437$, a difference
+of 145,537 clocks. The longer loop allows the predictor to retain
+state between iterations. These two measurements alone cannot
+separate that effect from the change in timer boundaries.}

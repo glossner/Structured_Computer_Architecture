@@ -48,5 +48,8 @@ class Controls(unittest.TestCase):
     def test_panels(self):
         files = render()
         self.assertIn("3.0782", files["rv32-gu.tex"])
+        self.assertEqual(self.rows["RV32 GU", "weave64"]["delta_clocks"], 1)
+        self.assertIn(r"+4.5\cdot 10^{-6}", files["rv32-gu.tex"])
+        self.assertNotIn("+0.0000$", files["rv32-gu.tex"])
         self.assertIn("6.0858", files["rv64-shared.tex"])
         self.assertNotIn("34,359,338", files["rv64-short.tex"])

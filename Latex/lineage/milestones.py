@@ -252,6 +252,9 @@ def percent(value):
     v = float(value)
     if v == 0:
         return "0"
+    if abs(v) < .00005:
+        mantissa, exponent = f"{v:+.1e}".split("e")
+        return r"{\scriptsize $" + mantissa + r"\cdot 10^{" + str(int(exponent)) + "}$}"
     if abs(v) < .01:
         return f"${v:+.4f}$"
     return f"${v:+.2f}$"
