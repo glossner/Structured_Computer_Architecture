@@ -82,10 +82,10 @@ to 4,317 without reducing that count.}
 \section{Make the machine its own control}
 \label{sec:load-control}
 We used one fixed Cairn10 simulator executable for all ten pairs.
-The lab used the original build of Cairn10. The earlier Relay8
-comparison also has a repeat with the toolchain in
-Chapter~\ref{ch:summit}. We report the Cairn10 graph and sparse
-measurements from their original build. One hart uses
+The Relay8 comparison has a second build
+(Section~\ref{sec:summit-long-controls}). For Cairn10 we rechecked
+the ten original pairs against their saved traces and reference
+answers. These are the original measurements. One hart uses
 the pooled ten-wide core. Keep the 160-entry window, the limits of
 96 loads and 64 stores, the TAGE update policy that prefers a missed
 direction (Section~\ref{sec:summit-cairn}), move and literal
@@ -295,6 +295,48 @@ the reported time on T. The counter record on V includes about
 3.59 times as many instructions. Instruction counts and reported
 kernel times have different measurement boundaries. Compare useful
 results first and use counters to investigate the difference.}
+
+\clearpage
+\section{Try a decision with the saved runs}
+\label{sec:load-decision}
+A team is deciding whether to enable prediction for a batch of jobs.
+Why can a vote by workload give a different answer from an estimate
+of total time? We can check this with two of the saved pairs. Assume
+a common clock period, serial execution and a fresh start for each
+job. Charge each job for setup, computation, checking and exit.
+
+In \texttt{Latex/chapter21}, run these lines with Python. The reader
+checks that the paired executable, architectural events and work
+agree. The digest of \texttt{events} excludes clock numbers. The
+digest of \texttt{trace} retains them.
+{\small
+\begin{verbatim}
+from pathlib import Path
+from report import read, validate
+
+rows = read(Path("runs.csv").read_text())
+cost = {}
+for off, on in validate(rows):
+    name = off["name"]
+    cost[name] = on["cycles"] - off["cycles"]
+    if off["trace"] == on["trace"]:
+        assert cost[name] == 0
+
+print(cost["ring-8"], cost["SSSP-2048"])
+\end{verbatim}
+}
+A negative number means that prediction saved clocks. Changing
+\texttt{cycles} to \texttt{clocks} selects just the marked kernel.
+The first difference then changes from $-4{,}035$ to $-4{,}060$.
+The second stays at $+18{,}392$.
+
+\workquestion{For one large shortest-path job, how many eight-node
+ring jobs would it take to make prediction worthwhile?}
+{Charge complete launches. Four rings save $4(4{,}035)=16{,}140$
+clocks, leaving a loss of 2,252 clocks. Five save 20,175, a net
+saving of 1,783. This is a hypothetical batch calculated from
+measured costs. Sharing a warm cache or running two jobs at once
+would require a different experiment.}
 
 \workhead{Sources and reproduction}
 \small

@@ -14,6 +14,15 @@ class Pairs(unittest.TestCase):
         cls.rows = report.read((report.ROOT / "runs.csv").read_text())
         cls.pairs = {a["name"]: (a, b) for a, b in report.validate(cls.rows)}
 
+    def test_decision_from_launch_costs(self):
+        def extra(name, field):
+            off, on = self.pairs[name]
+            return on[field] - off[field]
+        self.assertEqual([extra("ring-8", k) for k in ("cycles", "clocks")], [-4035, -4060])
+        self.assertEqual([extra("SSSP-2048", k) for k in ("cycles", "clocks")], [18392, 18392])
+        self.assertEqual([extra("SSSP-2048", "cycles") + n * extra("ring-8", "cycles")
+                          for n in (4, 5)], [2252, -1783])
+
     def reject(self, field):
         rows = copy.deepcopy(self.rows)
         row = rows[1]
