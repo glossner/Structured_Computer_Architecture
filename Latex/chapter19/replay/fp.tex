@@ -1,0 +1,39 @@
+\input{chapter19/replay/fp_rows}
+\clearpage
+\subsection{Did floating-point throughput change?}
+\label{sec:deepfp_remap}
+Keep the DeepNyteFp instruction stream fixed for each program and
+compiler setting. With the second toolchain, the generated hardware
+description matches after accounting for compiler version lines.
+The rebuilt simulator reproduces all twelve full trace digests and
+cycle counts. The signature checks cover 44 base and multiply images
+and 1,021 floating-point images at both zero and six wait cycles.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3.7pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Interval & Build & Retired & Cycles & IPC & First ms & Replay ms\\
+\midrule
+\FpReplayRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+The five-program rows sum one execution each of \texttt{cubic},
+\texttt{minver}, \texttt{nbody}, \texttt{st} and \texttt{wikisort}.
+IPC divides the totals. The SOR rows use only the marked kernel.
+Both time columns use the corresponding mapped ASAP7 TT register
+period. It falls from $3{,}640.2654$ to $3{,}364.7654$\,ps, a
+$7.57\%$ reduction. Both maps reach their all-path limits on
+register paths. The replay has 37,309 flip-flops and occupies
+$37{,}766.01\,\mu\mathrm{m}^2$ of cell area.
+
+\RVWorked{Does crossing below 100\,ms at O1 mean that the
+floating-point unit finished operations in fewer cycles?}
+{No. Both builds take 29,612,072 clocks for those five programs.
+The replay gives
+$29{,}612{,}072\times3{,}364.7654/10^9=99.64$\,ms. The change
+comes from the estimated clock period. To update the speedup
+over software we would also need Flow32 mapped with the same
+tools and checked on the matching programs.}

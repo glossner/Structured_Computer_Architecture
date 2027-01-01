@@ -1,0 +1,70 @@
+\clearpage
+\subsection*{Which mechanisms should the next machine inherit?}
+\phantomsection\label{sec:rv32-handoff}
+\index{DeepNyte!design choices}
+Keep the question fixed when choosing a control. On the short RV32I
+CoreMark image, Tag takes 1,149,899 clocks, or an estimated 0.802~ms
+using the repeated register-path map. The next experiment uses a
+different binary. The compiler can now emit integer multiplication
+instructions, and the timer encloses 100 iterations.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.18\linewidth}X@{}}
+\toprule
+Decision & Evidence and consequence for the next experiment\\
+\midrule
+Keep the bypass &
+Forward an available result. A load can still be waiting on a tag,
+an older store or a memory response. Give its consumer a wakeup rule
+and a way to recover (\S\ref{sec:deep_ports}).\\
+Retire in order &
+Rename registers and select ready instructions out of order.
+Retire a contiguous prefix. Restore names on a correction. An older
+fault can still cancel a younger store (\S\ref{sec:rejoin_gu}).\\
+Feed the ports &
+Four pipelined product lanes, a short integer bypass, two read
+paths and an eight-entry store queue coexist in the 64-slot,
+112-name experiment. The store address and data can arrive on
+different edges (\S\ref{sec:carry_filter}).\\
+Reject a costly fix &
+Stream A admits consecutive groups, yet on short CoreMark its
+estimated time rises from D7's 1.050 to 1.274~ms. Sustained B
+recovers much of that timing loss (\S\ref{sec:d7_retirement}).\\
+Test capacity separately &
+Pool128 doubles Pool64's slots and increases physical names.
+It saves 0.69\% of P clocks but takes an estimated 85.726~ms
+against 72.727~ms. Keep the 64-slot branch for the supply tests
+(\S\ref{sec:packed_gu}).\\
+Retest the cost &
+Pack individual instructions into the window. Search across banks,
+validate the next predicted block and forward selected results within
+a group. Knot64 gains useful slots. The cost of its added paths
+remains open (\S\ref{sec:supply_gu}).\\
+Choose a goal &
+A barrel pipeline rotates contexts. SimulNyte can issue work from
+different contexts together. Compare completion of a fixed set of
+jobs as well as the latency of each job (\S\ref{sec:simulnyte}).\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent
+\textbf{Two endpoints for the same hardware-multiply image.}
+Pivot64 is the fastest of the repeated register-path estimates for
+GU100 P. It takes 20,600,437 clocks, or 22.023~ms. Span64 cuts
+that to 10,618,680 clocks but takes an estimated 66.333~ms.
+Braid64 supplies a second packet. Knot64 adds operand links and
+reaches 3.0782 IPC in 9,048,447 clocks. We have no comparable
+period for the last two designs. A four-wide filter already retires
+7,168 instructions in 1,796 clocks. Only four clocks separate that
+kernel from its width bound. CoreMark tests what happens when the
+next useful instruction is harder to find.
+
+\smallskip\noindent
+The four-stream cache exercise in \S\ref{sec:barrel_replay} replays
+addresses. In Chapter~\ref{ch:summit}, Terrace accepts and retries
+requests as the processor runs. First we need a reference for
+RV64GC traps, translation and register state. Then Crest4 can test
+the scheduling lesson with that reference (\S\ref{sec:crest}).

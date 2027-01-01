@@ -1,0 +1,110 @@
+\section{What exactly did the machine predict?}
+\label{sec:load-source}
+\index{memory renaming!predicting a producer}
+Consider a repeated store and load in which the value changes each
+time. The store data are ready, but its address depends on a long
+calculation. Last time the two instructions used the same word.
+There are two different ways to start a consumer early.
+
+\begin{center}\small
+\begin{tabularx}{.98\linewidth}{@{}lXX@{}}
+\toprule
+ & Last-value prediction & Memory renaming\\
+\midrule
+Learn & Save the last integer result at the load PC. &
+Learn which store PC supplied that load.\\
+Offer & Copy the remembered bits into a new physical register. &
+Copy the ready data of the predicted older store into that register.\\
+Check & Compare the real load result with the copy. &
+Check the store identity, address and width as well as the bits.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Ordinary forwarding first establishes which older store covers
+the requested bytes. Memory renaming makes a tentative choice before
+that proof. Relay8 tests the immediately preceding store in program
+order. If both predictions qualify, the store wins. At retirement the
+witness includes an older store retiring on the same edge.
+
+\workhead{When can an agreement count?}
+Each hart keeps a table of 256 entries. The index combines two
+groups of eight bits of the load PC by exclusive OR. The full PC
+tag must match before the entry can offer a value. Only the oldest qualifying integer load to retire
+on an edge trains the table. Follow one PC that repeatedly reads 7,
+assuming it wins training each time and keeps its entry. The
+last column shows the state after a changed value finally retires.
+\begin{center}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Training observation & 1 & 2 & 3 & 4 & 5\\
+\midrule
+Actual value & 7 & 7 & 7 & 7 & 13\\
+Agreements before training & --- & 0 & 1 & 2 & 3\\
+Value eligible on a later visit & no & no & no & yes & no\\
+\bottomrule
+\end{tabular}
+\end{center}
+The fourth observation brings the three-bit counter to its
+threshold of three agreements. A later instance can therefore offer 7.
+If the real result is 13, retirement stops before the load.
+Older instructions keep their effects. The machine discards the
+dependent work, clears the learned history on replay and reexecutes
+the load. A consumer can compute a store address using 7, but that
+store cannot become visible. The separate producer counter starts at
+one for an exact association and needs three matching observations.
+
+\workquestion{Can the bits be right and the source be wrong?}
+{Yes. In the address-change test of Section~\ref{sec:summit-relay},
+the old word and the data of the new store both contain 7. One of
+the 30 producer offers fails the address check. Of the rest, 14
+verify and 15 disappear before checking. A value comparison alone
+would have missed the bad association.}
+
+\workhead{A prediction cannot authorize an access}
+The trained-fault test makes this distinction observable. On
+clock 1,184 the load at \texttt{0x8000003c} requests replay. On
+1,185 an older instruction writes \texttt{0x721} to \texttt{x22}.
+The precise controller then reports cause 5 at 1,188 with fault
+address \texttt{0x80010000}. The handler must see the older write
+and the preceding store of 31. Detecting the problem and taking the
+exception at different times preserves that prefix. No speculative
+memory value grants permission to retire the load.
+
+\subsection{Four settings of one eight-wide machine}
+\label{sec:load-factors}
+The Relay8 experiment starts one hart with the cold, write-back
+cache and the RV64 CoreMark performance seeds. Each 100-iteration
+interval retires 34,359,338 instructions. The low two bits of
+\texttt{SUMMIT\_RELAY} enable value and producer prediction,
+respectively. The clock difference is relative to policy 0.
+Offers and hart replays cover the whole launch.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rlrrrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{Timed interval} & \multicolumn{3}{c}{Whole launch}\\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}
+Code & Policy & Clocks & IPC & Change & Values & Names & Replays\\
+\midrule
+\workrows{modes}
+\bottomrule
+\end{tabular}\\
+\smallskip
+\footnotesize The code is in decimal. Change is in clocks.
+\end{center}
+
+\workquestion{Memory renaming alone saves 571 clocks. How many
+does it save when last-value prediction is already on?}
+{It costs \(7{,}626{,}499-7{,}623{,}397=3{,}102\) clocks.
+The effect shifts by \(3{,}102-(-571)=3{,}673\) clocks.
+The producer can displace a value offer. The new schedule can
+also change which load wins training. The four runs measure
+the interaction without distinguishing those two causes.}
+
+This comparison uses the eight-wide implementation of
+Section~\ref{sec:summit-relay}. The next experiment uses ten
+positions and a different workload family. We start a new
+control there. Subtracting clocks across the two experiments
+would obscure the cost of each prediction.

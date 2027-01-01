@@ -1,0 +1,64 @@
+\input{chapter19/replay/legacy/rows}
+\clearpage
+\subsection{Can a faster map still run the program?}
+\label{sec:legacy_remap}
+\index{technology mapping!functional check}
+Repeat the three programs with the tools from the matched timing
+study. All 42 combinations of image and active context reproduce
+the original signature and cycle count. Each RTL adapter also
+passes its 44 architectural signature tests. Now separate two
+steps that a single rebuild would change together.
+
+\begin{enumerate}
+\item Keep the original generated Verilog and change the mapping
+tools. The \emph{fixed} column holds this input constant.
+\item Generate Verilog again from the same Chisel hardware and use
+the same new mapping tools. The \emph{fresh} columns show this run.
+\end{enumerate}
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+& & \multicolumn{3}{c}{Register period (ps)}
+& \multicolumn{3}{c}{Fresh map}\\
+\cmidrule(lr){3-5}\cmidrule(l){6-8}
+Core & Clocks & First & Fixed & Fresh & All ps & $\mu$m$^2$ & Time ns\\
+\midrule
+\LegacyReplayRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+The program is the 16-product Zmmul dot product on context zero.
+Time uses the fresh register period at ASAP7 RVT TT before placement.
+For example, cached ZeroNyte (Zero + I) needs
+$205\times1{,}846.5285/1{,}000=378.54$\,ns. Including its instruction
+input path raises the period to $1{,}965.806$\,ps. Immediate memory
+responses exercise the bypass. They tell us little about cache fills.
+
+\paragraph{Follow the missing state.}
+The dash marks a rejected result. In
+\href{https://github.com/Ypologist/KryptoNyte/blob/0023171fbbd33b09d96406afdda796a14cf42303/rtl/ZeroNyte/rv32i/src/main/scala/ICacheSimpleIO.scala#L43}{the Chisel source},
+reset clears the cache valid bits. The archived generated input lacks
+the corresponding reset assignment. With that input the new synthesis
+leaves the instruction output undefined. Only 31 flip-flops survive,
+down from 1,056. The newly generated input contains the assignment.
+Inspecting both inputs locates the difference without assigning it
+to a particular compiler pass.
+
+\RVWorked{The rejected circuit reports a register period of
+468.61\,ps. Can we use the 205 clocks above to claim a faster dot
+product?}
+{No. The 205 clocks belong to a circuit that produced all 16 prefix
+sums. With the rejected map each of the three diagnostics times out
+at 2,000 clocks without a signature. The original and fresh maps
+both pass all three and the 44 architectural cases at zero delay,
+with identical logs. A timing report alone cannot establish that
+the hardware did the work.}
+
+The \texttt{chapter19/replay/legacy} laboratory records both path
+limits for each completed comparison and the failed checks separately.
+Zero-delay tests check the logic on those inputs. They cannot prove
+equivalence on every input or verify the circuit at speed.

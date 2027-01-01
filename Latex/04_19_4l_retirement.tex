@@ -1,5 +1,6 @@
 % Chapter 19 experiment record v1.13.0
 \input{chapter19/retirement}
+\input{chapter19/replay/turnover_rows}
 \begingroup\normalfont
 \section{Can four instructions retire on every cycle?}
 \label{sec:d7_retirement}
@@ -238,5 +239,61 @@ Sustained never runs out of names. ROB blocking alone takes
 on just 2.68\%. These counts overlap the table. Try prediction
 next. Hold recovery and retirement fixed and price both the
 15,053,569 redirects at 13 clocks apiece and the new clock period.
+
+\clearpage
+\subsection{Does the retirement repair still save time?}
+\label{sec:row_replay}
+
+We can reproduce the retirement mechanism even when a timing
+conclusion changes. In the repeat, all nine directed runs, the
+first 33 clocks of each long trace and the three blocked-memory
+examples agreed. The same 43 full programs per core also reproduced
+their retirements, clock counts and group distributions.
+Table~\ref{tab:d7_retire_suite} used the first map. Now hold those
+executions fixed and change the tools as in
+Section~\ref{sec:rv32_mapper_replay}.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Original 22 (ms)} &
+ \multicolumn{2}{c}{Shared 21, repeat (ms)} & \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Core & Repeat ps & First & Repeat & O1 & O3 & Wins of 22\\
+\midrule
+\ReplayTurnRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+The two estimates for the 22 programs use the same O1 builds and
+the same extra binary. Wins count programs that finish sooner than
+D7 on the repeated map. The last two times exclude the extra binary.
+Each repeated register period also covers the measured interface
+paths. These estimates omit routing and clock distribution.
+
+The new limiting path for Sustained runs from a count register
+to an issue-queue write. In the long independent test, the time
+including startup and exit falls from
+$16{,}398\times657.3441/10^6=10.779\,\mu$s on D7 to
+$8{,}209\times688.3833/10^6=5.651\,\mu$s on Sustained.
+In the dependent test, saving one clock out of 267 leaves the
+consumer waiting for its producer. Estimated time rises from
+175.51 to 183.11\,ns.
+
+\RVWorked{Six programs finish sooner on Sustained
+than on D7 in the repeated 22-image comparison. How short a period
+would Sustained need to win on total time?}
+{Divide D7's time in ps by Sustained's cycle count.
+$657.3441\times495{,}877{,}773/486{,}878{,}624=669.49$\,ps
+would tie. The mapped path exceeds this budget by 18.89\,ps.
+The six wins save only 0.484\,ms together. The loss on
+\texttt{edn} alone is 2.227\,ms.}
+
+The repair still removes the alternating retirement bubble.
+It now costs 2.82\% on the complete batch. Keep the repair as a
+control for studying the next bottleneck and state which mapping
+supports each timing claim.
 \endgroup
 \clearpage

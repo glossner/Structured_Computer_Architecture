@@ -1,0 +1,52 @@
+\input{chapter19/replay/gu_rows}
+\subsection{How much timing margin did the IPC gain buy?}
+\label{sec:repeat_coremark_interval}
+\index{CoreMark!timing margin}
+The second toolchain reproduced 53 performance runs and all 50
+available validation runs from the first load experiments through
+Quay64. Rapid, Swift and Paced originally had only the performance
+case. Two experiments, Braid64 and Knot64, supply clock counts
+without a matched map. The companion file
+\texttt{chapter19/replay/gu\_intervals.csv} keeps their times blank.
+
+Each GU binary runs 100 iterations. The comparison against Spike
+includes initialization and exit. Compute IPC and time only between
+the original timer calls, with 27,853,338 instructions for performance
+and 27,880,413 for validation. The final CRCs are \texttt{988c} and
+\texttt{844d}, respectively. Every run reproduces its published
+instruction stream, timer boundaries and counters.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Performance} & Repeat
+ & \multicolumn{2}{c}{Performance (ms)} & Validation\\
+\cmidrule(lr){2-3}\cmidrule(lr){5-6}
+Design & Clocks & IPC & ps & First & Repeat & Repeat (ms)\\
+\midrule
+\RepeatGURows
+\bottomrule
+\end{tabular}
+\end{center}
+
+First and Repeat use the corresponding ASAP7 RVT TT mapped
+register periods. Including the ports changes Bay64 and Cove64
+to 52.611 and 41.392 ms on the repeat performance input.
+Each row uses its own period at both seeds.
+
+\RVWorked{Plink wakes dependent integer operations earlier.
+How slow can its clock be before Ptag catches up?}
+{Plink saves 6,313,083 performance clocks. Using the repeat Ptag
+map gives \(776.0645(39{,}331{,}058/33{,}017{,}975)=924.45\) ps
+at parity. Plink needs 1,036.789 ps. Its first map beat Ptag by
+0.090 ms on performance alone. The repeat loses on both inputs.}
+
+Span64 saves 1,650,082 performance clocks relative to Flight64.
+At 5,405.9126 ps for Flight64, Span64 breaks even at
+6,245.96 ps. Its repeat period is 6,246.78 ps. The estimates differ
+by just \(8.679\,\mu\mathrm{s}\) in roughly 66 ms.
+That is too little margin to predict an ordering after placement.
+Pivot64 retains the shortest estimated time in this comparison,
+even though Span64 retires almost twice as many instructions
+per clock.

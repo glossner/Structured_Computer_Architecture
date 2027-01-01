@@ -252,6 +252,21 @@ the matched attempt. The surviving grant must still follow the
 real response, in age order, with the original result.
 Checking only the final CRC could miss a broken replay mechanism.}
 
+\paragraph{Follow one reservation through a retry.}
+We repeated the two-chain probe on Jet64, Sprint64 and Trim64.
+In the ordered-only run with zero added wait, lane 2 selected
+\texttt{lw s2,0(s2)} at PC \texttt{0x80000028} on clock 11.
+On clock 12 the mask for the preceding clock was
+$1100_2$. Bits 2 and 3 canceled both reservations. The load at
+\texttt{0x80000028} won again on clock 17 and retired on clock 23.
+
+\RVWorked{The trace shows 14 selections for the eight loads in
+the two chains. How many loads completed twice?}
+{None. Six selections were canceled. Each of the eight loads
+had one surviving grant and one retirement. Allowing private
+reads with zero wait gave eight selections and no cancellations.
+All 58 instructions in the probe matched Spike in both runs.}
+
 \paragraph{Trim64.}
 Return to Jet64's load and branch consumers. When a store address
 arrives, decode its aligned byte mask once. Each lookup still

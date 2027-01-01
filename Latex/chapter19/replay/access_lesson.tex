@@ -1,0 +1,33 @@
+\input{chapter19/replay/access_rows}
+\paragraph{Do two reads pay for the longer path?}
+All 675 program runs across the 15 load and port designs
+reproduced the original streams, counters and clocks. Even the
+three B trials and their corrected counterparts agree on all
+45 inputs each. The directed fault test exposed the unsafe fallback
+that the benchmark runs missed.
+
+For each build we sum the times of the 21 common Zmmul programs.
+The archived DSP and the two filter runs are separate checks.
+First and Reg.\ use the original and repeated register periods.
+All includes the ports on the repeat. These are mapped ASAP7 RVT TT
+estimates without the external RAM delay.
+
+\begin{center}\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & Repeat & \multicolumn{3}{c}{O1 (ms)} & \multicolumn{3}{c}{O3 (ms)}\\
+\cmidrule(lr){3-5}\cmidrule(l){6-8}
+Design & Reg.\ ps & First & Reg. & All & First & Reg. & All\\
+\midrule
+\RepeatAccessRows
+\bottomrule
+\end{tabular}
+\end{center}
+\RVWorked{Ptwin grants 128 striped loads in 64 clocks instead of
+128. Is it faster than Pqueue on the O1 programs?}
+{The second port saves \(202{,}748{,}767-199{,}068{,}022
+=3{,}680{,}745\) clocks. The first mapping saves 0.522 ms.
+In the repeat, Ptwin must beat
+\(1{,}170.9862(202{,}748{,}767/199{,}068{,}022)=1{,}192.64\) ps.
+It needs 1,215.45 ps and loses 4.541 ms.}

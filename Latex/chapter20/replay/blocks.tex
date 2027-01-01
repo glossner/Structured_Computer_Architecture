@@ -1,0 +1,54 @@
+\input{chapter20/replay/block_rows}
+\clearpage
+\subsection{Does the critical path survive a change of tools?}
+\label{sec:summit-block-replay}
+\index{technology mapping!isolating a change}
+Repeat the twelve maps at the same corner and with the same
+constraints. All twelve module bodies match after removing the
+generator version line. Across the complete elaboration, two
+other files also need local wire names and one line break reconciled.
+The first columns give the new inventories. Compare the two
+measurements of each path in picoseconds.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Replay} & \multicolumn{2}{c}{R2R (ps)} &
+ \multicolumn{2}{c}{All paths (ps)}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Block & Flops & $\mu$m$^2$ & First & Replay & First & Replay\\
+\midrule
+\CairnReplayRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{The decision survives a change of endpoints.}
+The longest register path in the shared decoder now starts at
+hart 0's occupancy bit 30 and ends at bit 0 of record 1.
+Clock-to-output, logic and setup contribute
+$47.9714+7{,}002.8107+21.0221=7{,}071.8042$\,ps.
+OpenSTA reports $7{,}071.8047$\,ps from slack. The $7{,}002.8107$\,ps term sums
+219 printed cell delays. That sum and the slack calculation differ
+by $0.0005$\,ps in the resulting period. Both runs point to slot
+assignment on the write side of the queue.
+
+\paragraph{Count state before trusting a smaller circuit.}
+Only the short-operation block changes its register count, from
+5,775 to 5,587. The difference already appears before library
+mapping. Give the new tools the original RTL. They produce the
+same new netlist byte for byte. Across 512 sequences of 32 clocks
+with resets, both zero-delay maps match RTL on
+10,122 valid returns. The check covers the result, flags, tag and
+valid timing. It cannot prove equivalence for every operation or
+identify every removed state bit.
+
+\summitquestion{The short block shrinks from 19,840.26 to
+16,621.39\,$\mu$m$^2$. Did it get faster?}
+{Its area falls by $16.2\%$, but its register period rises by
+$3{,}859.27-3{,}710.92=148.35$\,ps. Including ports, the increase
+is only $4{,}038.85-4{,}024.21=14.64$\,ps. Both maps are limited
+by the late addend at this boundary. The replay path starts at bit
+1 and ends at the sign register of the low double-precision result.
+Neither measurement gives a whole-processor clock.}

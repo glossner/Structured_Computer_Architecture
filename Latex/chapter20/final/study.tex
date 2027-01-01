@@ -1,0 +1,174 @@
+% Read the final configuration alongside the early hardware budget.
+\clearpage
+\section{What did the ten-wide machine inherit?}
+\label{sec:summit-final}
+\index{SummitNyte!Cairn}\index{Olympus!comparison}
+Follow a load through Cairn10. Its address can be ready before
+the data of an older store. Its destination can wake a younger add
+before the load retires. Throughout that interval one hart owns
+the load's name and its place in program order. Both harts compete
+for the read port. Where can a second hart help?
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,>=stealth,
+ box/.style={draw=black!65,rounded corners=2pt,align=center,
+  text width=11.85cm,inner sep=4pt,minimum height=1.04cm,
+  font=\small,fill=teal!7},
+ own/.style={box,fill=blue!6,text width=5.53cm},
+ unit/.style={box,fill=orange!9,text width=3.68cm,minimum height=1.4cm},
+ path/.style={->,line width=.65pt,draw=black!85}]
+\node[own] (a) at (-3.16,0) {\textbf{Hart 0}\\PC, tagged history, return stack};
+\node[own] (b) at (3.16,0) {\textbf{Hart 1}\\PC, tagged history, return stack};
+\node[box] (scan) at (0,-1.62) {\textbf{Fetch and scan}\quad two 64-byte requests, up to 16 starts\\
+ Two predicted taken transfers, 48 shared queue entries};
+\node[box] (alloc) at (0,-3.22) {\textbf{Decode, rename and allocate}\quad up to ten instructions\\
+ Map sources, give each result a name and save recovery state};
+\node[own] (wa) at (-3.16,-4.98) {\textbf{Window 0}\quad 160 slots\\
+ 96 mapped names + 160 spare\\Load limit 96, store limit 64};
+\node[own] (wb) at (3.16,-4.98) {\textbf{Window 1}\quad 160 slots\\
+ 96 mapped names + 160 spare\\Load limit 96, store limit 64};
+\node[box] (issue) at (0,-6.72) {\textbf{Pooled issue}\quad up to ten grants across the two harts\\
+ Choose ready work subject to operation and port limits};
+\node[unit] (int) at (-4.17,-8.57) {\textbf{Integer and control}\\8 basic, 2 complex\\4 branch grants};
+\node[unit] (fp) at (0,-8.57) {\textbf{FP and packed}\\6 shared positions\\2 divide/square root};
+\node[unit] (mem) at (4.17,-8.57) {\textbf{Memory}\\4 reads, 2 stores\\banked caches};
+\node[box] (ret) at (0,-10.42) {\textbf{Retire at most ten instructions across both harts}\\
+ Stop each prefix at the first unfinished instruction or fault};
+\foreach \src/\dst in {a/scan,b/scan,wa/issue,wb/issue,int/ret,fp/ret,mem/ret}
+  \draw[path] (\src.south) -- (\src.south |- \dst.north);
+\foreach \src/\dst in {alloc/wa,alloc/wb,issue/int,issue/fp,issue/mem}
+  \draw[path] (\dst.north |- \src.south) -- (\dst.north);
+\draw[path] (scan.south) -- (alloc.north);
+\draw[path,dashed] (int.west) -- ++(-.72,0) |- (a.west);
+\node[rotate=90,fill=white,inner sep=2pt,font=\footnotesize]
+  at (-6.89,-4.3) {redirect and restore the affected hart};
+\end{tikzpicture}
+\end{center}
+
+\noindent
+Blue boxes hold private state. Teal boxes share bandwidth. The
+orange boxes give overlapping limits on the \emph{same} grants.
+The dashed path shows a correction for hart 0. Hart 1 keeps its
+own map and program order. If hart 0 has no ready work, hart 1
+can use all ten positions when the mix permits. A second hart
+cannot supply an eleventh position or a fifth read.
+
+\clearpage
+\subsection*{Read the limits at the correct boundary}
+Return to \S\ref{sec:summit-budget}. Figure~2 of the
+\href{https://dam-cdn.nvd.orangelogic.com/AssetLink/lptf1ea6nbw67y10wro347r4a3biqt0w.pdf}{Vera CPU White Paper}
+labels internal widths. Section~4.1 of the optimization guide
+counts dispatched macro-operations (MOps). Issued micro-operations
+can differ again. We count retired RISC-V instructions. A Weave
+pair can retire twice after one grant. A packed add can process
+eight half-precision elements and retire once.
+
+\begin{center}\small
+\renewcommand{\arraystretch}{1.13}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.155\linewidth}
+ >{\raggedright\arraybackslash}p{.285\linewidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Boundary & Published Olympus or Vera & SummitNyte choices and evidence\\
+\midrule
+Supply & 128 B, 16 instructions, 48 queue entries, ten physical decoders &
+Reach10 supplies the shared queue above. Ten positions decode,
+rename and allocate. The scan can stop early (\S\ref{sec:summit-reach}).\\
+Control & Two predicted taken transfers and four branch units &
+Separate Harbor10 tests observe 245 clocks with two predictions
+and 96 with four branch grants (\S\ref{sec:summit-harbor}).\\
+Integer & Eight basic starts, two complex paths &
+Harbor10 reduces the four product starts of Cove10 to two.
+A new division needs a free divider and a complex start.\\
+Memory & Four loads, two store addresses and two store data paths &
+Schedule address and data separately. In Harbor's one-hart cache probe, six word
+transfers complete on 64 successive conflict-free clocks. Fjord10 admits scalar
+FP memory work to the same ports (\S\ref{sec:summit-fjord}).\\
+Arithmetic & Six 128-bit FP/SIMD paths, two divide and square root &
+Share six positions between scalar and selected packed operations.
+Two can divide or take square roots. Selected rounding operations
+also have a two-position limit.\\
+Contexts & Two spatial threads, five MOps apiece in that mode &
+Dynamic pooling. Each hart maps 32 integer, 32 FP and 32 vector
+names. The 160 extra names and 160 window slots are lab choices.
+Loads and stores occupy those slots.\\
+Retirement & Ten commit positions in the diagram &
+Ten architectural instructions in total. Cairn10 gives each hart
+one conditional training write (\S\ref{sec:summit-cairn}).\\
+Cache & 64 KiB I, 4 ways. 96 KiB D, 6 ways. 2 MiB unified L2, 8 ways &
+Terrace matches these capacities and ways. Read-only I, write-back
+and write-allocate D, 64-byte lines, eight banks. The lab shares
+2 or 4 MiB across one or two cores. Vera shares 164 MiB across 88.\\
+Translation & Fully associative 64 I and 112 D entries. 3,072 L2 entries,
+six ways. Up to four walks &
+Terrace tests four walks separately. The Linux path issues one walk
+per hart. See the separate Sv39 and Sv48 tests
+(\S\ref{sec:terrace}, \S\ref{sec:summit-sv48}).\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent
+The vector tests exercise selected unmasked, single-register groups,
+including single and double arithmetic, unit-stride transfers and
+selected half-precision operations (\S\ref{sec:summit-inlet},
+\S\ref{sec:summit-delta}). They leave full vector coverage open.
+The commercial predictor, exact window sizes and pipeline depth
+remain unspecified here.
+
+\clearpage
+\subsection*{Which switches did CoreMark actually use?}
+Read across the last three machines. Harbor10 sets the port
+budgets. Fjord10 removes a serialization point for floating-point
+loads and stores. Cairn10 decides which conditional branch teaches
+the predictor. Only the last decision changes between the
+\emph{First} and \emph{Miss} settings of the same simulator.
+
+\summithead{Enabled for the final comparison}
+Fetch follows the live path. Plain TAGE supplies direction predictions.
+Fold handles selected moves and constants. Weave combines eligible
+shifts. The late floating-point path is available. The window can
+forward bytes from older stores. Each hart can train on the oldest
+retired conditional or give priority to the oldest direction miss.
+
+\summithead{Available as separate experiments}
+The statistical corrector, ahead fetch, prefetch, load value prediction,
+memory renaming and early reads past unresolved stores are off here.
+An earlier experiment can establish a mechanism without establishing
+its benefit in this combination. P and V make no use of Fjord's new
+FP memory path. We have no separate Fjord GU100 measurement from
+which to assign a clock saving to that change.
+
+\begin{center}\small
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Harbor10 and Cairn First} &
+\multicolumn{2}{c}{Cairn Miss}\\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Harts & Seeds & Clocks & IPC & Clocks & IPC\\
+\midrule
+\csname @@input\endcsname chapter20/final/rows.tex
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+One hart counts its inclusive timer interval. Two harts count both
+copies over the earliest start through the latest finish. The
+two controls in the first pair of columns agree on each row
+(\S\ref{sec:summit-intervals}, \S\ref{sec:summit-pooled}).
+All runs begin cold. Setup can warm the cache before timing.
+These are bare-metal application intervals. Translation probes and
+Linux boots answer separate correctness questions.
+
+\summitquestion{Should both users insist on Miss because one copy of
+P saves 783,437 clocks?}
+{Check the shared machine. Two P jobs save 236,149 elapsed clocks.
+Two V jobs take 8,953 more. The second hart can use opportunities
+that were idle in a solo run. Only the shared measurement tells
+which policy finished both jobs sooner.}
+
+The component maps in \S\ref{sec:summit-blocks} cannot supply a
+period for the whole ten-wide core. Its area, energy per job and
+elapsed milliseconds remain open. Chapter~\ref{ch:workload-measurement}
+asks a different question. Even with the clock held fixed, how
+valuable is a correct guess if nobody needs the answer yet?

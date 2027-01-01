@@ -1,5 +1,10 @@
 # Chapter 19 experiment record v1.28.0
 
+[The matched toolchain replay](chapter19/replay/README.md) keeps the
+original tables intact. Its two-by-two mapping experiment shows why
+the fastest issue width can change even when every instruction and
+cycle count agrees. Compare both timing boundaries for each image.
+
 [Where did the four-wide filter go?](04_19_4y_carry.tex) combines
 the 64-entry Flow64 window with Pfinish. It follows one grant
 bubble through four implementations. Pulse64 retires 7,168

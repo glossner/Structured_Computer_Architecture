@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# sbt 2 starts this fork from rtl/. Preserve the original output location.
+set -euo pipefail
+if [[ $# = 1 && $1 = "generators/runMain generators.GenerateHierarchicalRTL "* && $1 = *" --cosimulate" ]]; then
+  [[ "$PWD" = "$K/rtl" ]]
+  exec "$SBT_HOME/bin/sbt" "$1 --output-root $PWD/generators/generated_sim"
+fi
+exec "$SBT_HOME/bin/sbt" "$@"

@@ -1,0 +1,190 @@
+\subsection{Can a different mapper change the width we would choose?}
+\label{sec:rv32_mapper_replay}
+\index{technology mapping!controlled comparison}
+\index{issue width!execution time}
+
+Suppose a colleague rebuilds our in-order processors and obtains exactly
+the same instruction traces. Must the same width win? There are two
+parts to the experiment. The simulator tells us how many clocks the
+programs use. Synthesis chooses the gates that must settle during each
+clock. We can repeat the first observation exactly and still change
+the second.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+ & & & \multicolumn{2}{c}{Period (ps)} & \multicolumn{2}{c}{Suite time (ms)}\\
+\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Width & Clocks & IPC & First & Replay & First & Replay\\
+\midrule
+\ReplayWidthRows
+\bottomrule
+\end{tabular}
+\caption{Same 22 RV32I images, 236,802,283 retired instructions per
+width. IPC is total retirements divided by total clocks. The two
+periods come from clocked register paths in ASAP7 RVT TT mapped
+logic. For these four cores the unrestricted periods agree with
+the internal ones. Times are estimates before layout.}
+\label{tab:rv32_width_replay}
+\end{table}
+
+The first mapping favors width three. The replay favors width two.
+The four-slot processor still retires the same instructions in the
+fewest clocks. Its extra hardware lengthens the critical path enough
+to lose in both comparisons.
+
+\RVWorked{With the replay's two-slot period, how slow could the
+three-slot clock be and still tie it?}
+{Equate the two times. The upper bound on the three-slot period is
+$2{,}030.1587 \times 257{,}784{,}928/248{,}343{,}894
+= 2{,}107.34$\,ps. Its cycle advantage can pay for a 3.80\%
+longer period. The measured path estimate is 6.79\% longer.
+The third slot still helps IPC, but the suite takes about
+15.09\,ms more.}
+
+\paragraph{Hold the circuit description fixed.}
+Use the original SystemVerilog for each width. Yosys lowers and
+optimizes that description. ABC maps the combinational logic into
+available cells. Run both ABC versions with each Yosys version.
+Keep the 126-cell library, the mapping script, the constraints and
+the timing engine fixed. Each entry in
+Table~\ref{tab:rv32_crossed} now has a controlled comparison along
+either axis.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Period (ps)} & \multicolumn{2}{c}{Time (ms)} & Faster\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Yosys & ABC from & Two & Three & Two & Three & width\\
+\midrule
+\ReplayCrossRows
+\bottomrule
+\end{tabular}
+\caption{Mapped register periods on the original inputs. Estimated suite
+times use each width's cycle count from Table~\ref{tab:rv32_width_replay}.
+ABC versions are identified by the Yosys distributions that supplied them.}
+\label{tab:rv32_crossed}
+\end{table}
+
+With Yosys 0.72 fixed, changing ABC adds 29.75\,ps to the
+two-slot period and 157.48\,ps to the three-slot period. The
+limiting three-slot path migrates from the first memory slot's
+load flag to its valid bit at launch. Both paths end in a decode
+register. The change in ABC reverses the decision with either
+Yosys version here. The magnitude depends on the logic Yosys gives
+to ABC. A result from one processor cannot serve as a correction
+factor for another.
+
+\paragraph{Check the cell choices separately.}
+For S3, holding ABC fixed and changing Yosys from 0.52 to 0.72
+moves the estimate from 613.7755 to 613.1730\,ps.
+Using the ABC supplied with 0.72 gives 613.1733\,ps.
+Now add the 34 OR--AND family cells. The estimate falls to
+568.9337\,ps. Offering \emph{both} the AND--OR and OR--AND
+families instead gives 602.0117\,ps. The mapper searches for
+a good implementation under its cost model. It need not find
+the minimum period over every mapping it could have made.
+
+\RVWorked{Did S3 execute fewer instructions when the library grew
+to 160 cells?}
+{No. The same 415,372,446 cycles at 613.1733 and 568.9337\,ps
+give 254.70 and 236.32\,ms. Only the implementation estimate changes.
+Keep the library fixed for an architectural comparison.}
+
+\paragraph{Does a larger window change the decision?}
+Return to Table~\ref{tab:window_configs}. The first two designs
+below hold the window at 32 entries and use 64 physical registers.
+The last two keep four lanes. Doubling the window also increases
+the register count from 64 to 96, so the last comparison measures
+the cost of the two changes together.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& & & \multicolumn{2}{c}{Replay period (ps)} & \multicolumn{2}{c}{Suite time (ms)}\\
+\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Build & Cycles & IPC & R2R & All paths & First & Replay\\
+\midrule
+\ReplayWindowRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+Each row retires the same 236,802,283 instructions. Here IPC divides
+the totals. The earlier geometric mean gives each program an equal
+vote. Both time columns use register-to-register periods. In the two
+four-lane maps the critical register path starts in the free list
+and ends in the speculative register map. Admitting ports extends
+the limiting path to an allocation counter output.
+
+\RVWorked{The larger window saves 672,598 clocks. How much more
+time can each clock take before that gain disappears?}
+{The smaller machine takes 384,261,029 clocks at 2,710.4242\,ps.
+Divide that time by 383,588,431. The larger machine must stay
+below 2,715.18\,ps to win. The available margin is about 4.75\,ps.
+Its mapped period is 3,817.19\,ps. The estimated execution time
+therefore rises by 40.6\%, despite the higher IPC.}
+
+\paragraph{Does the earlier redirect pay for itself?}
+Return to the 22 programs in Table~\ref{tab:control_cycles}.
+The first two designs recover at retirement. The next two
+recover at execution. Within each pair, the second design can
+select both instructions from a shared pool. The fifth design
+moves part of the recovery calculation into register read.
+All five reproduced their cycle counts and retirement streams.
+
+\begin{center}\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& & & \multicolumn{2}{c}{Replay period (ps)} & \multicolumn{2}{c}{Suite time (ms)}\\
+\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Build & Cycles & IPC & R2R & All paths & First & Replay\\
+\midrule
+\ReplayControlRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{Keep the shared selector. How short must the clock
+period be for earlier recovery to pay off?}
+{The change saves $403{,}473{,}905-365{,}525{,}529=37{,}948{,}376$
+clocks. To tie the replay of \texttt{unified}, multiply its
+$1{,}611.2842$\,ps period by the ratio of these two cycle totals.
+The limit is $1{,}778.57$\,ps. The combined design needs
+$3{,}053.27$\,ps in this map. The shared selector with late
+recovery beats \texttt{combined} in both comparisons.}
+
+\paragraph{Move the work, then repeat the comparison.}
+In Section~\ref{sec:balanced_recovery} we prepared a mask
+for each possible redirect before the branch outcome was known.
+The move from \texttt{combined} to \texttt{balanced} left every
+program's cycle count unchanged. The new limiting register path
+runs from completion storage to the physical register file.
+
+\RVWorked{After moving the mask calculation, does early
+recovery beat \texttt{unified}?}
+{The replay period of $1{,}758.78$\,ps clears the
+$1{,}778.57$\,ps budget. The estimate falls from 650.11 to
+642.88\,ms. The first maps gave the opposite order, 638.29
+versus 648.81\,ms. Both maps reward moving the mask. Which
+recovery policy wins by a few percent depends on the map.}
+
+Here we divide total instructions by total clocks and estimate time
+from the register paths. The earlier budget in
+Section~\ref{sec:issue_recovery} starts from the banked selector
+and compares geometric means. Changing the reference or the
+workload weights changes the break-even period.
+
+The \href{https://github.com/Ypologist/KryptoNyte/blob/ab2616ddac0c43d09dc37c78735ab0850028b095/tests/sim/REPLAY.md}{replay procedure}
+records the source revision and tool versions. The companion files in
+\texttt{chapter19/replay} pair the two estimates with each completed
+image and keep the interface limit visible. The first mapping remains
+the common comparison for the original experiments that follow.

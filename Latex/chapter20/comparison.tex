@@ -64,6 +64,23 @@ the FP assist. The mapped area increases by 25.3 percent. This
 comparison changes two things. Attributing the elapsed-time gain
 to six simultaneous grants would misread the evidence.}
 
+The replay keeps all 22 instruction streams fixed. The same five
+programs change cycle count. The two new mapped periods, including
+interface paths, are 7,766.12\,ps for W320 and 4,424.51\,ps for Six.
+The suite estimates become 336.43 and 191.46\,ms. In the first map
+an instruction bit drives the limiting path to an integer register.
+In the repeat, privilege mode controls the update of bit 63 of the
+retirement counter. Checking only the arithmetic unit would miss both.
+
+\summitquestion{In \texttt{nbody}, Six takes 16,790 extra clocks
+and never grants two FP requests together. Which design would you
+choose on these maps?}
+{With W320 the estimate is
+$680{,}757\times7{,}766.124/10^9=5.287$\,ms. Six needs
+$697{,}547\times4{,}424.5066/10^9=3.086$\,ms.
+Choose Six if elapsed time decides. Counting only cycles would
+reverse the choice.}
+
 \subsection{How often does a local second target help?}
 In the directed program, pairing saved 256 of 808 clocks.
 On the full suite, Flight took 43,375,943 clocks and Paired took
@@ -140,6 +157,24 @@ Paired takes $43252151\times6107.0410/10^9=264.14$\,ms.
 The extra target logic lengthens the feedback path that sets the
 clock. Its cost is paid even on programs that never use it.}
 
+\paragraph{Hold the timing boundary fixed.}
+For each design the replay reproduced its original cycle count
+and retirement stream on all 22 images. With the new tools the limiting
+register path on Flight fell to 3,177.89\,ps. The limiting path
+from the instruction input to the fetch PC rose to 4,052.05\,ps.
+For Paired the two periods rose to 6,493.74 and 6,596.24\,ps.
+The second target still costs more time than it saves in either
+comparison.
+
+\summitquestion{Did the new tools make Flight faster?}
+{The answer depends on the boundary. At 43,375,943 cycles the
+register estimate fell from 143.53 to 137.84\,ms. Keeping
+the instruction input in the timing check raises the replay
+estimate to $43{,}375{,}943\times4{,}052.0503/10^9=175.76$\,ms,
+up from 160.58\,ms. The first comparison helps locate work
+inside the core. The second includes the cost of accepting an
+instruction and computing the next address in the same clock.}
+
 \subsection{Can an extra stage rescue the second target?}
 On the same machine with the Split cut, 15,582,457 of
 18,317,125 successor checks hit in the table. There were
@@ -206,6 +241,22 @@ At 5,711.40\,ps the suite takes 256.55\,ms, saving about
 A successful stage cut can improve a slow design without making
 it the best choice.}
 
+\paragraph{How much of the margin survives remapping?}
+In the repeat, the register path from the first PC to the next
+fetch address limits Split to 6,236.7710\,ps. The cycle penalty
+is unchanged. Split finishes sooner than Paired on 15 programs,
+down from 20 in the first map. In \texttt{cubic} its extra clocks
+cost an estimated 1.979\,ms even after allowing for the shorter
+period.
+
+\summitquestion{How much additional delay could Split tolerate
+before losing the 22-program comparison?}
+{At Paired's repeated period, Split can spend
+$6493.7378\times43{,}252{,}151/44{,}919{,}282=6252.73$\,ps per
+clock. The margin is only 15.96\,ps. Across the suite the saving
+falls from 7.59 to 0.72\,ms. These estimates omit wire and clock
+distribution delays, which need not affect both designs equally.}
+
 \subsection{The cost of checking access}
 Guarded and Flight take the same number of clocks on \emph{each}
 of the 22 inputs. These bare-metal programs qualify for the fast
@@ -225,6 +276,13 @@ ratio, $4021.9934/3308.8838=1.216$. Guarded takes an estimated
 version is an option only if the required protection is provided
 elsewhere or is unnecessary for the experiment.}
 
+In the repeat the same number of clocks still suffices for
+Flight and Guarded. The protected path again reaches bit~63 of
+the PC, now in 4,294.4954\,ps. Its period is 1.351 times Flight's
+register period but only 1.060 times Flight's unrestricted
+period. Guarded has the same limiting path in both comparisons.
+It is Flight's instruction input that changes the denominator.
+
 \subsection{How often does the second read matter?}
 Across the 22 cache runs, the second lookup serves 594,322
 extra hits. Both systems handle 9,087,397 loads and 3,887,598
@@ -235,6 +293,22 @@ transfer. Several banks can wait on one clock. ReadPair saves
 seven. The largest saving, 82,031 clocks, occurs in
 \texttt{nettle-aes}. These results describe an eight-clock
 backing beat, the shared miss records and this particular layout.
+
+The repeat used the same two simulator builds as the signature
+experiment in Section~\ref{sec:summit-signature-drain}. All 44 runs
+matched the original cycle counts and event counters program by
+program. A second hit counts an accepted load on the extra port.
+It can coincide with a hit or miss on the primary port.
+
+\summitquestion{Which program saves more clocks if \texttt{wikisort}
+uses the extra port 49,246 times and \texttt{matmult-int} uses it
+44,227 times?}
+{The hit counts alone cannot tell us. In the repeat,
+\texttt{wikisort} saves $2{,}618{,}445-2{,}617{,}236=1{,}209$
+clocks. The matrix program saves
+$5{,}841{,}295-5{,}797{,}068=44{,}227$.
+An earlier load can overlap another wait. Even the exact equality in
+the matrix totals cannot tell us which load advanced retirement.}
 
 \summitquestion{How much longer can the cache clock period become
 while preserving a speedup?}
@@ -274,3 +348,32 @@ Design & Width / ROB & Cycles & IPC & ps & MHz & $\mu\mathrm{m}^2$ & ms & Speedu
 \footnotesize FP7 denotes seven registered FP arithmetic stages.
 2R adds a second bank-local read hit. The clocks are mapped estimates.
 \end{center}
+
+\input{chapter20/replay/system_rows}
+\paragraph{Which choices survive the repeat?}
+All thirteen designs reproduced every program's clock count on
+the same images. The eleven with mapped timing appear below.
+Each repeated speedup uses the repeated Control register period.
+The first and repeated times use register paths. The final time
+column includes interface paths on the repeated map.
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Repeated mapping}
+ & \multicolumn{3}{c}{Suite time (ms)} & \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Design & ps & MHz & $\mu\mathrm{m}^2$ & First & Repeat & All paths & Speedup\\
+\midrule
+\SummitReplaySystemRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+Flight still finishes first among these eleven. Its advantage
+over Guarded shrinks from 48.43\,ms to 10.52\,ms when we charge
+both for their interfaces. A designer comparing an instruction
+memory with a registered output against a combinational source
+must say where the timing measurement starts.

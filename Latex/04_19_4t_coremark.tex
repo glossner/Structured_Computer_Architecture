@@ -1,6 +1,7 @@
 % Chapter 19 experiment record v1.23.0
 \begingroup\normalfont
 \input{chapter19/coremark/panels}
+\input{chapter19/replay/first100_rows}
 \section{Can DeepNyte reach 2.4 IPC on CoreMark?}
 \label{sec:coremark_hundred}
 \index{CoreMark!load latency}
@@ -28,23 +29,26 @@ bodies. Count the first and last retirement clocks once each.
 Code size counts executable bytes. The scratchpad has no added
 waits or instruction-cache penalty for larger code.
 
-\begin{center}\small
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lrrrrr@{}}
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-Run & Bytes & Retired & Clocks & IPC & Est.\ ms\\
+Run & Bytes & Retired & Clocks & IPC & First (ms) & Repeat (ms)\\
 \midrule
-\HundredTimed
+\HundredRepeat
 \bottomrule
 \end{tabular}
 \end{center}
 
 Multiply clocks by the mapped ASAP7 RVT TT register-to-register
-period in ps and divide by $10^9$ for ms. The periods for Tag,
+period in ps and divide by $10^9$ for ms. We use two pre-layout
+maps at 0.70\,V, $25\,^\circ$C and 2\,fF. The first periods for Tag,
 Flow32 and Scout are 679.4829, 676.1512 and 845.1636\,ps.
-These are pre-layout estimates at 0.70\,V, $25\,^\circ$C and
-2\,fF. The all-path estimate for Flow32 is 680.6860\,ps.
-The other two periods are unchanged at that boundary.
+The repeat gives 697.6048, 688.1292 and 836.8229\,ps, respectively.
+Including the ports changes only the first Flow32 period, to
+680.6860\,ps. All eight runs reproduced the complete retirement
+streams and the same timer and issue counts. We also repeated
+the CU and GU validation runs on Flow32.
 
 \RVWorked{Would higher IPC make you choose CU over GU on Flow32?}
 {GU retires 4,220,685 fewer instructions. Its lower IPC still
@@ -300,6 +304,14 @@ Should it replace Tag?}
 a saving of $1-679.4829/845.1636=19.60\%$. Estimated time rises
 from 74.620 to 83.086\,ms. At 98,308,151 clocks Scout would need
 a period below 759.05\,ps to win. Keep Tag.}
+
+\paragraph{Does the choice survive a different mapping?}
+Hold the C3 binary fixed. Tag now takes 76.611\,ms. The break-even
+period for Scout moves to
+$697.6048\times109{,}819{,}449/98{,}308{,}151=779.29$\,ps.
+Both register paths run from a discard signal to the return stack.
+Scout still needs 836.8229\,ps, so its higher IPC still costs time.
+The margin narrowed from 8.47 to 5.66\,ms.
 
 \paragraph{Choose the next test.}
 Keep Flow32's width, 32 entries, predictor and four product

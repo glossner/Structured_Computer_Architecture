@@ -1,5 +1,9 @@
 # SummitNyte laboratory
 
+[The matched toolchain study](replay/README.md) checks the serial
+harts and isolated arithmetic and translation units. It keeps the
+original tables and separates internal from unrestricted delays.
+
 [The two-hart comparison](pooled/README.md) in v1.58.0 measures
 elapsed clocks and individual progress for two copies of the
 same 100-iteration workload.

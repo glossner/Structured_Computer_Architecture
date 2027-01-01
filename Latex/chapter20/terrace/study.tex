@@ -149,6 +149,22 @@ The denominator for a fraction of \emph{clocks} is 2,789.
 The fraction is $2{,}035/2{,}789=73.0\%$. The port-only test supplies
 no loop branches, cold fetches or exit code.}
 
+We repeated eight instruction tests on three machines at two wait
+settings. Each of the 48 runs reproduced its original table
+row, including the instruction count and the number of clocks
+in every load and store combination. With five added wait
+clocks, Terrace4 took 25,409 clocks for the same port test and
+Terrace8 took 25,251. On Terrace8 the bin for four loads and two
+stores was now empty.
+
+\summitquestion{What did doubling the width buy on these 12,566
+instructions?}
+{At zero wait the cycle ratio is $4{,}830/2{,}789=1.73$.
+With five added waits it is $25{,}409/25{,}251=1.006$.
+The wider machine can use idle ports only when enough requests
+are ready and the banks can accept them. These ratios compare
+clocks. A time comparison also needs a period for each machine.}
+
 \subsection{Why can a tiny working set miss on every access?}
 
 Hold L1D capacity at 96 KiB and use a circular list with 32 KiB
@@ -204,6 +220,27 @@ idle-bank next-line prefetcher instead. Adding two clocks of
 hit delay at the pins raised the default to 24,576. A single
 regular stride can strongly favor a replacement rule.
 
+\paragraph{Count requests at the boundary where they finish.}
+We repeated all six cache shapes with the tools from
+Section~\ref{sec:rv32_mapper_replay}. The 10 pressure and port trials,
+12 stride measurements and 88 traversals reproduced the original
+counter tables. In the dependent chain, the driver presents one
+request each clock until the response arrives. The next address
+comes from that response. Each clock therefore contributes either
+one completed link or one retry.
+
+\summitquestion{The delayed interface reports 6,144 L1 data hits
+on the second pass over 2,048 links. Did we complete three loads
+per clock?}
+{No. The driver counts a matching tag before checking whether
+the data can leave the port. With a three-clock delay it sees
+each matching tag three times. The chain still completes just
+2,048 loads in $2{,}048+22{,}528=24{,}576$ clocks, or one load
+every 12 clocks. The one-clock interface recorded 18,432 retries.
+The extra $22{,}528-18{,}432=4{,}096$ clocks are exactly two
+per link. This test measures dependent latency. Use the independent
+port test to measure bandwidth.}
+
 \subsection{Does the same footprint behave like an application?}
 
 The next test runs RV64GC instructions on one protected hart with
@@ -211,7 +248,10 @@ the two-core cache geometry. It initializes the circular list with
 stores and traverses it once. Code and data now compete below L1.
 Each row includes setup, traversal and exit. Reads and writebacks
 are full-line transfers to backing RAM. All retirements through
-the host store matched Spike.
+the host store matched Spike. The replay reproduced all seven
+instruction streams and counter rows. From 3 to 6 to 8 MiB, dirty
+writebacks rose from zero to 15 to 131,072. In the largest case
+each of the 131,072 data lines had to be read again.
 
 \begin{center}\small\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}rrrrrrr@{}}
@@ -260,8 +300,11 @@ Boot the same basic OpenSBI and Linux images as the protected
 control, with one precise hart per physical core. After both pinned
 integer and floating-point tests, a BusyBox shell computed
 $6\times7$ and printed the required marker. The run took
-170,002,074 clocks from reset through the marker. Translation
-accounting provides a useful cross-check.
+170,002,074 clocks from reset through the marker. Rebuilding
+the simulator changed its executable digest. All 44 other
+recorded fields matched, including the four input digests,
+the per-hart retirement counts and the time to the shell in
+clocks. Translation accounting provides a useful cross-check.
 
 \begin{center}\small
 \begin{tabular}{@{}lrrr@{}}
@@ -342,6 +385,23 @@ three. Yet blocked bank requests change only from 249,759 to
 free port. A blocked probe and a port conflict can describe the
 same attempt. Some probes also overlap useful work.
 
+\summithead{When should a counter stop?}
+We repeated all ten runs. Each matched its full Spike comparison
+and all 59 fields in the published record. Yet the cold and warm
+diagnostic logs differ. The first sampler left counting enabled
+through the next probe after the stop edge. At width four it recorded
+one extra instruction hit and one extra data hit on an accepted
+write. At width eight it recorded two extra instruction hits. The
+revised sampler stops after the last measured edge. Both
+\texttt{hit3} runs already used that convention.
+
+\summitquestion{Should we subtract one clock from the earlier
+eight-wide cold total of 7,573,823?}
+{No. Both timers start on clock 9,814 and finish on clock
+7,583,636. Counting both edges gives 7,573,823 clocks. The extra
+probes changed diagnostic hit counters. The published lookup
+counts cover the entire run and agree exactly.}
+
 \summithead{Change hit delay while keeping capacity fixed.}
 In the \texttt{hit3} control, instruction and data hits both require
 three clocks. The simulator delays acceptance at the pins and checks
@@ -410,12 +470,22 @@ physical cores, including kernel accesses. Read sharing can repeatedly
 transfer the sole data owner. A shared clean state is worth testing
 before interpreting those transfers as a property of the application.
 
+The repeat matched all four intervals, including the physical
+hart, the instruction and clock counts and the translation events.
+The validation run also takes longer with the caches, by
+$86{,}687{,}070-84{,}966{,}713=1{,}720{,}357$ clocks. Yet the
+selected hart makes \emph{fewer} page walks, 131 versus 178.
+Counting walks alone would give the wrong ordering. This check
+uses the user program's five CRCs and its Spike instruction count.
+It does not replay the operating system instruction by instruction.
+
 \paragraph{What does a matching checksum miss?}
 CoreMark can finish with the right answer even if an instruction it
 never executes is faulty. Each of the three cache-backed processors
 also ran 159 architectural test images at zero and five added wait
-clocks, for 318 signature comparisons per processor. The protected
-hart passed a further $1{,}272\times2=2{,}544$ comparisons using the
+clocks, for 318 signature comparisons per processor. We repeated
+these 954 comparisons and checked every signature byte against
+the first run. In the original study the protected hart passed a further $1{,}272\times2=2{,}544$ comparisons using the
 archived ACT3 test set. These checks cover the selected images and
 memory schedules. They do not establish ISA certification.
 

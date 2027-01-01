@@ -1,0 +1,53 @@
+\input{chapter20/replay/comparison_rows}
+\subsection{Does the pipeline decision survive a change of tools?}
+\label{sec:summit-tool-replay}
+
+Return to the serial processors. Section~\ref{sec:rv32_mapper_replay}
+showed an issue-width decision that reversed when the mapper changed.
+Here the question is whether to capture the operands. Repeat each
+experiment with the same ELF files and the same mailbox boundary.
+Only after checking the execution streams do we attach the new
+mapped periods to the cycle counts.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{3.3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& & & \multicolumn{2}{c}{Period (ps)} & \multicolumn{2}{c}{Suite time (ms)}\\
+\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Design & Cycles & IPC & First & Replay & First & Replay\\
+\midrule
+\SummitSerialReplayRows
+\bottomrule
+\end{tabular}
+\caption{Matched RV64GC runs. Each row retires 54,836,398
+instructions across 22 images. IPC uses the two totals. The periods
+are register-to-register estimates at the same typical corner.
+The supplement reports unrestricted paths separately.}
+\label{tab:summit-replay}
+\end{table}
+
+The serial ranking survives. The size of the advantage changes.
+Cut benefits more from remapping than Capture does. The estimated
+speedup of Capture over Cut falls from $675.41/446.80=1.51$ to
+$560.38/430.62=1.30$. Comparing one design from each column would
+attribute a change in implementation tools to the pipeline.
+
+\summitquestion{How slow could Capture's replay clock be before
+Cut finishes first?}
+{Solve $133424539\,T=133052579\times4211.6946$ for the period
+in ps. Capture breaks even at $4{,}199.95$\,ps. Its estimate is
+$3{,}227.44$\,ps. Even with 371,960 additional cycles, Capture
+finishes about $129.76$\,ms sooner.}
+
+\paragraph{Which CoreMark did we measure?}
+Two images carried the same program name. One retired 403,643
+instructions. The CRC-checking image used here retired 405,020.
+The ELF digest rejected the shorter image before simulation. The
+successful runs used the same one-iteration input as the original
+whole-program comparison. We do not transfer those results to a
+100-iteration timed region. The companion record in
+\texttt{chapter20/replay} also identifies the reference simulator.
+Two builds reporting the same version can print different floating-point
+flag annotations in a commit log.

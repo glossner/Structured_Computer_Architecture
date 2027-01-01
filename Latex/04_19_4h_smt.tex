@@ -49,18 +49,15 @@ uses each hart's ROB entries. The private quotas cannot be lent.}
 \label{tab:simul_resources}
 \end{table}
 
-Each hart has its own PC, 32 architectural registers and recovery
-state. Another hart cannot fill its queue. Priority advances on
-service, so an eligible request can lose at most $H-1$ successive
-turns. A turn may last many clocks if a memory request stalls.
-There is no bound in clocks without a bound on response time.
+Each hart owns its PC, 32 architectural registers, recovery state
+and queue. Priority rotates on service. An eligible request can
+lose at most $H-1$ turns. Without a response time bound for memory,
+this gives no bound in clocks.
 
-What becomes scarce? Across the 22 four-copy batches, fetch
-requests lost arbitration on 50.81\% of active hart-cycles and
-commit requests on 21.57\%. A full ROB accounted for 9.38\%,
-down from 23.91\% with one hart. These conditions can overlap.
-Each extra hart adds storage, so this comparison also changes the
-total number of instructions that can wait for execution.
+Across the 22 four-copy batches, fetch lost arbitration on
+50.81\% of active hart-cycles and commit on 21.57\%. The ROB
+was full on 9.38\%, down from 23.91\% with one hart.
+These events can overlap. Adding harts also adds window storage.
 
 \clearpage
 \subsection{Who owns the result?}
@@ -306,3 +303,62 @@ examples cannot establish the energy efficiency of the suite.
 {At equal time the ratio is $911.94/811.94\simeq1.123$. This buys
 12.3\% more cycles if no other path takes over.
 Table~\ref{tab:simul_stage} gives a reason to test that assumption.}
+
+
+\subsection{When a larger speedup accompanies a longer wait}
+\label{sec:simul_repeat}
+\input{chapter19/replay/smt/rows}
+
+Repeat all 94 launches with the toolchain used in the width
+comparison on page~\pageref{tab:rv32_width_replay}. Each of the 202 hart
+records retains its original instruction stream, result and finish
+cycle. To compare equal work, take the 22 batches of identical
+copies at each hart count and charge each batch $4/H$ times.
+That accounts for 88 jobs, or 947,209,132 instructions, at every
+point. The mixed batches test sharing separately. A batch ends
+when its last hart finishes.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Repeat period (ps)} &
+\multicolumn{3}{c}{Estimated time (ms)} & \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-7}
+$H$ & IPC & Reg. & All & First reg. & Repeat reg. & Repeat all & Speedup\\
+\midrule
+\ReplaySmtRows
+\bottomrule
+\end{tabular}
+\caption{SimulNyte, four shared issue slots. IPC counts all retired
+instructions divided by elapsed cycles. Reg. uses the mapped ASAP7
+TT register-to-register period. All includes the interface paths.
+Speedup compares the repeated register estimate with its own
+one-hart baseline. Neither estimate includes routed wires.}
+\label{tab:simul_repeat}
+\end{table}
+
+On all three repeated maps the limiting register path starts
+at the control bit that discards an obsolete retirement snapshot.
+It ends at the register that captures a load result. A retiring load
+can select a forwarded value or the external read data. The longest
+path including the interface instead ends at a retirement data pin.
+Checking only arbitration among harts would miss both limits.
+
+\RVWorked{The four-hart speedup rises from $2.409$ to $2.703$.
+Do the four copies of each program finish the suite sooner?}
+{No. The four-hart estimate grows from $572.54$ to $593.21$\,ms,
+about $3.6\%$. The one-hart estimate grows about $16.3\%$.
+Consequently $1{,}603.43/593.21\simeq2.703$ exceeds the first
+ratio even though every configuration takes longer. The ratio of
+cycle counts alone remains $3.159$ on both maps.}
+
+
+The energy experiment asks a different question. At the same
+500\,MHz on both maps, the repeated four-hart estimates are
+345.29\,nJ per DSP copy and 1,345.77\,nJ per Dhrystone copy.
+Across all six batches the largest change in energy per copy is
+under $0.01\%$. All outputs matched on all 157,181 clocks in
+the gate replay. Agreement at a common period says little about
+energy at the different performance clocks in
+Table~\ref{tab:simul_repeat}.

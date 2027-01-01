@@ -92,6 +92,34 @@ holds its value. Three buffers alone take 233.362\,ps on that path.
 The extra boundary costs 312 flops relative to Staged 1. S3 uses
 6.86\% more mapped cell area and completes the suite 22.14\% sooner.
 
+\paragraph{How much delay can a bypass afford?}
+The following replay keeps all 22 images and the instruction
+stream of each program fixed. Each row uses its own cycle count.
+The last two columns estimate the time for the complete suite.
+The replay register and all-path periods agree in each row.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Period (ps)} & \multicolumn{2}{c}{Suite time (ms)}\\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Build & RTL cycles & First & Replay & First & Replay\\
+\midrule
+\ReplayStageRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+\RVWorked{S2 has the shortest replay period. How much extra delay
+could S3 tolerate before it lost its advantage?}
+{At equal time, S3 could take
+$605.4919\times529{,}309{,}596/415{,}372{,}446=771.58$\,ps
+per clock. Its mapped period is 613.17\,ps, leaving about
+158.41\,ps before break-even. The bypass shortens the wait
+between dependent instructions. S1 illustrates the reverse
+trade. A shorter clock fails to pay for the extra cycles.}
+
 \paragraph{Precise synchronous exceptions at retirement.}
 \index{exceptions!precise retirement}
 \index{pipeline!exception handling}
@@ -322,3 +350,43 @@ Spike at both memory settings, including the two fence cases with
 identical loaded bytes. The first D3 priority mask lacked an
 explicit width and failed to elaborate. Only the corrected D3
 appears in the table.
+
+\paragraph{Can the bottleneck move before we cut the path?}
+We repeated D1 through D7 under the tool lock in
+Section~\ref{sec:rv32_mapper_replay}. Each design reproduced its
+cycle count and retirement trace on each of the 22 images. Both
+time columns use the sum of RTL cycles times the corresponding
+mapped ASAP7 RVT TT register period. In the repeat the unrestricted
+period agrees with the register period for all seven designs.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Period (ps)} & \multicolumn{2}{c}{Suite time (ms)}\\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Build & RTL cycles & First & Repeat & First & Repeat\\
+\midrule
+\ReplayDrainRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+D4 still crosses fifteen five-input OR gates from the PC to the
+taken prediction. By D5 the repeat already runs into the issue
+bank. D5 and D6 have different netlists. Yet both launch at bit~2
+of the same pending register and capture bit~0 of the same PC.
+All ten intervening cells match in order, fanout, load, slew and
+delay. Including clock-to-Q, the signal arrives at 636.5331\,ps.
+Setup takes another 20.8924\,ps. Registering the capacity
+decision in D6 leaves this path unchanged.
+
+\RVWorked{In the first mapping D7 saved over 11\,ms relative to D6.
+What does the same change buy in the repeat?}
+{The D7 data arrival falls to 636.4517\,ps with the same setup
+time. The difference of 0.0814\,ps per clock gives
+$495{,}877{,}773\times0.0814/10^6=40.36$\,$\mu$s over the
+suite. Seven more flops and the surrounding logic add about
+19.00\,$\mu\mathrm{m}^2$. The first improvement depended on
+which path set the period. Such a small mapped difference gives
+little reason to expect an advantage after routing.}

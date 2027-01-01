@@ -1,5 +1,6 @@
 % Chapter 19 experiment record v1.24.0
 \input{chapter19/scalar_zmmul/panels}
+\input{chapter19/replay/multiplier_rows}
 \begingroup\normalfont
 \section{Where should the multiplier go?}
 \label{sec:scalar_product}
@@ -114,6 +115,59 @@ the four product programs and a dependency test against Spike
 at two memory settings. This covers 33 hart configurations,
 including different simultaneous instruction streams.
 
+\paragraph{Count the work once per hart.}
+The repeat with the tools in Section~\ref{sec:rv32_mapper_replay}
+matched all 87 short runs. Each of the 25 configurations ran the
+three-way comparison at O1. Four also ran it at O3. The tests
+reused just four program images. We checked the finish time of
+each hart as well as the retirement digests.
+
+\RVWorked{On Solo with four harts the O1 product image finishes
+at clocks 1,158,600 through 1,158,603, one hart per clock. What
+is the aggregate IPC?}
+{Each hart retires 357,505 instructions. The four jobs overlap,
+so the last finish sets the duration.
+$4\times357{,}505/1{,}158{,}603=1.2343$ instructions per clock.
+Adding the four durations would count most clocks four times.}
+
+\subsubsection*{When does the decision change?}
+Use the same O1 binaries and change only the tools that generate
+and map the hardware. The table uses each core's repeated
+register-to-register period. The three times are for the
+original machine, the extended machine running the old binary,
+and the extended machine running the new binary.
+
+\begin{center}\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Period (ps)}
+ & \multicolumn{3}{c}{Estimated time ($\mu$s)}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-6}
+Core & Original & Extended & Original & Old binary & New binary\\
+\midrule
+\ReplayMultiplierRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+On one-hart SimulNyte the original core's period rose from
+695.35 to 808.38\,ps. The extended period fell slightly, from
+1,171.95 to 1,164.49\,ps. With the same 1,597,517 and 959,219
+clocks, a small loss becomes a 13.5\% saving. Including the
+interface limit raises the first time to $1{,}373.95\,\mu$s
+and leaves the decision unchanged. Products now save estimated
+time in 24 of 25 O1 and three of four O3 comparisons.
+
+\RVWorked{Why might a compiler writer and a hardware designer
+give different advice about Tag?}
+{On Tag+Z, using products saves $1{,}431.69-949.81=481.88\,\mu$s.
+To beat the original Tag, the extended period must fall below
+$1{,}149{,}899\times697.6048/762{,}863=1{,}051.53$\,ps.
+Operand selection through the partial product takes
+1,245.06\,ps. Compile for the multiplier if it is present.
+For this input, the original Tag still finishes sooner.}
+
 \clearpage
 \subsection{Hold the entire retirement stream fixed}
 \label{sec:scalar_product_long}
@@ -147,6 +201,14 @@ How long could its clock period be and still tie Flow32?}
 Its longer clock period raises elapsed time by 46.8\% despite
 the higher IPC.}
 
+\paragraph{Where did Tag+Z save clocks?}
+The repeat matched the issue and retirement histograms. Of the 15,756,366 performance
+clocks saved, 15,134,585 had no retirement ($51{,}946{,}720-
+36{,}812{,}135$). The remaining 621,781 were active clocks.
+With the new maps, register and all-path periods agree. At 688.13
+and 1,245.06\,ps, Flow32 and Tag+Z take an estimated 49.740 and
+70.378\,ms. Validation gives 49.913 and 70.792\,ms.
+
 \paragraph{What can a dependent instruction use?}
 Repeat the 128-instruction chains of
 Section~\ref{sec:coremark_hundred_chain}. On Tag+Z the minimum
@@ -158,19 +220,17 @@ Chain model therefore needs 20,774,805 cycles, more than
 the 13,926,669 allowed at 2 IPC.
 
 \paragraph{What still limits issue?}
-Tag+Z executes 939,600 products on the performance input.
-It issues nothing for 35,300,357 clocks. Of those, 1,850,044
-have no pending candidate and 33,450,313 have pending work
-but no grant. Zero retirement occurs on 36,812,135 clocks.
-These symptoms overlap. The 5,422,084 loads and 1,427,631
-stores each end a retirement group. A dependent operation
-cannot consume a value the core has yet to deliver.
+Tag+Z executes 939,600 products. Of the 35,300,357 performance
+clocks without issue, 1,850,044 lack a pending candidate and
+33,450,313 have work but no grant. These clocks can overlap
+those without retirement. Each of the 5,422,084 loads and
+1,427,631 stores ends a retirement group.
 
-The measured 0.493 IPC misses both 2 and 2.4. The next test
-would make load data available before retirement while retaining
-the older-store checks and precise faults. Measure both the saved
-waits and any added selection delay. These short runs yield no
-official score. The clocks remain pre-layout estimates.
+Tag+Z reaches 0.493 IPC, short of both 2 and 2.4.
+Try forwarding load data before retirement. Preserve older-store
+checks and precise faults. Compare the waits saved with any
+extra selection delay. These pre-layout estimates yield no
+official score.
 
 \clearpage
 \subsection{What can an older test port prove?}
@@ -225,6 +285,8 @@ The two cached barrel wrappers have direct Scala tests only.
 The legacy Zmmul paths suppress unsupported divide and remainder
 writes. They lack the newer precise illegal-instruction interface.
 Keep these results separate from the retirement comparisons.
+
+\input{chapter19/replay/legacy/results}
 
 \paragraph{Check existing hardware before adding a unit.}
 The textbook fetch/execute core, cached pipeline and four-thread

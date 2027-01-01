@@ -192,16 +192,16 @@ In four-wide Ahead, a writeback hint parks an address but cannot
 admit corrected work before cleanup. Checkpoint (Check) can
 dispatch again while older operations are outstanding. Prefix
 moves mask generation across writeback. Both remove 17,844,279
-cycles from Ahead. Both exceed the period budget. A speculative
-repair must still yield to an older fault, and stores still wait
-for ordered acceptance.
+cycles from Ahead. The repeat gives Check and Prefix
+435.820 and 333.659\,ms against Ahead's 305.572\,ms. An older
+fault takes priority. Stores still wait for ordered acceptance.
 
 \paragraph{Apply the same rule to the bypass.}
 Stream is a rejected timing experiment. Sustained fixes the
 alternating drain, saving 1.54\% in time. Relay and Tag have
-identical cycles. Only Tag beats Ahead over the whole suite.
-Tag reduces time by 25.86\% against original D7 even though
-its period misses the 666.67\,ps engineering target.
+identical cycles. Only Tag beats Ahead on the first maps.
+Tag saves 25.86\% against D7 there, despite missing the
+666.67\,ps engineering target.
 
 \RVWorked{Relay and Tag each take 355,208,533 clocks. If a
 programmer needs the shorter suite time, does the tie settle the choice?}

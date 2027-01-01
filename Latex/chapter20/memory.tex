@@ -122,6 +122,8 @@ write buffers wait for the backing path and the saving is zero.
 A second read port also adds storage access and selection cost.
 We have no clock estimate for this cache.}
 
+\input{chapter20/replay/mailbox}
+
 \section{Which resources do two hardware contexts share?}
 \label{sec:summit-spatial}
 
@@ -163,7 +165,8 @@ still reads zero.
 
 For a scaling experiment keep the total number of products fixed.
 Compute $\sum_{i=0}^{16383}(i+1)(2i+1)$ with eight partial sums.
-Compare an eight-wide context with two four-wide contexts sharing
+Use Cache for one eight-wide context and Spatial for two four-wide
+contexts sharing
 the same cache organization. Each of the latter processes one half
 and checks its own answer before publishing it. The first hart
 checks the total, 2,932,165,222,400. Count the products from the
@@ -218,6 +221,18 @@ extensions exercised only previously observed states. Across all
 pairs in the logs.
 Spike supplied another 36 observations. This experiment neither
 enumerates all interleavings nor proves memory-model compliance.
+The second toolchain reproduced all 720 hardware observations
+and the 36 Spike observations, each under its own test and wait
+schedule.
+
+\summitquestion{In the unfenced store-buffering test, with no added
+wait, Spike read $(0,1)$ and Protected read $(1,1)$. Should we reject
+the hardware result?}
+{No. Each hart stores 1 to its own word and loads the other word
+into \texttt{x7}. Both stores can become visible before either
+load. That gives $(1,1)$, one of four outcomes allowed for this
+test. Comparing with a single execution of Spike would reject
+that legal ordering.}
 
 \section{Booting a system is a separate experiment}
 \label{sec:summit-linux}
@@ -295,6 +310,13 @@ was disabled by its build configuration. The shell ran without
 job control. PMP hardware checks, successful boot and a hardened
 operating system are separate questions. No Linux frequency or
 fixed-work speedup follows from this table.
+
+We repeated all four boots with the second toolchain. Each run
+reached the computed shell answer at the original clock count.
+Both harts' instruction and trap counts also matched in every row.
+Guarded Twin again recorded 6,954 full issue cycles and zero fast
+FP operations. A full issue cycle alone tells us nothing about
+which type of instruction used the slots.
 
 \summitquestion{Why require the shell to print a computed value?}
 {An echoed command proves that characters reached a console. Seeing

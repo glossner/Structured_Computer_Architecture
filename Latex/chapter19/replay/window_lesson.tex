@@ -1,0 +1,61 @@
+\input{chapter19/replay/window_rows}
+\subsection*{When a port changes the winner}
+\label{sec:repeat_product_window}
+\index{clock period!interface limit}
+We can check two choices separately. Does allowing the next row
+to start sooner help Flow? Does doubling its window help Flow64?
+For each of the six machines, the second toolchain reproduced all
+45 RV32I+Zmmul runs. The executable images, retirement digests,
+cycle counts and event counters agree with the first runs. The
+two earlier local multiplier trials reproduced seven runs each.
+Those trials support no suite total.
+
+For each build we add the clocks of CoreMark, Dhrystone and
+19 Embench programs. The sum covers 142,629,652 instructions
+at O1 and 138,557,601 at O3. We check the archived DSP and
+both compiled filter images separately, including all 1,024
+filter outputs. Counting the filter kernel a second time would
+give it extra weight.
+
+\begin{center}
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Repeat period (ps)}
+ & \multicolumn{3}{c}{O1 estimate (ms)}
+ & \multicolumn{3}{c}{O3 estimate (ms)}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(l){7-9}
+Design & Reg. & All & First & Reg. & All & First & Reg. & All\\
+\midrule
+\RepeatWindowRows
+\bottomrule
+\end{tabular}
+\end{center}
+First uses the original register-to-register estimate. Reg.\ and
+All use the repeat register and all-path periods, respectively.
+Both mappings use ASAP7 RVT TT before placement. All includes
+the external ports under the same interface constraints.
+For each estimate, multiply the measured clocks by the unrounded
+period in ps and divide by $10^9$ to obtain ms.
+
+\RVWorked{Flow saves 8,156,965 clocks over Local C at O1.
+Which design finishes first?}
+{Local C takes 324,037,354 clocks. At 655.4972 ps they cost
+212.406 ms. Flow takes 315,880,389 clocks at 688.1292 ps,
+or 217.367 ms. Local C wins by 4.961 ms at the register boundary.
+Include the event output and Local C needs 677.212 ps.
+Flow's period stays the same. Flow now wins by 2.075 ms.
+Check whether the system samples that output at the core clock
+before using either comparison.}
+
+The larger window saves another 1,032,049 clocks at O1.
+It can afford $688.1292(315{,}880{,}389/314{,}848{,}340)
+=690.38$ ps. The new register path takes 736.14 ps.
+Even after remapping, the extra capacity costs time.
+
+The per-program data expose a similar reversal. On O3
+\texttt{matmult-int}, Pair64 cuts Flow64's 9,775,280 clocks
+to 8,722,484. Pair64 takes 7.639 versus 7.196 ms at the
+register boundary and 7.749 versus 8.309 ms with ports included.
+This example does not predict the outcome for all 21 programs.

@@ -1,0 +1,49 @@
+\subsection{Does a better prediction rule always help?}
+\label{sec:summit-ten-repeat}
+\index{branch prediction!interaction with training}
+Both toolchains gave the following RTL clocks for the same two
+cold starts, including setup and exit. One CoreMark iteration retires
+405,020 instructions. The FIR guest retires 36,696 instructions for
+1,024 outputs.
+
+\input{chapter20/replay/ten_rows}
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Configuration & CoreMark & FIR\\
+\midrule
+\RepeatTenRows
+\bottomrule
+\end{tabular}
+\end{center}
+
+For Rapids, hold the Grove, Fold and Weave settings at 1, 3
+and 1. Four product starts save 750 clocks on the filter and cost
+six on CoreMark. On Horizon, making the ahead queue mandatory
+costs CoreMark 10,633 clocks. Allowing live fetch on a miss
+recovers all of them. Equal counts across other rows need care.
+The configurations can differ in several ways, and neither guest
+uses every new facility.
+
+\summitquestion{An engineer adds the statistical corrector and
+finds that CoreMark slows down. A colleague makes the same change
+and reports a speedup. Can both be right?}
+{Yes. Compare the two Cairn predictors with the same training
+rule. With First the corrector costs \(89{,}190-85{,}375=3{,}815\)
+clocks. With Miss it saves \(78{,}996-78{,}875=121\) clocks.
+Changing which branch trains the predictor shifts the effect of
+the corrector by \(3{,}815+121=3{,}936\) clocks. All four runs
+of the filter take 17,216 clocks.}
+
+The repeat checked eleven builds from Basin through Cairn.
+In both Fjord and Cairn the generator renamed 142 window wires.
+Thirty-seven new names also appear among the old ones.
+Replacing them one at a time could change a connection.
+The replay substitutes them simultaneously and checks the
+resulting module text as well as the program outputs.
+
+These runs isolate changes in clock counts. Timing one block
+cannot supply the period of the entire machine. The next
+experiment changes the observation interval.
+\clearpage
