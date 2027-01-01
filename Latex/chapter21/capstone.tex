@@ -1,0 +1,134 @@
+% A selected route through the full lineage, with separate timed spans.
+\clearpage
+\section{One benchmark across three chapters}
+\label{sec:common-coremark}
+\index{CoreMark!comparison boundaries}
+CoreMark connects FE to Cairn10. Each panel fixes an image, interval
+and hart count. Its heading gives the retirement count and SHA-256 prefix.
+
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.0}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+Design or setting & RTL clocks & IPC & R2R ps & All ps & R2R ms\\
+\workrows{coremark}
+\bottomrule
+\end{tabular*}
+\end{center}
+
+{\noindent\footnotesize
+A--E use one hart. F counts two jobs together. A and C include setup,
+one iteration and exit. GU100 P measures the performance timer over 100
+iterations. Dashes mark missing timing estimates.\par}
+
+\clearpage
+\subsection*{Which change earned its place?}
+R2R and All give repeated ASAP7 typical mapped periods for register
+paths and all constrained paths. For estimated ms, multiply clocks
+by the unrounded R2R period in ps and divide by \(10^9\).
+
+The RV32I build uses software multiply. Zmmul supplies hardware
+products and leaves division to software. RV64GC adds integer
+divide, a different calling convention and compressed instructions.
+Recompilation can change the dependence chains.
+
+\workhead{From a bypass to a window}
+Panel A starts with the short \texttt{-O1} image. Forwarding removes
+482,861 clocks relative to the interlocked pipeline. Even then the
+pipeline takes longer than FE under the repeated map. Compare D7
+with Tag to see a different result. Tag spends more time per clock
+but needs 447,618 fewer clocks. The resulting estimate falls from
+1.050 to 0.802 ms. The detailed controls in \S\ref{sec:lineage32}
+show the intermediate changes.
+
+\workquestion{At what clock period would Knot64 tie Pivot64 in B?}
+{Use Pivot64's 22.023 ms estimate and Knot64's 9,048,447 clocks.
+The break-even period is about
+\(22.023\times10^9/9{,}048{,}447\simeq 2{,}434\) ps. A shorter period
+would win. This is a design budget. We still need a map of Knot64.}
+
+\workhead{From a queue head to a banked cache}
+Panel C checks a complete RV64 program. Panel D measures the same
+benchmark with the longer timer. The GU builds use GCC with
+\texttt{-O3 -funroll-loops}. Paired sees queue heads. Crest4 can
+choose ready instructions throughout its window. Crest8 also changes
+capacity. Moving Crest8 from direct RAM to Terrace8 adds 86,727
+clocks in D. Compare that with the independent bank tests in
+\S\ref{sec:terrace}. Six transfers in a favorable clock say little
+about conflicts along a chain of dependent reads.
+
+\workquestion{Panel E has the same instruction count as D. May we
+charge the three clocks between Terrace8 and Confluence to SMT?}
+{No. The launcher changed. In E the static Twin limits one active
+hart to its partition and also changes the cache behavior. Compare
+the two Confluence memory modes in \S\ref{sec:summit-confluence}
+to isolate the memory path. Compare First with Miss inside E to
+isolate training priority.}
+
+\workhead{Charge for checking a guess}
+Tide10 issues some reads early, then uses memory ports to check
+them. In E it takes \(7{,}189{,}419-6{,}651{,}503=537{,}916\)
+more timed clocks than Weave10. The port counters in
+\S\ref{sec:summit-tide} include setup and exit. They suggest a
+cause but cannot assign every lost timer clock to rechecking.
+
+\workhead{From one result to two}
+In F, count from the first start to the last finish.
+\(68{,}718{,}676/9{,}790{,}484=7.0189\) IPC belongs to the pair.
+For one user's latency read that hart's interval (\S\ref{sec:summit-pooled}).
+
+\clearpage
+\subsection*{What may the machine do before it knows the answer?}
+A forwarded register value, a predicted control transfer and a
+guessed load result all let an instruction start sooner. The
+difference is what the machine already knows and what it must
+still prove before any effect becomes permanent.
+
+\begin{center}\small
+\renewcommand{\arraystretch}{1.14}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.206\linewidth}
+ >{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Mechanism & What starts early? & What protects retirement?\\
+\midrule
+Register bypass & A consumer uses a completed producer's bits
+before the file supplies them. & Select the newest older writer.
+A killed or unready producer cannot supply a valid result.\\
+Branch prediction & Fetch and execute along a predicted path. &
+Resolve direction and target. On a mistake, restore the map
+and discard younger work in that hart.\\
+Tide early read & Read ordinary RAM before all older store
+addresses are known. & Resolve the older writes and read again.
+A mismatch or fault stops the prefix.\\
+Memory renaming & Use the predicted producer's register while
+its address is pending. & Verify the store, address, width and
+actual load. Ordinary forwarding already knows the overlap.\\
+Value prediction & Start a dependent with the bits last seen
+at this load PC. & Perform the real access, check permission and
+compare the result. Replay before a bad value can escape.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\workquestion{Which experiment would you use to decide whether
+to add another multiplier or to predict a load?}
+{First find a wait. The four-wide resident FIR on Knot64 takes
+1,796 clocks for 7,168 retirements, four clocks above the width
+bound. A compiled filter has a different schedule. For the same
+1,024 outputs, the RV32 \texttt{-O3} kernel takes 2,949 clocks on
+Braid64 and 2,875 on Knot64. On RV64, four product starts in
+Rapids save 750 whole-program FIR clocks and cost six on short
+CoreMark (\S\ref{sec:summit-ten-repeat}). A pointer ring instead
+waits for the address of the next load. Test its recurrence directly.}
+
+\noindent
+The graph and sparse matrix kernels begin a new comparison. The
+ten Cairn pairs give one saving, five ties and four losses. Keep
+value prediction selectable and off in the control. Check the
+answer and the retired stream before asking which work moved
+earlier. Then measure elapsed clocks on the same input. Require
+a comparable period, area and energy measurement before choosing
+a physical implementation. Bristol's socket data concern other
+ISAs and core counts. These kernels leave full application and
+commercial benchmark performance open.

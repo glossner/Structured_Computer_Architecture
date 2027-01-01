@@ -68,3 +68,22 @@ estimates without extracted wires. Clock columns for the long RV64 tests
 remain empty. Configuration columns populated from the RV32 summary retain
 its stage conventions. Use the hardware tables linked from the panels for
 families with different issue, memory, assist and retirement boundaries.
+
+## The closing comparison
+
+From Latex, run `python3 -B lineage/common.py --check` following the two
+lineage checks above. Omit the flag to regenerate [the closing rows](../chapter20/final/rows.tex)
+and [the six-panel CoreMark index](../chapter21/coremark.tex).
+Run `python3 -B -m unittest discover -s lineage` to test the comparisons.
+
+A through E select the existing five image families. C adds the two short
+Cairn [whole-guest observations](../chapter20/guests/whole.csv). F uses the
+[static and pooled controls](../chapter20/confluence/groups.csv) and the
+[paired runs](../chapter20/pooled/pairs.csv). Read the linked image column
+for the launcher, and the GU column for the program embedded in it.
+Reconstruct each paired span from [both hart intervals](../chapter20/pooled/harts.csv)
+as the last finish minus the earliest start plus one. The closing rows
+also use the [one-hart runs](../chapter20/intervals/solo.csv). They check both
+sets of five guest checksums and the agreement of Harbor and First.
+A matched image fixes what ran. It does not isolate changes to the core,
+its memory system or its policy unless the experiment controls them.
