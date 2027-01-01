@@ -1,0 +1,57 @@
+\workhead{Do the extra clocks measure the cost of a replay?}
+On the 256-vertex shortest-path launch, 811 of 3,048 guesses
+verified, 223 failed and 2,014 disappeared before comparison. On the
+larger graph 1,902 guesses failed. The launch took 18,392 additional
+clocks. Of those, 10,664 had no retirement and 7,728 had some.
+Dividing by 1,902 gives 9.67 extra clocks per failure in this run.
+It does not identify a fixed replay latency. Guessing also changed the
+schedule of requests. There were 44 fewer first misses and precisely
+4,266 backing reads either way.
+
+\workquestion{One student finds a 9.63\% slowdown for the larger
+shortest-path graph. Another reports 3.48\%. Can both be correct?}
+{Yes. The same 18,392 extra clocks enter both calculations. The kernel
+began at clock 324,525 in both runs. Divide by the original 190,916
+kernel clocks to get 9.63\%. Divide instead by 528,156 clocks, including
+setup and checking, to get 3.48\%. State the interval with the result.}
+
+\workhead{What would justify enabling prediction?}
+A selectable policy makes a useful control. One 256-entry history
+per hart holds a 64-bit PC, a 64-bit value, a 64-bit producer PC
+and two three-bit counters per entry. Add a valid bit per entry.
+That gives $256(3\cdot64+2\cdot3+1)=50{,}944$ logical bits per
+hart for the joint value and producer history. The on/off switch
+leaves those bits in the design. This comparison cannot measure
+area saved by removing prediction.
+
+At a common mapped period $\tau$ ps, $N$ clocks cost $N\tau/10^6$
+microseconds. Ratios cancel $\tau$. The isolated module estimates in
+Chapter~\ref{ch:summit} do not establish a whole-core period. If the
+implementation changes, a cycle gain matters only if it survives
+the new period.
+
+\workhead{Which policy should a student start with?}
+Keep prediction selectable. Use Off as the experimental control
+and justify any choice of On with workload evidence. Of the ten
+Cairn pairs, only the eight-node ring got faster. Both BFS runs and
+both shortest-path runs slowed down. The other five had no offers
+and the same timestamped trace. The ten pairs are deliberately
+chosen contrasts. Counting their wins gives no estimate of how
+often a field workload will benefit.
+
+\workquestion{Would a larger confidence threshold fix the larger
+shortest-path case?}
+{The counters do not decide this. The threshold could suppress
+some of the 1,902 rejected offers, but it could also suppress
+some of the 6,192 correct ones. One would need a new matched
+run to learn which dependences remained on the critical path.
+The present experiment changes only the enable bit.}
+
+\workhead{A boundary on the conclusion}
+The Class S input is the larger of the two sparse products. It does
+not establish behavior on a full scientific solve. These bare-metal pairs use one
+predictor design and one cache capacity. They tell us nothing about
+boot time or the effects of changing capacity. A representative
+workload mix, a common correctness check and an implementation
+with the predictor removed would be needed to judge a permanent
+hardware choice.

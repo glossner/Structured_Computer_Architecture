@@ -1,0 +1,311 @@
+\chapter{What Can a Load Predictor Save?}\label{ch:workload-measurement}
+\index{value prediction}\index{benchmarking!workload selection}
+\noindent
+A processor guesses the result of a load while the memory system
+retrieves it. In one graph traversal, more than 97\% of the guesses that
+reached a comparison were correct. The traversal took 540 more clocks.
+How can both statements be true?
+
+In this chapter we follow a guess from the instruction that made it
+to the work it could release. We compare the same program with the
+predictor disabled and enabled, then use counters to explain the
+difference. Finally, we ask what those counters can tell us when
+researchers compare three different commercial processors.
+\localtoc
+
+\begingroup
+\normalfont
+\newcommand{\workquestion}[2]{%
+  \par\medskip\noindent\fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+  \raggedright\textbf{Question.} #1\par\smallskip
+  \textbf{Answer.} #2\end{minipage}}\par\medskip}
+% Use plain input inside alignments so no hook starts an extra row.
+\newcommand{\workrows}[1]{\csname @@input\endcsname chapter21/#1.tex }
+\newcommand{\workhead}[1]{\par\medskip\noindent\textbf{#1}\par\nobreak\smallskip}
+
+\section{The same load in two different loops}
+\label{sec:repeat-load}
+A program follows 8,192 links. The next address is the value returned by
+the preceding load. With prediction enabled, one traversal takes almost
+half as many clocks. Another saves exactly zero. Both layouts use exactly the same
+instruction bytes. What did we change?
+
+We changed the links in memory. Eight copies of the following three
+instructions form the body of the loop. Each node contains a next
+pointer followed by an integer payload.
+\begin{verbatim}
+    ld    a0, 0(a0)     # follow the link
+    ld    a4, 8(a0)     # read the newly reached node
+    add   a2, a2, a4    # include its value in the checked sum
+\end{verbatim}
+Call the first static link load $L_0$. It executes once every eight
+hops. Number the nodes in visitation order. With eight nodes, $L_0$
+always returns the address of node 1. With 256 nodes in a fixed
+permutation, the successive destinations are nodes 1, 9, 17 and so on.
+A program can repeat exactly while an individual load keeps changing.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & \multicolumn{4}{c}{Destination on successive executions of $L_0$}
+ & Next guess\\
+\cmidrule(lr){2-5}
+Ring & First & Second & Third & Fourth & after training\\
+\midrule
+8 nodes & 1 & 1 & 1 & 1 & node 1\\
+256 nodes & 1 & 9 & 17 & 25 & abstain\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The table illustrates a stable value and a changing one. The implementation in
+Section~\ref{sec:summit-relay} can train only the oldest qualifying
+integer load on a retirement edge. It indexes a per-hart table with
+the load PC, checks the full tag and needs three agreements after
+learning a value. A correct guess lets a dependent use the tentative
+register while the load is still pending. The actual access, permission
+checks and in-order comparison remain necessary. A disagreement stops
+retirement at the load and replays it. A branch correction can discard
+a guess before either outcome.
+
+\workquestion{Can a last-value predictor help a pointer chase if
+every load hits in the cache?}
+{Yes. A hit still has latency. Predicting the address returned by the
+load can release its successor early. Both eight-node launches made
+eight backing reads, including instruction traffic. Earlier use of
+the predicted value helped cut the timed loop from 8,377 clocks
+to 4,317 without reducing that count.}
+
+\input{chapter21/verification}
+
+\section{Make the machine its own control}
+\label{sec:load-control}
+We used one fixed Cairn10 simulator executable for all ten pairs.
+The lab used the original build of Cairn10. The earlier Relay8
+comparison also has a repeat with the toolchain in
+Chapter~\ref{ch:summit}. We report the Cairn10 graph and sparse
+measurements from their original build. One hart uses
+the pooled ten-wide core. Keep the 160-entry window, the limits of
+96 loads and 64 stores, the TAGE update policy that prefers a missed
+direction (Section~\ref{sec:summit-cairn}), move and literal
+optimizations and the independent store operands. Disable prefetch,
+speculative bypass of unknown stores and memory renaming in both runs.
+A run-time control enables only last-value prediction. Changing
+memory renaming too would test two hypotheses at once.
+
+Each launch starts with cold caches. The eight banks use 64-byte
+lines and three miss records apiece. The L1 hit setting is one clock.
+The lower-level delay settings are 8, 24 and 90 clocks. These settings
+do not imply a fixed load-to-use interval. Bank conflicts, queuing,
+instruction scheduling and dependencies still matter.
+
+\workhead{Where does the timer start?}
+The interval is measured at retirement. Include the first instruction
+at the start label. Stop just before the instruction at the end label.
+If the first and last included instructions retire at clocks $b$ and
+$e$, the interval is $e-b+1$. Count a partially occupied edge once.
+The setup can warm data before the first included retirement.
+The full launch also includes setup, checking and completion.
+
+Each workload has an independent answer. From reset through the
+success store to \texttt{tohost}, compare every retirement with
+Spike on privilege mode, PC, instruction bits, destination register
+and result. Spike's idle loop after the store is outside the run.
+Compare the two RTL streams as well, including floating-point
+flags. Remove only the timestamp from this second comparison.
+Keep a separate digest that includes every timestamp. The predictor can change elapsed
+clocks without changing the answer or the retired instruction count.
+
+\workhead{From engineered repetition to applications}
+\begin{itemize}
+\item \textbf{Graph traversal.} Breadth-first search (BFS), PageRank
+(Rank) and single-source shortest paths (Paths) call the original
+serial GAP Benchmark Suite kernels. A cycle connects all vertices,
+then a seeded generator adds edges. Undirected graphs with 256 and
+2,048 vertices have 999 and 8,172 edges. BFS and shortest paths
+start at vertex zero. Check every parent or distance. The positive
+edge weights are fixed and the shortest-path bin width is eight.
+PageRank uses a tolerance of $10^{-4}$ and at most 20 sweeps.
+The two graphs took ten and seven sweeps respectively. Check every
+binary32 score against the native result as well as the native
+residual criterion.
+\item \textbf{Sparse matrix multiplication by a vector.}
+The NAS Conjugate Gradient (CG) solver begins with a constant
+direction vector. Take the \emph{second} sparse product in its
+first solve, where the vector varies. The 128-row diagnostic has
+5,804 nonzeros. The 1,400-row Class S input has 78,148. Run the
+whole Class S check on the host. On RV64 execute one original
+rolled product and compare every binary64 result. These kernel
+measurements cover only that part of the solver.
+\end{itemize}
+
+\section{Separate accuracy, coverage and time}
+\label{sec:load-outcomes}
+The table counts the same kernel work within each row. The two
+columns headed Off and On give elapsed simulated clocks and then
+architectural IPC. The last column gives the percentage change in
+clocks. Time changes by the same fraction at a common period. A negative change saves time.
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& Retired & \multicolumn{2}{c}{Clocks} & \multicolumn{2}{c}{IPC}
+& Time\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Kernel & instructions & Off & On & Off & On & change (\%)\\
+\midrule
+\workrows{performance}
+\bottomrule
+\end{tabular}
+\end{center}
+\workquestion{Did the eight-node loop issue more useful work, or
+just retire more instructions to achieve higher IPC?}
+{The checked sum, the 8,192 hops and all 26,625 timed instructions
+are identical. Its throughput ratio is $8{,}377/4{,}317=1.94$.
+Time fell by 48.47\%. On the 256-node permutation each run took
+14,019 clocks. A pointer chase alone is insufficient evidence of
+a predictable value.}
+
+\workhead{Count the guesses that actually matter}
+An offer is a tentative value at allocation. Partition offers into
+correct ($C$), rejected ($R$) and discarded ($D$). Only $C+R$
+reached a comparison. Use $L$ for all retired integer loads with a
+nonzero register destination in the full launch. The control offers
+no guesses. For prediction enabled we report
+\[
+ A=\frac{C}{C+R},\qquad
+ K=\frac{C}{L},\qquad
+ \text{offers}=C+R+D .
+\]
+$A$ is accuracy among checked guesses and $K$ is coverage of dynamic
+integer loads by verified guesses. A dash means no comparison took place.
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Launch & Offers & $C$ & $R$ & $D$ & $L$ & $A$ (\%) & $K$ (\%)\\
+\midrule
+\workrows{predictions}
+\bottomrule
+\end{tabular}
+\end{center}
+\workquestion{On the larger BFS, does 97.18\% accuracy imply a fast traversal?}
+{Only $2{,}000/71{,}946=2.78\%$ of the integer loads retired with
+a verified guess. Another 58 guesses failed and 386 were discarded.
+The traversal took 540 more clocks. Even a correct value saves time
+only if it advances work on a limiting dependency chain.}
+
+\section{Where did the clocks go?}
+\label{sec:load-accounting}
+Count whole-launch clocks in two disjoint classes. An idle clock
+retires nothing. An active clock retires one or more instructions.
+The last three columns give On minus Off. Their exact identity is
+$\Delta T=\Delta I+\Delta B$, where $I$ counts idle clocks and
+$B$ counts active clocks.
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Launch & Retired & Off & On & $\Delta T$ & $\Delta I$ & $\Delta B$\\
+\midrule
+\workrows{whole}
+\bottomrule
+\end{tabular}
+\end{center}
+\workquestion{Could a faster run have \emph{more} idle clocks?}
+{On the eight-node ring idle clocks rose from 419 to 444.
+Active clocks fell from 8,209 to 4,149. The net change was
+$25-4{,}060=-4{,}035$ clocks. Retiring more instructions together
+can matter more than eliminating empty clocks.}
+
+The cache counters below cover the full launch. Count a first miss
+only at the first routed tag lookup for an early load. Repeated retries
+do not count as new first misses. A fully forwarded load may need no
+lookup. A speculative lookup can be counted even if it later squashes.
+Reads count backing line reads, including instruction traffic.
+The last column is the change in replays. The first two numeric
+columns count retired loads in the timed kernel.
+\begin{center}\footnotesize
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{Kernel loads}&\multicolumn{2}{c}{First misses}
+&\multicolumn{2}{c}{Reads}& Replay\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Workload & Integer & FP & Off & On & Off & On & change\\
+\midrule
+\workrows{memory}
+\bottomrule
+\end{tabular}
+\end{center}
+For example, the larger BFS had 22 fewer first misses but exactly
+2,754 backing reads in either run. Idle clocks increased by 354
+and active clocks by 186. The counters describe different events.
+Adding miss, blocked-queue and replay counts to this exact partition
+would count overlapping activity repeatedly.
+
+\workhead{What can the predictor see?}
+A sparse inner loop loads a column index and then reads a vector
+element at that index. The 128-row product executed 5,933 integer
+loads and 11,608 floating-point loads in its timed interval. An integer
+prediction could advance an address calculation. This predictor
+cannot supply the floating-point operand itself. It offered no
+values on that launch. Of 73,044 idle clocks in the control, 60,754
+had a load at the head. This observation motivates a memory study,
+but it gives no guarantee that those clocks could all be removed.
+
+\input{chapter21/decision}
+
+\section{Read a socket measurement on its own terms}
+\label{sec:load-sockets}
+A second experiment asks a different question. Moore, Green and
+McIntosh-Smith collected counters on real systems. We recomputed
+$\sum\mathrm{instructions}/\sum\mathrm{cycles}$ from their single-socket
+records with one software thread per physical core. The active core
+counts were 88 for the pre-release NVIDIA Vera sample (V), 96 for
+AMD EPYC 9R45 (T) and 96 for Intel Xeon 6975P-C (G).
+These are ratios of counts collected across active cores. A cycle
+in the denominator is a counted core cycle. Multiplying that ratio
+by the number of threads does not give the IPC of a single thread.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+&\multicolumn{3}{c}{Instructions per counted cycle}
+&\multicolumn{3}{c}{Application metric}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Workload & V & T & G & V & T & G\\
+\midrule
+\workrows{sockets}
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent
+The application metric is seconds, except for miniBUDE (reported sum
+in milliseconds) and STREAM (Triad GB/s, decimal). The NAS rows
+use Class D. The STREAM counters cover the application, while its
+bandwidth column reports the Triad loop. The artifact uses the
+\texttt{bm1} deck with ten iterations for miniBUDE. Its \texttt{-p}
+setting is 256 on V and T and 32 on G. Compiler targets, instruction
+sets, thread counts and memory systems differ. The RV64 Class S
+product above cannot be ranked against an entire Class D solve.
+
+\workquestion{Which miniBUDE result would you choose on the basis
+of IPC alone? What does its application metric say?}
+{V has 4.319 IPC and T has 2.383. Yet the recorded sums are 130.88
+and 61.48~ms, respectively. V took $130.88/61.48=2.13$ times
+the reported time on T. The counter record on V includes about
+3.59 times as many instructions. Instruction counts and reported
+kernel times have different measurement boundaries. Compare useful
+results first and use counters to investigate the difference.}
+
+\workhead{Sources and reproduction}
+\small
+The \href{https://github.com/sbeamer/gapbs/tree/941462c7c42e786e4e006a9211b0576ef78d23f7}{GAP Benchmark Suite}
+and \href{https://github.com/benchmark-subsetting/NPB3.0-omp-C/tree/5d565d916cad47bf09a2fa7432bf8e5fa95446ec}{NAS OpenMP C 3.0 CG}
+provide the serial kernels used here. The hardware revision, simulator digest, guest flags,
+verified input hashes, clock boundaries and table generator are
+listed in \texttt{Latex/chapter21/README.md}.
+For the socket measurements see
+\href{https://arxiv.org/abs/2611.15926}{Moore, Green and McIntosh-Smith,
+\emph{NVIDIA Vera: A Microarchitecture-Level Comparison with Grace,
+Turin, and Granite Rapids}} and the University of Bristol HPC group's
+\href{https://zenodo.org/records/22969070}{companion artifact, v1.0.2}.
+\endgroup
